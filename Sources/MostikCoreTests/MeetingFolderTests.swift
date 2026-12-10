@@ -207,6 +207,17 @@ func runMeetingWatchdogTests() {
 
 func runMeetingCalendarTests() {
     do {
+        let started = Date(timeIntervalSince1970: 100)
+        func quiet(_ elapsed: Double, active: Bool = false) -> Bool {
+            MeetingReminder.suppressPrompt(recording: active, lastStart: started, now: started.addingTimeInterval(elapsed))
+        }
+        check(quiet(179), "недавно начали и остановили запись")
+        check(!quiet(180), "через три минуты следующая встреча может напомнить о себе")
+        check(quiet(181, active: true), "долгая запись тоже гасит подсказки")
+        check(MeetingReminder.suppressPrompt(recording: true, lastStart: nil, now: started), "устройство ещё запускается")
+        check(!MeetingReminder.suppressPrompt(recording: false, lastStart: nil, now: started), "до первой записи подсказки доступны")
+    }
+    do {
         equal(MeetingLinks.find(url: nil, location: "Переговорка 5", notes: "Документ https://docs.google.com/d/1\nЗвонок: https://telemost.yandex.ru/j/1234567890"),
               "https://telemost.yandex.ru/j/1234567890", "ссылка на звонок важнее документа")
         equal(MeetingLinks.find(url: "https://us02web.zoom.us/j/885?pwd=x", location: nil, notes: nil), "https://us02web.zoom.us/j/885?pwd=x")

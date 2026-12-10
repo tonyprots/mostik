@@ -79,10 +79,10 @@ struct SettingsTab: View {
         // вписывается само, пока поле пустое.
         FormGroup(title: L("Вы", "You")) {
             FormRow(title: L("Имя и фамилия", "Your name"),
-                    hint: L("Как в звонках — чтобы отличать вас от собеседника.",
-                            "As in calls, to tell you from the others."),
-                    details: L("Никуда не отправляется. Если поле пустое, Mostik впишет сюда имя, под которым узнал вас на встрече в Zoom.",
-                               "Never sent anywhere. If empty, Mostik fills in the name it recognized you by in a Zoom meeting.")) {
+                    hint: L("Введите имя так, как оно написано на вашей плитке в Zoom.",
+                            "Use the spelling shown on your Zoom tile."),
+                    details: L("Метка «Я» в Zoom помогает узнать вас при любом написании имени. При поиске по имени Mostik игнорирует регистр и лишние пробелы. Кириллица и латиница считаются разными написаниями. Если оставить поле пустым, Mostik может заполнить его после звонка.",
+                               "Zoom’s “Me” marker identifies your tile in either alphabet. Name matching ignores case and extra spaces. Cyrillic and Latin spellings count as different names. Leave this blank to let Mostik fill it in when it learns your name.")) {
                 MostikTextField(placeholder: namePlaceholder,
                                 text: bind(\.myName), leadingSymbol: "person")
                     .frame(width: 240)
@@ -120,8 +120,8 @@ struct SettingsTab: View {
             FormDivider()
             FormToggle(title: L("Шумоподавление", "Noise suppression"),
                        hint: L("Глушит вентилятор и клавиатуру во время диктовки.", "Removes fan and keyboard noise while you dictate."),
-                       details: L("Голос звучит чуть по-телефонному, а музыка и звонки на время диктовки становятся тише.",
-                                  "Your voice sounds slightly phone-like, and music and calls get quieter while you dictate."),
+                       details: L("При обработке микрофона macOS может сделать музыку или звонок тише, пока вы диктуете. Для записи встречи шум и эхо настраиваются отдельно в разделе «Встречи».",
+                                  "While filtering the mic, macOS may lower music or call volume during dictation. Meeting recordings have their own noise and echo setting under Meetings."),
                        isOn: bind(\.meetingLive.dictationVoiceProcessing))
             FormDivider()
             FormToggle(title: L("Приглушать звук во время записи", "Mute sound while recording"),
@@ -279,9 +279,9 @@ struct SettingsTab: View {
             VoiceIntentSettingsSection(model: model)  // D6: действия голосом по ⌃⌘K
         }
 
-        FormDisclosure(title: L("Стили и разовые режимы", "Styles and one-off modes"),
-                       contents: L("Свои стили, перевод, задача для агента", "Custom styles, translation, task for an agent"),
-                       state: stylesState,
+        FormDisclosure(title: backend == .off ? L("Разовые режимы", "One-off modes") : L("Стили и разовые режимы", "Styles and one-off modes"),
+                       contents: L("Перевод, задача для агента", "Translation, task for an agent"),
+                       state: backend == .off ? L("нужна модель", "model required") : stylesState,
                        open: model.settingsReveal == "styles", grouped: false) {
             PolishExtrasSection(model: model, parts: backend == .off ? [.modes] : [.styleFiles, .modes, .tone])
         }
@@ -514,20 +514,15 @@ struct SettingsTab: View {
         MeetingSettingsSection(model: model)
         meetingNotesGroup
         VoiceMemorySettingsSection(model: model)
-        let ms = model.settings
-        FormDisclosure(title: L("Ещё", "More"),
-                       contents: L("Справка перед встречей, итоги недели, подсказки, сочетание, свои команды",
-                                   "Pre-meeting brief, weekly recap, hints, shortcut, your commands"),
-                       state: Self.onCount([ms.archive.brief, ms.archive.weeklyDigest, ms.meetingAssist.hints,
-                                            ms.meetingLive.hotkey, ms.meetingHook.enabled]),
-                       open: model.settings.meetingHook.enabled || model.settings.calendarCommand != nil
-                           || model.settingsReveal == "more") {
+        FormGroup(title: L("Подготовка и подсказки", "Preparation and hints")) {
             ArchiveSettingsSection(model: model)
             FormDivider()
             MeetingAssistSettingsSection(model: model)  // П7: подсказки во время встречи
-            FormDivider()
+        }
+        FormGroup(title: L("Управление записью", "Recording controls")) {
             MeetingLiveSettingsSection(model: model, part: .more)
-            FormDivider()
+        }
+        FormGroup(title: L("Внешние команды", "External commands")) {
             MeetingHookRows(model: model)
             FormDivider()
             ExternalCalendarRow(model: model)  // календарь без Google и CalDAV — командой (docs/external-calendar.md)
@@ -571,11 +566,7 @@ struct SettingsTab: View {
 
         PolishExtrasSection(model: model, parts: [.midTurn])
 
-        FormDisclosure(title: L("Ещё", "More"),
-                       contents: L("tmux, приложения агентов, встреча на старте, команда в терминале",
-                                   "tmux, agent apps, meeting at start, terminal command"),
-                       state: Self.onCount([model.settings.agentVoice.tmuxPaste, model.settings.agentContext.hookEnabled]),
-                       open: model.settings.agentContext.hookEnabled || model.settingsReveal == "more") {
+        FormGroup(title: L("Окна агентов и терминал", "Agent windows and terminal")) {
             AgentVoiceSection(model: model, part: .tmux)
             FormDivider()
             FormRow(title: L("Приложения агентов", "Agent apps"),
@@ -586,12 +577,6 @@ struct SettingsTab: View {
                             set: { bundle, on in setOverride(bundle, on) })
             AgentToolsSection(model: model, part: .more)
         }
-    }
-
-    /// Состояние свёрнутой группы переключателей: «всё выключено» или «включено 2 из 5».
-    static func onCount(_ flags: [Bool]) -> String {
-        let on = flags.filter { $0 }.count
-        return on == 0 ? L("всё выключено", "all off") : L("включено \(on) из \(flags.count)", "\(on) of \(flags.count) on")
     }
 
     private var agentDetectionDetails: String {

@@ -92,10 +92,10 @@ struct PolishExtrasSection: View {
     /// работают всегда, а на виду остаются два правила, которые меняют вид текста.
     private var rules: some View {
         FormGroup(title: L("Правила речи", "Speech rules"),
-                  footer: L("Работают и без причёсывания. «Новый абзац», «новая строка» и «зачеркни» срабатывают всегда.",
-                            "Work without polishing too. “New paragraph”, “new line” and “scratch that” always work.")) {
-            ruleToggle(L("Списки из «во-первых, во-вторых»", "Lists from “first, second”"),
-                       L("Пункты по порядку становятся списком — от двух пунктов.", "Ordered items become a list, from two items up."),
+                  footer: L("Без модели работают команды «новый абзац», «новая строка» и «зачеркни». Чтобы поставить «ёлочки», произнесите «открой кавычки» и «закрой кавычки» отдельными фразами.",
+                            "New paragraph, new line and scratch that work without a model. Say “open quote” and “close quote” as separate phrases to add quotation marks.")) {
+            ruleToggle(L("Списки голосом", "Spoken lists"),
+                       L("Скажите «следующий пункт» отдельной фразой или перечисляйте «во-первых, во-вторых».", "Say “next item” as a separate phrase, or enumerate with “first, second”."),
                        nil, \.lists)
             FormDivider()
             ruleToggle(L("Числа цифрами", "Numbers as digits"),
@@ -146,18 +146,30 @@ struct PolishExtrasSection: View {
             }
             FormDivider()
             HStack(spacing: DS.Space.xs) {
-                ForEach(Scenario.presets, id: \.id) { preset in
-                    Button("+ " + preset.name) { addScenario(preset) }
-                        .buttonStyle(.mostik(.secondary, compact: true))
+                Menu(L("Добавить сценарий", "Add scenario")) {
+                    Section(L("Открытые приложения", "Open apps")) {
+                        ForEach(AppName.running(), id: \.id) { app in
+                            Button(app.name) {
+                                let preset = Scenario.presets.first { $0.apps.contains(app.id) }
+                                addScenario(preset ?? Scenario(name: app.name, apps: [app.id]))
+                            }
+                        }
+                    }
+                    Section(L("Готовые сценарии", "Templates")) {
+                        ForEach(Scenario.presets, id: \.id) { preset in
+                            Button(preset.name) { addScenario(preset) }
+                        }
+                    }
                 }
+                .fixedSize()
                 Button(L("+ Пустой", "+ Blank")) { addScenario(Scenario(name: L("Новый сценарий", "New scenario"))) }
                     .buttonStyle(.mostik(.secondary, compact: true))
                 Spacer(minLength: 0)
             }
             .padding(.top, DS.Space.s)
             // Что делает каждая заготовка — словами, а не только названием на кнопке.
-            Text(L("Slack — обычный стиль, Почта — деловой, Задача для агента — диктовка становится задачей: цель, контекст, критерии приёмки.",
-                   "Slack: plain style. Mail: business. Task for an agent: the dictation becomes a task with a goal, context and acceptance criteria."))
+            Text(L("В готовых сценариях Telegram сохраняет разговорный тон, Outlook оформляет письмо, а Claude и Codex превращают диктовку в задачу. Стиль можно изменить.",
+                   "The templates use a conversational style in Telegram, a business style in Outlook and a task format in Claude and Codex. You can change the style."))
                 .font(FormType.hint).foregroundStyle(Palette.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, DS.Space.xs)

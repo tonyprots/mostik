@@ -64,8 +64,33 @@ def _standalone(text: str, start: int, end: int) -> bool:
     return (not before or before[-1] in ".!?…,;:\n") and (not after or after[0] in ".!?…,;:\n")
 
 
+def _spoken_quotes(text: str, lang: str) -> str:
+    opening, closing, left, right = (
+        (r"open\s+quote", r"close\s+quote", "“", "”") if lang == "en" else
+        (r"открой\s+кавычки", r"закрой\s+кавычки", "«", "»")
+    )
+    pending = None
+    parts = []
+    cursor = 0
+    for token in re.finditer(rf"(?P<open>{opening})|{closing}", text, re.I):
+        if not _standalone(text, *token.span()):
+            continue
+        if token.lastgroup == "open":
+            pending = token
+        elif pending is not None:
+            content = text[pending.end():token.start()].strip(" \t\n.,;:")
+            if content:
+                parts.extend((text[cursor:pending.start()], left, content, right))
+                cursor = token.end()
+                if content.endswith(("?", "!", "…")) and text[cursor:].startswith("."):
+                    cursor += 1
+            pending = None
+    return "".join(parts) + text[cursor:]
+
+
 def apply_commands(text: str, language: str = "ru") -> str:
     lang = "en" if language == "en" else "ru"
+    text = _spoken_quotes(text, lang)
     for phrase, mark in _BREAKS[lang]:
         pattern = re.compile(rf"(?<![\w-]){phrase}(?![\w-])", re.I)
         position = 0
@@ -149,6 +174,20 @@ def _item(text: str) -> str:
 def apply_lists(text: str, language: str = "ru", min_items: int = 2) -> str:
     """Порядковые маркеры по порядку, начиная с первого → пункты «- »; меньше `min_items` — текст."""
     lang = "en" if language == "en" else "ru"
+    marker = r"next\s+item" if lang == "en" else r"следующий\s+пункт"
+    cuts = [m for m in re.finditer(marker, text, re.I) if _standalone(text, *m.span())]
+    if cuts:
+        # Начать список можно с команды или произнести первый пункт перед ней.
+        first = text[:cuts[0].start()].strip()
+        lead = first if first.endswith(":") else ""
+        items = [_item(first)] if first and not lead else []
+        for i, cut in enumerate(cuts):
+            end = cuts[i + 1].start() if i + 1 < len(cuts) else len(text)
+            item = _item(text[cut.end():end].lstrip(" \t\n.,;:"))
+            if not item:
+                return text
+            items.append(item)
+        return (lead + "\n" if lead else "") + "\n".join("- " + item for item in items)
     positions: list[tuple[int, int]] = []
     cursor = 0
     for marker in _ORDINAL_MARKERS[lang]:

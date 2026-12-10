@@ -263,11 +263,15 @@ public struct Scenario: Codable, Equatable, Sendable, Identifiable {
 
     /// Готовые заготовки для «Добавить сценарий».
     public static var presets: [Scenario] { [
-        Scenario(id: "preset-slack", name: "Slack", apps: ["com.tinyspeck.slackmacgap"], hosts: ["app.slack.com"],
-                 style: .plain),
+        Scenario(id: "preset-telegram", name: "Telegram", apps: ["ru.keepcoder.Telegram", "com.tdesktop.Telegram", "org.telegram.desktop"],
+                 hosts: ["web.telegram.org"], style: .plain),
+        Scenario(id: "preset-outlook", name: "Outlook", apps: ["com.microsoft.Outlook"],
+                 hosts: ["outlook.office.com", "outlook.office365.com", "outlook.live.com"], style: .business),
         Scenario(id: "preset-mail", name: UIText.pick("Почта", "Mail"), apps: ["com.apple.mail"], hosts: ["mail.yandex.ru", "mail.google.com"],
                  style: .business),
-        Scenario(id: "preset-agent-task", name: UIText.pick("Задача для агента", "Task for an agent"), apps: [], style: .task),
+        Scenario(id: "preset-claude", name: "Claude", apps: ["com.anthropic.claudefordesktop"], hosts: ["claude.ai"], style: .task),
+        Scenario(id: "preset-codex", name: "Codex", apps: ["com.openai.codex"], style: .task),
+        Scenario(id: "preset-slack", name: "Slack", apps: ["com.tinyspeck.slackmacgap"], hosts: ["app.slack.com"], style: .plain),
     ] }
 }
 

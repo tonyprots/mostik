@@ -31,6 +31,12 @@ final class MeetingFolderController {
 
     // Запись.
     private var recorder: MeetingRecorder?
+    private var lastRecordingStart: Date?
+
+    private var suppressRecordingPrompts: Bool {
+        MeetingReminder.suppressPrompt(recording: activeRecordingID() != nil || recorder != nil,
+                                      lastStart: lastRecordingStart, now: Date())
+    }
     private var folder: URL?
     private var watchdog: MeetingWatchdog?
     private var autoStop = MeetingAutoStop()
@@ -207,6 +213,7 @@ final class MeetingFolderController {
     func recordingStarted(folder: URL, recorder: MeetingRecorder, event: CalendarEvent?, started: Date,
                           sensitive: Bool = false) {
         self.recorder = recorder
+        lastRecordingStart = started
         self.folder = folder
         watchdog = MeetingWatchdog(startedAt: started.timeIntervalSince1970, tracks: recorder.tracks)
         autoStop = MeetingAutoStop()
@@ -391,7 +398,7 @@ final class MeetingFolderController {
 
     private func evaluateCall() {
         // Автостарта нет (решение автора): звонок только предлагают записать, начинает человек.
-        guard let app = call.suggestion(at: Date().timeIntervalSince1970, recording: recorder != nil,
+        guard let app = call.suggestion(at: Date().timeIntervalSince1970, recording: suppressRecordingPrompts,
                                         enabled: model.settings.meetingSuggest) else { return }
         guard Self.telemostNames.contains(app) else { showCallSuggestion(app); return }
         watchTelemost(app)
@@ -409,7 +416,7 @@ final class MeetingFolderController {
                 let summary = await Task.detached(priority: .utility) { TelemostSummaryProbe.isOn() }.value
                 guard let self, !Task.isCancelled else { return }
                 let now = Date().timeIntervalSince1970
-                guard self.call.suggestion(at: now, recording: self.recorder != nil,
+                guard self.call.suggestion(at: now, recording: self.suppressRecordingPrompts,
                                            enabled: self.model.settings.meetingSuggest) == app else { return }
                 if summary == true {
                     self.setTelemostHabit(true)
@@ -455,7 +462,7 @@ final class MeetingFolderController {
         switch extras.prompt {
         case .callSuggestion?: dismissCall()
         default:
-            let pending = call.suggestion(at: Date().timeIntervalSince1970, recording: recorder != nil,
+            let pending = call.suggestion(at: Date().timeIntervalSince1970, recording: suppressRecordingPrompts,
                                           enabled: model.settings.meetingSuggest)
             if let pending, pending == model.meetingSuggestion {
                 extras.prompt = .callSuggestion(app: pending)
@@ -475,7 +482,7 @@ final class MeetingFolderController {
         let now = Date()
         let events = calendar.meetings(around: now, days: 1)
         extras.upcoming = MeetingReminder.upcoming(events, now: now).map(UpcomingMeeting.init(event:))
-        guard model.settings.meetingReminder, recorder == nil, extras.prompt == nil,
+        guard model.settings.meetingReminder, !suppressRecordingPrompts, extras.prompt == nil,
               let due = MeetingReminder.due(events, now: now, lead: TimeInterval(model.settings.meetingReminderMinutes * 60),
                                             shown: remindersShown) else { return }
         remindersShown.insert(due.id)

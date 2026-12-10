@@ -429,10 +429,10 @@ struct MeetingLiveSettingsSection: View {
                 FormToggle(title: L("Начать или остановить запись", "Start or stop recording"), keys: ["⌃", "⌘", "M"],
                            hint: hotkeyHint, warning: hotkeyBusy, isOn: bind(\.meetingLive.hotkey))
                 FormDivider()
-                FormRow(title: L("Шумо- и эхоподавление", "Noise and echo suppression"),
-                        hint: L("«С колонками» — когда звонок звучит из динамиков.", "“On speakers”: when the call plays through speakers."),
-                        details: L("«С колонками» — только когда звук идёт в динамики: тогда без эхоподавления собеседники попадут в ваш микрофон. В наушниках обработка не нужна и слегка портит голос.",
-                                   "“On speakers” — only when audio plays through speakers, where the call would leak into your mic. With headphones it isn’t needed and slightly dulls your voice.")) {
+                FormRow(title: L("Шум и эхо на встречах", "Meeting noise and echo"),
+                        hint: L("С колонками эхо может попасть на дорожку вашего микрофона.", "With speakers, call audio can leak into your microphone track."),
+                        details: L("«С колонками» включает обработку, когда собеседники слышны через динамики. При выборе «Всегда» микрофон обрабатывается и в наушниках. У диктовки своя настройка в разделе «Основное».",
+                                   "On speakers filters your mic when the call plays through speakers. Always also filters it when using headphones. Dictation has its own setting under General.")) {
                     Segmented(options: [(VoiceProcessingPolicy.off, L("Выкл", "Off")),
                                         (VoiceProcessingPolicy.speakers, L("С колонками", "On speakers")),
                                         (VoiceProcessingPolicy.always, L("Всегда", "Always"))],

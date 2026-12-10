@@ -97,8 +97,8 @@ struct ModelsSection: View {
         case "vad": return L("Отличает речь от тишины, нужна всегда", "Tells speech from silence, always needed")
         case "ru": return L("Русская диктовка", "Russian dictation")
         case "en": return L("Английская диктовка", "English dictation")
-        case "verifier-en": return L("Второе распознавание английских терминов, по желанию", "Second pass for English terms, optional")
-        case "llm": return L("Причёсывание на этом Mac, по желанию", "On-device text polish, optional")
+        case "verifier-en": return L("Перепроверка английской диктовки. Скачивается отдельно", "Second pass for English dictation. Separate download")
+        case "llm": return L("Локальная правка текста и сводки встреч. Скачивается отдельно", "On-device text editing and meeting summaries. Separate download")
         case "diarization": return L("Разделение встречи по голосам", "Splits a meeting by speaker")
         default: return row.required ? L("Обязательная", "Required") : L("По желанию", "Optional")
         }

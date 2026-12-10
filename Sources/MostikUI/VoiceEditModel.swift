@@ -158,11 +158,22 @@ struct VoiceEditSettingsRow: View {
     private func hint(_ availability: VoiceEditAvailability) -> String {
         switch availability {
         case .ready, .blocked(.disabled):
-            return L("Выделите текст и скажите, что с ним сделать.", "Select text and say what to do with it.")
+            switch model.settings.polish.backend {
+            case .off:
+                return L("Для правки текста в приложениях выберите модель диктовки выше.", "To edit text in apps, choose a dictation polishing model above.")
+            case .mlx:
+                let name = model.models.rows.first { $0.purpose == "llm" }?.label ?? "Gemma"
+                return L("Выделите текст в редактируемом поле. Правку выполнит \(name) на этом Mac.",
+                         "Select text in an editable field. \(name) edits it on this Mac.")
+            case .claude:
+                let name = model.polishCLIUsing == "codex" ? "Codex" : (model.polishCLIUsing == "claude" ? "Claude Code" : "Claude/Codex")
+                return L("Выделите текст в редактируемом поле. Выделение и команда уйдут в облако через \(name).",
+                         "Select text in an editable field. The selection and instruction go to the cloud via \(name).")
+            }
         case .blocked(.noBackend):
             return L("Нужна модель: выберите её выше.", "Needs a model: pick one above.")
         case .blocked(.noConsent):
-            return L("Нужно согласие на облако Claude — оно даётся выше.", "Needs consent for Claude’s cloud above.")
+            return L("Разрешите облачную обработку для Claude/Codex выше.", "Allow Claude/Codex cloud processing above.")
         }
     }
 }

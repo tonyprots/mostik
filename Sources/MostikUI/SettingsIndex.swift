@@ -34,7 +34,7 @@ struct SettingsIndex {
             // Текст
             Item(id: "polishBackend", pane: .text, title: L("Чем причёсывать", "Polish with"), keywords: "claude gemma mlx облако cloud anthropic модель причёсывание"),
             Item(id: "polishStyle", pane: .text, title: L("Стиль", "Style"), keywords: "tone тон деловой business"),
-            Item(id: "ruleLists", pane: .text, title: L("Списки из «во-первых, во-вторых»", "Lists from “first, second”"), keywords: "lists списки правила речи"),
+            Item(id: "ruleLists", pane: .text, title: L("Списки голосом", "Spoken lists"), keywords: "lists списки правила речи следующий пункт во-первых next item first second кавычки quotes"),
             Item(id: "ruleNumbers", pane: .text, title: L("Числа цифрами", "Numbers as digits"), keywords: "numbers числа цифры правила речи"),
             Item(id: "voiceEdit", pane: .text, title: L("Голосовая правка", "Voice edit"), keywords: "edit правка выделение правый ⌘ command", reveal: "voice"),
             Item(id: "voiceIntents", pane: .text, title: L("Действия голосом", "Voice actions"), keywords: "voice commands команды календарь почта ⌃⌘K", reveal: "voice"),

@@ -113,6 +113,10 @@ public enum Agenda {
 public enum MeetingReminder {
     public static let defaultLead: TimeInterval = 60
 
+    public static func suppressPrompt(recording: Bool, lastStart: Date?, now: Date) -> Bool {
+        recording || lastStart.map { now.timeIntervalSince($0) < 180 } == true
+    }
+
     public static func due(_ events: [CalendarEvent], now: Date, lead: TimeInterval = defaultLead,
                            shown: Set<String>) -> CalendarEvent? {
         events.filter { !shown.contains($0.id) && $0.start > now.addingTimeInterval(-60) && $0.start <= now.addingTimeInterval(lead) }
