@@ -10,44 +10,16 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <language>ru</language>
         <!-- items -->
         <item>
-            <title>Mostik 0.1.7</title>
-            <pubDate>Fri, 27 Nov 2026 22:59:47 GMT</pubDate>
-            <sparkle:version>438</sparkle:version>
-            <sparkle:shortVersionString>0.1.7</sparkle:shortVersionString>
+            <title>Mostik 0.1.9</title>
+            <pubDate>Thu, 10 Dec 2026 23:22:45 GMT</pubDate>
+            <sparkle:version>445</sparkle:version>
+            <sparkle:shortVersionString>0.1.9</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
             <mostik:designatedRequirement>designated =&gt; identifier "app.mostik.mac" and certificate leaf = H"bb63a4c6a7b9af545dd12faeebd7b979dbd7c864"</mostik:designatedRequirement>
-            <enclosure url="https://github.com/tonyprots/mostik/releases/download/v0.1.7/Mostik-0.1.7.dmg" length="196161684" type="application/octet-stream" sparkle:edSignature="m8toL1asMb0I5+CZ0MhMjSEmv2L6G0l9185cNXJPvCiE9PKl6K1Sou2H3TGTKzNkaQBCtFHFdgDaPyCqoYfcDw==" />
-        </item>
-        <item>
-            <title>Mostik 0.1.6</title>
-            <pubDate>Fri, 20 Nov 2026 10:44:36 GMT</pubDate>
-            <sparkle:version>435</sparkle:version>
-            <sparkle:shortVersionString>0.1.6</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
-            <mostik:designatedRequirement>designated =&gt; identifier "app.mostik.mac" and certificate leaf = H"bb63a4c6a7b9af545dd12faeebd7b979dbd7c864"</mostik:designatedRequirement>
-            <enclosure url="https://github.com/tonyprots/mostik/releases/download/v0.1.6/Mostik-0.1.6.dmg" length="196157902" type="application/octet-stream" sparkle:edSignature="iFnhfSk4NVU/jG9CpmLahk42RNUCLjEWQANMsZKeC3MHGKe57AuB8pGr9igEvGvELT9DBbNE/DV2cjI/JWTVDg==" />
-        </item>
-        <item>
-            <title>Mostik 0.1.5</title>
-            <pubDate>Fri, 20 Nov 2026 10:09:56 GMT</pubDate>
-            <sparkle:version>431</sparkle:version>
-            <sparkle:shortVersionString>0.1.5</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
-            <mostik:designatedRequirement>designated =&gt; identifier "app.mostik.mac" and certificate leaf = H"bb63a4c6a7b9af545dd12faeebd7b979dbd7c864"</mostik:designatedRequirement>
-            <enclosure url="https://github.com/tonyprots/mostik/releases/download/v0.1.5/Mostik-0.1.5.dmg" length="196061311" type="application/octet-stream" sparkle:edSignature="fsPayssuX5fg+HMx+9dWPQ/x9jh9OJDAqsjHihyoLOHQbhNqDhdBDvL7G2k0wJ5DvyrI+c0j1wS1MGm31MrmAA==" />
-        </item>
-        <item>
-            <title>Mostik 0.1.4</title>
-            <pubDate>Sun, 15 Nov 2026 00:21:00 GMT</pubDate>
-            <sparkle:version>421</sparkle:version>
-            <sparkle:shortVersionString>0.1.4</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
-            <mostik:designatedRequirement>designated =&gt; identifier "app.mostik.mac" and certificate leaf = H"bb63a4c6a7b9af545dd12faeebd7b979dbd7c864"</mostik:designatedRequirement>
-            <enclosure url="https://github.com/tonyprots/mostik/releases/download/v0.1.4/Mostik-0.1.4.dmg" length="196012993" type="application/octet-stream" sparkle:edSignature="c8SHm8OA68Hsr+TM5l1Lh/NTHAIq5qZTt3tTJn9I1U0QfhurWzLdbJLJ0NzyRv788q4pk03iTSCIAsbPaRTgBA=="></enclosure>
+            <enclosure url="https://github.com/tonyprots/mostik/releases/download/v0.1.9/Mostik-0.1.9.dmg" length="197052667" type="application/octet-stream" sparkle:edSignature="80mXs7NPPHjRjuDI2HbFk/j+E0GrNCvowT4tuFVLg0/ncuxIxlzGhJMKGsLMR314ktefwkntLY2aIdvC09LBDQ=="></enclosure>
         </item>
     </channel>
-</rss>
-<!-- sparkle-signatures:
-edSignature: dvhfZuT8zmVSuu3UqZkddLDVXYyMw3E1mJc2RRgx1hANEc/8q06XZ70M9b3X5ioOp4Phwe60h7W1CcqVD+bUDw==
-length: 4341
+</rss><!-- sparkle-signatures:
+edSignature: a8MNF15enoa6ZwOumDAn0Xgnl9v7hkDQnX/IHzAV5EsosYcaVq82Wfqq8LoiSMA7xMNH1dIxI23zVBSAH1FpAA==
+length: 1961
 -->
