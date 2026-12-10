@@ -4,6 +4,19 @@ import MostikCore
 import MostikKit
 import MostikUI
 
+/// Дорогой вызов Core Audio завершается до чтения результата на главной очереди или при выходе.
+private final class MeetingAudioChange: Operation, @unchecked Sendable {
+    private let work: @Sendable () throws -> Void
+    private(set) var failure: Error?
+
+    init(_ work: @escaping @Sendable () throws -> Void) { self.work = work }
+
+    override func main() {
+        do { try work() }
+        catch { failure = error }
+    }
+}
+
 /// Связывает платформенный слой с `AppModel`: диктовка, история, словарь,
 /// встречи, разрешения, движок. Интерфейс видит только `AppModel`.
 @MainActor
@@ -21,11 +34,20 @@ final class AppController {
     /// Команда хука, изменённая вне Mostik: спросить после запуска.
     private var pendingHookQuestion: String?
     private var hotkeys: HotkeyMonitor!
-    private let history: HistoryStore
+    private let history: AppHistory
     private let inspector = FrontAppInspector()
     private var power: PowerMonitor?
     private var meetingDetector: MeetingDetector?
     private var meetingRecorder: MeetingRecorder?
+    private let meetingAudioQueue = OperationQueue()
+    private var meetingAudioChange: (operation: MeetingAudioChange, finish: (Error?) -> Void)?
+    private var meetingQuitReply: ((Bool) -> Void)?
+    private var meetingQuitTimeout: DispatchWorkItem?
+    private var stopAfterMeetingStart = false
+    private var meetingSession = UUID()
+    private var meetingScanGeneration = 0
+    private var shownMeetingID: String?
+    private var transcriptReads: [String: UUID] = [:]
     private let projectDetector = ProjectDetector()
     private let calendar = CalendarSource.shared
     /// Внешний календарь — команда (docs/external-calendar.md).
@@ -51,6 +73,7 @@ final class AppController {
         let frontBundleID: String
         let agentAtStart: Bool
         let wav: URL
+        let language: String
         /// Проект и источники, с которыми начата сессия, — для повтора по файлу.
         let project: String?
         let sources: [String]
@@ -71,8 +94,14 @@ final class AppController {
         var menuTarget: MenuPasteTarget? = nil
         /// `start` ушёл в движок (шаг 1, п. 1: план решается после старта записи).
         var started = false
+        var retryID: String?
+        var processingID: String { retryID ?? id }
     }
     private var session: Session?
+    private var closingAudio: (id: String, stop: RecordingStop, secure: Bool)?
+    private static var incompleteAudio: String {
+        L10n.isRussian ? "Аудиокопия неполная — проверьте место на диске" : "Audio backup incomplete — check free disk space"
+    }
     /// Замер текущей диктовки (шаг 0): signpost и строка отрезков в `app.log`.
     private var perf: DictationPerf?
     /// Отложенное сохранение Настроек (шаг 2, п. 10).
@@ -118,6 +147,7 @@ final class AppController {
     private var meetingStartedAt = Date()
     /// «Локально» нажато до первого согласия (M4): запись начнёт `acknowledgeConsent` — с тем же флагом.
     private var pendingMeetingSensitive = false
+    private var pendingRoomMeeting = false
     /// Встреча, отправленная движку. Параметры храним, чтобы повторить после перезапуска движка.
     private struct MeetingJob {
         var command: Int
@@ -142,7 +172,6 @@ final class AppController {
     private var droppedVoiceProcessing = false
     /// Встречи, ждущие расшифровки, по порядку отправки.
     private var meetingQueue: [MeetingJob] = []
-    private var dismissedMeetingApp: String?
     private var lastAccessibility = false
     /// Голосовая правка выделенного (D5) — `VoiceEditController.swift`.
     private var voiceEdit: VoiceEditController!
@@ -184,7 +213,7 @@ final class AppController {
     init(paths: MostikPaths = .standard) {
         self.paths = paths
         self.windows = WindowManager()
-        self.history = HistoryStore(fileURL: paths.history, audioRoot: paths.recordings)
+        self.history = AppHistory(file: paths.history, audio: paths.recordings)
         var settings = MostikSettings.load(from: paths.settings)
         // П10 С3: команда хука, которую не подтверждали в Mostik, выключается до первого запуска.
         let hookCheck = MeetingHookTrust.reconcileOnLoad(settings.meetingHook, store: hookStore)
@@ -209,19 +238,36 @@ final class AppController {
         windows.onHUDShown = { [weak self] phase in
             if phase == .recording { self?.perf?.mark(.hudShown) }
         }
-        recorder.onFirstBuffer = { [weak self] in
+        recorder.onFirstBuffer = { [weak self] url in
             let at = Perf.now
-            DispatchQueue.main.async { self?.perf?.mark(.firstBuffer, at: at) }
+            DispatchQueue.main.async {
+                guard let self, let session = self.session, session.wav == url else { return }
+                self.perf?.mark(.firstBuffer, at: at)
+                self.model.doctor.recordingAttempt?.receivedBuffer(for: session.id)
+            }
         }
-        recorder.onSilentInput = { [weak self] action in
-            DispatchQueue.main.async { self?.silentInput(action) }
+        recorder.onSilentInput = { [weak self] url, action in
+            DispatchQueue.main.async {
+                guard let self, self.session?.wav == url else { return }
+                self.silentInput(action)
+            }
         }
-        recorder.onInputTrouble = { [weak self] trouble in
-            DispatchQueue.main.async { self?.inputTrouble(trouble) }
+        recorder.onInputTrouble = { [weak self] url, trouble in
+            DispatchQueue.main.async {
+                guard let self, self.session?.wav == url else { return }
+                self.inputTrouble(trouble)
+            }
+        }
+        recorder.onWriteFailure = { [weak self] url in
+            DispatchQueue.main.async {
+                guard let self, self.session?.wav == url else { return }
+                self.model.micTrouble = Self.incompleteAudio
+                AppLog.shared.error("dictation", "audio backup write failed")
+            }
         }
         hotkeys = HotkeyMonitor { [weak self] event in self?.hotkey(event) }
         voiceEdit = VoiceEditController(
-            model: model, recorder: recorder, paster: paster, inspector: inspector,
+            model: model, recorder: recorder, paster: paster,
             recordings: paths.recordings, engine: { [unowned self] in self.engine },
             isDictationBusy: { [unowned self] in self.machine.currentSession != nil })
         archiveController = ArchiveController(model: model, engine: { [unowned self] in self.engine })
@@ -247,6 +293,7 @@ final class AppController {
             restartEngine: { [weak self] in self?.restartEngine() },
             relaunch: { [weak self] in self?.relaunch() },
             requestPermission: { [weak self] kind in self?.model.onRequestPermission(kind) })
+        upkeep.toggleRegistrationError = { [weak self] in self?.hotkeys.toggleRegistrationError }
         delivery = DeliveryController(model: model, paster: paster)
         agentVoice = AgentVoiceController(model: model, paths: paths)
         polishExtras = PolishExtrasController(model: model, paths: paths, paster: paster, engine: { [unowned self] in self.engine })
@@ -261,6 +308,7 @@ final class AppController {
         meetingFolders.permissionsChanged = { [weak self] in self?.refreshPermissions() }
         meetingFolders.startMeeting = { [weak self] sensitive in self?.startMeeting(sensitive: sensitive) }
         meetingFolders.stopMeeting = { [weak self] in self?.stopMeeting() }
+        meetingFolders.activeRecordingID = { [weak self] in self?.recordingMeeting?.id }
         meetingFolders.addMark = { [weak self] text in self?.addMeetingMark(text) }
         meetingFolders.recordingClock = { [weak self] in
             guard let clock = self?.meetingClock else { return (0, false) }
@@ -323,7 +371,7 @@ final class AppController {
         }
         try? FileManager.default.createDirectory(at: paths.recordings, withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: paths.meetings, withIntermediateDirectories: true)
-        loadHistoryInBackground()
+        prune()
         loadMeetings()
         refreshPermissions()
 
@@ -409,9 +457,12 @@ final class AppController {
         meetingAssist.stop()
         meetingDetector?.stop()
         power?.stop()
-        if meetingRecorder != nil { stopMeeting() }
+        // Перед выходом закрыть и активную, и ещё запускающуюся запись; финализация диска предшествует остановке движка.
+        finishMeetingAudioOnQuit()
+        if meetingRecorder != nil { stopMeeting(); finishMeetingAudioOnQuit() }
         recorder.setWarm(false)
         keepDictationOnQuit()
+        history.flush()
         engine.shutdownAndWait()
     }
 
@@ -421,13 +472,18 @@ final class AppController {
             recorder.discard()
             return
         }
-        guard let file = recorder.end() ?? session?.file else { return }
+        guard let file = closingAudio?.stop.wait() ?? session?.file ?? recorder.end() else { return }
+        if closingAudio?.secure == true || SecureDictation.stopRefusal(
+            secureInput: SecureInput.enabled, field: FocusedField.snapshot(readValue: false)) != nil {
+            try? FileManager.default.removeItem(at: file.url)
+            return
+        }
         guard file.seconds >= 0.3 else {
             try? FileManager.default.removeItem(at: file.url)
             return
         }
-        let entry = HistoryEntry(id: id, text: model.partialText, language: model.settings.language,
-                                 audioSeconds: file.seconds, audioPath: file.url.path,
+        let entry = HistoryEntry(id: id, text: model.partialText, language: session?.language ?? model.settings.language,
+                                 audioSeconds: file.seconds, audioPath: file.retryPath,
                                  outcome: "cancelled", verifier: "off")
         _ = history.record(entry)
         AppLog.shared.event("app", "quit mid-dictation: audio kept")
@@ -616,13 +672,13 @@ final class AppController {
             } else {
                 model.partialText += " " + text
             }
-        case .progress(let task, let stage, let done, let total, let detail):
+        case .progress(let task, let stage, let done, let total, let detail, let progressSession):
             if modelsController.progress(task: task, done: done, total: total) { return }
             // ИИ встречи идёт своей очередью и не трогает состояние расшифровки.
             if task == "meeting_ai" { meetingAI.progress(stage: stage, done: done, total: total); return }
             // Длинная диктовка ждёт вторую модель: полоса в плашке и «Вставить сразу».
             if task == "dictation" {
-                if model.hud == .transcribing, total > 0 {
+                if let progressSession, progressSession == session?.processingID, model.hud == .transcribing, total > 0 {
                     model.verifyStage = stage
                     model.verifyProgress = min(Double(done) / Double(total), 1)
                 }
@@ -645,16 +701,14 @@ final class AppController {
             updateMeeting(item.meeting) {
                 $0.state = .done
                 $0.transcriptPath = transcript
-                $0.speakers = done.speakers
+                $0.speakers = summary?.speakerCount ?? done.speakers
                 $0.diarizationUnavailable = unsplit
                 $0.diarizationFailed = voicesFailed
             }
-            // Расшифровка часовой встречи — мегабайты JSON: разбор с фона (шаг 2, п. 10).
-            let json = URL(fileURLWithPath: done.transcriptJson)
-            Task.detached(priority: .userInitiated) {
-                let lines = Self.parseTranscript(json: json)
-                await MainActor.run { self.model.meetingTranscripts[item.meeting] = lines }
-            }
+            // Продолжение или повтор расшифровки меняет содержимое той же папки.
+            transcriptReads[item.meeting] = nil
+            model.meetingTranscripts[item.meeting] = nil
+            if shownMeetingID == item.meeting { loadTranscriptIfNeeded(item.meeting) }
             meetingFolders.transcriptDone(meeting: item.meeting, folder: item.outDir)
             meetingLive.transcriptDone(meeting: item.meeting, folder: item.outDir)
         case .error(let id, _, let code, let message):
@@ -747,15 +801,26 @@ final class AppController {
     // MARK: хоткеи и машина состояний
 
     private func hotkey(_ event: HotkeyMonitor.Event) {
-        // Идёт голосовая правка (D5): Recorder занят, новая диктовка не начинается.
-        if voiceEdit.isActive, event == .holdBegan || event == .togglePressed { return }
+        if event == .holdBegan || event == .togglePressed, MenuVoice.phase(machine.state) != .recording {
+            model.doctor.recordingAttempt = RecordingAttempt(event == .holdBegan ? .hold : .toggle)
+            if voiceEdit.isActive {
+                model.doctor.recordingAttempt?.refusal = L10n.isRussian ? "Идёт голосовая правка." : "A voice edit is in progress."
+                return
+            }
+            if machine.state.isBusy {
+                model.doctor.recordingAttempt?.refusal = L10n.isRussian ? "Ещё идёт обработка предыдущей диктовки." : "The previous dictation is still being processed."
+            }
+        }
         // В браузере удержание без поля ввода — не диктовка (⌘+клик по вкладке, 2026-11-09).
         // Только старт: остановку записи без рук тем же нажатием не трогаем.
         if event == .holdBegan, machine.state == .idle, let front = NSWorkspace.shared.frontmostApplication,
            let bundleID = front.bundleIdentifier, BrowserHoldGuard.browsers.contains(bundleID) {
             let field = FocusedField.snapshot(readValue: false)
             if !BrowserHoldGuard.allowsStart(frontBundleID: bundleID, field: field) {
-                AppLog.shared.event("keys", "holdBegan ignored: browser without text field (\(field?.role ?? "?") in \(bundleID))")
+                model.doctor.recordingAttempt?.refusal = field?.editable == .unknown
+                    ? (L10n.isRussian ? "Браузер не подтвердил поле ввода. Можно начать из меню." : "The browser couldn’t confirm the focused field. Start from the menu.")
+                    : (L10n.isRussian ? "Курсор вне текстового поля. Можно начать из меню." : "Focus is outside a text field. Start from the menu.")
+                AppLog.shared.event("keys", "holdBegan ignored: browser focus \(field?.editable == .unknown ? "unconfirmed" : "not editable")")
                 hotkeys.holdIgnored()
                 return
             }
@@ -815,8 +880,11 @@ final class AppController {
     private func beginRecording(_ id: String) {
         let ru = L10n.isRussian
         guard Permissions.microphoneAuthorized else {
+            model.doctor.recordingAttempt?.refusal = ru ? "Нет доступа к микрофону." : "Microphone access is unavailable."
+            AppLog.shared.event("keys", "start ignored: microphone access unavailable")
             // Отказ сообщаем один раз, а не на каждое нажатие; подробности — в «Диагностике» (R7).
             if upkeep.shouldReportMicrophoneDenied() {
+                model.beginHUDSession(id)
                 apply(machine.handle(.failure(ru ? "Нет доступа к микрофону. Настройки → Приватность и данные → Доступ"
                                                  : "No microphone access. Settings → Privacy & Data → Access")))
             } else {
@@ -824,12 +892,15 @@ final class AppController {
             }
             return
         }
+        model.beginHUDSession(id)
         // П10 р4 Р4-4л: в поле пароля не записываем вовсе — ни причёсывания, ни истории, ни агентов.
         if let refusal = SecureDictation.refusal(secureInput: SecureInput.enabled, field: nil) {
+            model.doctor.recordingAttempt?.refusal = refusal
             logSecureRefusal("hold", field: nil)
             apply(machine.handle(.failure(refusal))); return
         }
         let settings = model.settings
+        model.doctor.recordingAttempt?.session = id
         if perf?.session != id {
             // Прошлая диктовка ещё проверяет вставку (машина свободна после ⌘V) — её строку допишем позже.
             if let old = perf, old.session != id { lingeringPerf = old }
@@ -845,8 +916,9 @@ final class AppController {
         let gate = StartGate<Data>()
         startGate = gate
         recorder.onPCM = { pcm in gate.push(pcm) }
-        session = Session(id: id, frontBundleID: bundleID, agentAtStart: false, wav: wav, project: nil,
+        session = Session(id: id, frontBundleID: bundleID, agentAtStart: false, wav: wav, language: settings.language, project: nil,
                           sources: settings.extraSources, polish: nil)
+        model.recordingLanguage = settings.language
         session?.menuTarget = pendingMenuTarget
         pendingMenuTarget = nil
         perf?.begin("recorder.start")
@@ -906,10 +978,11 @@ final class AppController {
 
     /// План диктовки по приложению впереди и `start` движку; копившийся звук уходит следом.
     private func planRecording(_ id: String, scan: StartScan, gate: StartGate<Data>) {
-        perf?.end("plan")
         // Запись успели отменить (Esc, короткое нажатие) — движок о ней не узнаёт.
         guard var current = session, current.id == id, startGate === gate else { gate.close(); return }
-        let settings = model.settings
+        perf?.end("plan")
+        var settings = model.settings
+        settings.language = current.language
         let front = scan.front
         let agent = settings.agentPolicy.isAgent(front)
         let project = resolveProject(detected: scan.detected)
@@ -930,18 +1003,21 @@ final class AppController {
         // П10 р4 Р4-4л: AX-роль поля — до контекста поля и причёсывания (поле пароля без защищённого ввода).
         // Движок о такой записи не узнаёт вовсе.
         if let refusal = SecureDictation.refusal(secureInput: SecureInput.enabled, field: startField) {
+            model.doctor.recordingAttempt?.refusal = refusal
             logSecureRefusal("start", field: startField)
             discardRecording(id); apply(machine.handle(.failure(refusal))); return
         }
 
         // Движок слушает stdin по порядку: `start` уходит раньше первого `audio` — шлюз открываем после.
         let engine = self.engine
-        engine.startSession(id, language: polishPlan.language ?? settings.language, project: project,
+        let language = polishPlan.language ?? current.language
+        model.recordingLanguage = language
+        engine.startSession(id, language: language, project: project,
                             verify: settings.verify, agent: agent, sources: settings.extraSources, polish: polish,
                             languages: polishPlan.language != nil ? [] : LanguageChoice.request(settings: settings, preferred: Locale.preferredLanguages),
                             extra: polishExtras.startFields())
         gate.open { pcm in engine.sendAudio(session: id, pcm: pcm) }
-        current = Session(id: id, frontBundleID: front.bundleID, agentAtStart: agent, wav: current.wav,
+        current = Session(id: id, frontBundleID: front.bundleID, agentAtStart: agent, wav: current.wav, language: language,
                           project: project, sources: current.sources, polish: polish,
                           file: current.file, stoppedAt: current.stoppedAt, menuTarget: current.menuTarget)
         current.started = true
@@ -957,6 +1033,7 @@ final class AppController {
 
     /// Микрофон запустился (или нет) на своей очереди.
     private func recorderStarted(_ id: String, error: Error?) {
+        guard session?.id == id else { return }
         perf?.end("recorder.start")
         AppLog.shared.event("keys", "recorder started error=\(error.map { String(describing: $0) } ?? "nil")")
         guard let error else {
@@ -969,7 +1046,6 @@ final class AppController {
             }
             return
         }
-        guard session?.id == id else { return }
         startGate?.close()
         startGate = nil
         planTask?.cancel()
@@ -977,15 +1053,17 @@ final class AppController {
         session = nil
         stopRecordingUI()
         // Микрофон занят или ещё не проснулся — повтор с паузой, пока клавиша держится (R7).
-        if case .retry(let after) = upkeep.gate.transient("recorder") {
+        if case .recording = machine.state, case .retry(let after) = upkeep.gate.transient("recorder") {
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: UInt64(after * 1_000_000_000))
-                guard let self, self.machine.currentSession == id, self.session == nil else { return }
+                guard let self, case .recording(let active, _, _) = self.machine.state,
+                      active == id, self.session == nil else { return }
                 self.beginRecording(id)
             }
             return
         }
         upkeep.gate.succeeded("recorder")
+        model.doctor.recordingAttempt?.refusal = error.localizedDescription
         apply(machine.handle(.failure(error.localizedDescription)))
     }
 
@@ -1027,13 +1105,8 @@ final class AppController {
 
     /// Удаление диктовки из карточки: запись и звук уходят из истории, в памяти — то же, что в файле.
     private func deleteEntry(_ entry: HistoryEntry) {
-        do {
-            try history.remove(id: entry.id)
-            model.history.removeAll { $0.id == entry.id }
-            AppLog.shared.event("history", "deleted entry")
-        } catch {
-            AppLog.shared.event("history", "delete failed: \(error.localizedDescription)")
-        }
+        model.history.removeAll { $0.id == entry.id }
+        history.remove(id: entry.id) { [weak self] in self?.prune() }
     }
 
     /// Пауза диктовки из плашки: звук не идёт движку, таймер стоит.
@@ -1063,49 +1136,74 @@ final class AppController {
     private func endRecording(_ id: String) {
         perf?.mark(.release)
         stopRecordingUI()
-        guard var current = session, current.id == id, let file = recorder.end() else {
+        guard session?.id == id else {
             apply(machine.handle(.failure(L10n.isRussian ? "Запись не сохранилась" : "Recording was not saved")))
             return
         }
-        // П10 р5: поле пароля появилось посреди записи — не расшифровываем, звук удаляем.
-        if let refusal = SecureDictation.stopRefusal(secureInput: SecureInput.enabled, field: FocusedField.snapshot()) {
-            logSecureRefusal("stop", field: FocusedField.snapshot())
-            dropSecureRecording(id, file: file, refusal: refusal); return
+        let stop = recorder.endAsync()
+        let field = FocusedField.snapshot(readValue: false)
+        let refusal = SecureDictation.stopRefusal(secureInput: SecureInput.enabled, field: field)
+        closingAudio = (id, stop, refusal != nil)
+        if refusal != nil {
+            logSecureRefusal("stop", field: field)
+            startGate?.close()
+            startGate = nil
+            planTask?.cancel()
         }
-        current.file = file
-        current.stoppedAt = Date()
-        session = current
+        session?.stoppedAt = Date()
         model.hud = .transcribing
-        let settings = model.settings
+        var settings = model.settings
         let engine = self.engine
         let plan = planTask
         let perf = self.perf
         perf?.begin("engine.final")
         Task {
+            let closed = await stop.value()
+            defer {
+                if self.closingAudio?.id == id { self.closingAudio = nil }
+            }
+            guard self.session?.id == id else { return }
+            guard let file = closed else {
+                self.discardRecording(id)
+                self.apply(self.machine.handle(.failure(L10n.isRussian ? "Запись не сохранилась" : "Recording was not saved")))
+                return
+            }
+            if let refusal {
+                self.dropSecureRecording(id, file: file, refusal: refusal)
+                return
+            }
+            self.session?.file = file
             // План решается после старта записи; короткая фраза может закончиться раньше него.
             await plan?.value
             guard let planned = self.session, planned.id == id else { return }
             guard planned.started else {
-                self.apply(self.machine.handle(.failure(L10n.isRussian ? "Запись не сохранилась" : "Recording was not saved")))
+                self.recordFailure(id: id, file: file, message: L10n.isRussian
+                    ? "Не удалось запустить расшифровку" : "Transcription could not start")
                 return
             }
-            current = planned
+            let current = planned
+            settings.language = current.language
+            if current.polishPlan?.language != nil { settings.autoLanguage = false }
             let wait = current.agentAtStart ? 5000 : 0
             // Потоковый черновик — последний запасной текст, если не удастся ни stop, ни повтор по файлу (D2).
             let partial = self.model.partialText
+            self.closingAudio = nil
             var result: DictationResult
             do {
                 result = try await engine.stop(session: id, waitVerifierMs: wait, audioSeconds: file.seconds,
                                                polishing: current.polish != nil)
                 perf?.mark(.engineFinal)
                 perf?.end("engine.final", result.timings.breakdown)
-                self.engineBreakdown = result.timings.breakdown
+                if self.perf?.session == id { self.engineBreakdown = result.timings.breakdown }
             } catch is CancellationError {
                 return
             } catch {
                 // Движок упал или не ответил — WAV на диске, распознаём его целиком (§6).
                 do {
-                    result = try await self.retryFile(file.url, settings: settings, project: current.project,
+                    guard file.complete else { throw EngineError.engine(code: "audio_write", message: Self.incompleteAudio) }
+                    let retryID = "retry-" + id
+                    if self.session?.id == id { self.session?.retryID = retryID }
+                    result = try await self.retryFile(file.url, sessionID: retryID, settings: settings, project: current.project,
                                                       sources: current.sources, polish: current.polish)
                 } catch {
                     guard let fallback = DictationResult.rawFallback(session: id, partial: partial,
@@ -1129,12 +1227,12 @@ final class AppController {
     }
 
     /// Повтор по файлу; если движок перезапускается — ждём его до 20 с.
-    private func retryFile(_ url: URL, settings: MostikSettings, project: String?, sources: [String],
+    private func retryFile(_ url: URL, sessionID: String, settings: MostikSettings, project: String?, sources: [String],
                            polish: PolishRequest?) async throws -> DictationResult {
         // Движок окончательно не запустился — ждать нечего, сразу ошибка вместо 20 с «расшифровки».
         if case .failed = model.engineStatus, !engine.isRunning { throw EngineError.notRunning }
         for _ in 0..<40 where !engine.isRunning { try await Task.sleep(nanoseconds: 500_000_000) }
-        return try await engine.transcribeFile(path: url.path, language: settings.language, project: project,
+        return try await engine.transcribeFile(path: url.path, language: settings.language, project: project, sessionID: sessionID,
                                                sources: sources, polish: polish,
                                                languages: LanguageChoice.request(settings: settings,
                                                                                  preferred: Locale.preferredLanguages))
@@ -1164,7 +1262,9 @@ final class AppController {
 
     private func discardRecording(_ id: String) {
         stopRecordingUI()
-        recorder.discard()
+        if let current = session, current.id == id {
+            recorder.discardAsync(file: current.wav)
+        }
         startGate?.close()
         startGate = nil
         planTask?.cancel()
@@ -1180,15 +1280,46 @@ final class AppController {
     /// в историю «отменено» с аудио и черновиком, готовый текст допишет `keepCancelled`.
     private func abandonTranscription(_ id: String) {
         guard let current = session, current.id == id else { return }
-        abandonedSessions.insert(id)
-        let entry = HistoryEntry(id: id, text: model.partialText, language: model.settings.language,
-                                 audioSeconds: current.file?.seconds ?? 0, audioPath: current.file?.url.path,
+        let entry = HistoryEntry(id: id, text: model.partialText, language: current.language,
+                                 audioSeconds: current.file?.seconds ?? 0, audioPath: current.file?.retryPath,
                                  outcome: "cancelled", verifier: "off")
+        if let closing = closingAudio, closing.id == id {
+            closingAudio = nil
+            if closing.secure || !current.started {
+                // Ещё не подтвердили безопасное поле или уже попали в поле пароля.
+                discardRecording(id)
+                delivery.notice(L10n.isRussian ? "Отменено" : "Cancelled",
+                                L10n.isRussian ? "Запись удалена" : "Recording discarded", session: id)
+                return
+            }
+            session = nil
+            model.partialText = ""
+            startGate?.close()
+            startGate = nil
+            engine.cancel(session: id)
+            polishExtras.cancelStream(session: id)
+            let title = L10n.isRussian ? "Отменено" : "Cancelled"
+            delivery.notice(title, L10n.isRussian ? "Закрываю запись…" : "Closing recording…", session: id, autoHide: false)
+            history.recordCancelled(entry, after: closing.stop) { [weak self] saved, persisted in
+                guard let self else { return }
+                if let saved, !self.model.history.contains(where: { $0.id == id }) {
+                    let index = self.model.history.firstIndex { $0.createdAt < saved.createdAt } ?? self.model.history.endIndex
+                    self.model.history.insert(saved, at: index)
+                }
+                guard self.ownsHUD(id), case .notice = self.model.hud else { return }
+                let detail = persisted
+                    ? (L10n.isRussian ? "Запись в истории" : "Recording in history")
+                    : (L10n.isRussian ? "Не удалось сохранить запись на диск" : "Could not save recording to disk")
+                self.delivery.notice(title, detail, session: id)
+            }
+            return
+        }
+        abandonedSessions.insert(id)
         model.history.insert(history.record(entry), at: 0)  // Р5-1л: в памяти — то, что в файле
         session = nil
         model.partialText = ""
         delivery.notice(L10n.isRussian ? "Отменено" : "Cancelled",
-                        L10n.isRussian ? "Текст сохранён в истории" : "Text kept in history")
+                        L10n.isRussian ? "Текст сохранён в истории" : "Text kept in history", session: id)
     }
 
     private func keepCancelled(id: String, result: DictationResult) {
@@ -1245,10 +1376,10 @@ final class AppController {
             if !keep { try? FileManager.default.removeItem(at: file.url) }
             let entry = HistoryEntry(id: id, text: text, doubts: result.doubts, corrections: result.corrections,
                                      language: result.language, audioSeconds: file.seconds,
-                                     audioPath: keep ? file.url.path : nil, outcome: "command",
+                                     audioPath: keep ? file.retryPath : nil, outcome: "command",
                                      verifier: result.verifier, rawText: result.rawTextForHistory)
             model.history.insert(history.record(entry), at: 0)  // Р5-1л: в памяти — то, что в файле
-            model.hud = .done(summary: ru ? "Черновик готов — проверьте" : "Draft ready — check it", doubts: 0, agent: false)
+            if ownsHUD(id) { model.hud = .done(summary: ru ? "Черновик готов — проверьте" : "Draft ready — check it", doubts: 0, agent: false) }
             finishSession(id)
             return
         }
@@ -1263,7 +1394,7 @@ final class AppController {
             // Сказали только «отправь»: вставлять нечего, жмём Enter.
             try? FileManager.default.removeItem(at: file.url)
             await agentVoice.submit(route, bundleID: front.bundleID)
-            model.hud = .done(summary: ru ? "Отправлено" : "Sent", doubts: 0, agent: false)
+            if ownsHUD(id) { model.hud = .done(summary: ru ? "Отправлено" : "Sent", doubts: 0, agent: false) }
             finishSession(id)
             return
         }
@@ -1276,10 +1407,10 @@ final class AppController {
             let entry = HistoryEntry(id: id, text: text, insertedText: composed, doubts: result.doubts,
                                      corrections: result.corrections, language: result.language,
                                      audioSeconds: file.seconds, appName: front.name, agent: agent,
-                                     audioPath: file.url.path, outcome: "cancelled", verifier: result.verifier,
+                                     audioPath: file.retryPath, outcome: "cancelled", verifier: result.verifier,
                                      rawText: result.rawTextForHistory)
             model.history.insert(history.record(entry), at: 0)  // Р5-1л: в памяти — то, что в файле
-            delivery.notice(ru ? "Отменено" : "Cancelled", ru ? "Текст сохранён в истории" : "Text kept in history")
+            delivery.notice(ru ? "Отменено" : "Cancelled", ru ? "Текст сохранён в истории" : "Text kept in history", session: id)
             finishSession(id)
             return
         }
@@ -1312,22 +1443,22 @@ final class AppController {
         // Аудио остаётся при любом сбое: не вставлено, в буфере, отменено (R5).
         let draftOnly = draftSessions.remove(id) != nil
         let keepFile = settings.keepAudio || outcome != .inserted || aborted || draftOnly
-        if !keepFile { try? FileManager.default.removeItem(at: file.url) }
+        if !keepFile || outcome == .secureInput { try? FileManager.default.removeItem(at: file.url) }
         var entry = HistoryEntry(id: id, text: text, insertedText: outcome == .inserted ? report.sent : composed,
                                  doubts: result.doubts,
                                  corrections: result.corrections, language: result.language,
                                  audioSeconds: file.seconds, latencyMs: latency, appName: front.name, agent: agent,
-                                 audioPath: keepFile ? file.url.path : nil, outcome: outcome.historyValue,
+                                 audioPath: keepFile ? file.retryPath : nil, outcome: outcome.historyValue,
                                  verifier: result.verifier, rawText: result.rawTextForHistory)
         entry.pasteCheck = report.check?.rawValue
-        if aborted, outcome != .inserted { entry.outcome = "cancelled" }
+        if aborted, outcome != .inserted, outcome != .secureInput { entry.outcome = "cancelled" }
         model.history.insert(history.record(entry), at: 0)  // Р5-1л: в памяти — то, что в файле
 
-        if aborted {
+        if aborted, outcome != .secureInput {
             finishSession(id)
             // В панель tmux откатить нечем: запись отката — от прошлой вставки ⌘V.
-            if outcome == .inserted, route.pane == nil { await delivery.revert(.cancel) } else {
-                delivery.notice(ru ? "Отменено" : "Cancelled", ru ? "Текст сохранён в истории" : "Text kept in history")
+            if outcome == .inserted, route.pane == nil { await delivery.revert(.cancel, session: id) } else {
+                delivery.notice(ru ? "Отменено" : "Cancelled", ru ? "Текст сохранён в истории" : "Text kept in history", session: id)
             }
             return
         }
@@ -1369,6 +1500,7 @@ final class AppController {
             var summary = agentVoice.summary(for: route) ?? (route.submit ? (ru ? "Отправлено" : "Sent") : (ru ? "Вставлено" : "Inserted"))
             if report.check == .unknown, route.pane == nil { summary += ru ? " · копия в буфере" : " · copy on clipboard" }
             if let notice = polishNotice { summary += " · " + notice }
+            if !file.complete { summary += " · " + Self.incompleteAudio }
             if latePending, lateFixes[id]?.replaceable == true { summary += ru ? " · причёсываю…" : " · polishing…" }
             // Правка словаря без сомнений — «поправить слово ›» в той же плашке (L2), не отдельная карточка.
             let spelling = LearnPromptPolicy.showsSpellingChip(doubts: shownDoubts, corrections: result.corrections.count) ? id : nil
@@ -1378,10 +1510,10 @@ final class AppController {
         case .clipboard(let reason) where reason == DeliveryReason.notInserted.rawValue:
             // R2: поле не изменилось — карточка, текст в буфере и в истории.
             delivery.notice(ru ? "Текст не вставлен" : "Text not inserted",
-                            ru ? "Текст в буфере — вставьте его ⌘V" : "Text on clipboard — paste it with ⌘V")
+                            ru ? "Текст в буфере — вставьте его ⌘V" : "Text on clipboard — paste it with ⌘V", session: id)
         case .clipboard(let reason) where reason == DeliveryReason.notEditable.rawValue:
             delivery.notice(ru ? "Курсор не в текстовом поле" : "Cursor isn't in a text field",
-                            ru ? "Текст в буфере · ⌘V" : "Text on clipboard · ⌘V")
+                            ru ? "Текст в буфере · ⌘V" : "Text on clipboard · ⌘V", session: id)
         case .clipboard(let reason) where MenuVoice.clipboardSummary(reason) != nil:
             let summary = (MenuVoice.clipboardSummary(reason) ?? "") + (polishNotice.map { " · " + $0 } ?? "")
             if ownsHUD(id) { model.hud = .done(summary: summary, doubts: shownDoubts, agent: agent) }
@@ -1445,7 +1577,7 @@ final class AppController {
     }
 
     /// Плашка ещё за этой диктовкой: после ⌘V машина свободна, и плашку могла занять новая запись.
-    private func ownsHUD(_ id: String) -> Bool { session == nil || session?.id == id }
+    private func ownsHUD(_ id: String) -> Bool { model.hudSession.owner == id }
 
     /// `id` — чья вставка закончилась: после Esc уже могла начаться новая запись, её не трогаем.
     private func finishSession(_ id: String? = nil) {
@@ -1454,6 +1586,7 @@ final class AppController {
         session = nil
         model.partialText = ""
         apply(machine.handle(.inserted))
+        if let id, !ownsHUD(id) { return }
         // Итог с сомнениями — ссылка в историю (П9-B): держим его дольше, чтобы успеть нажать.
         if case let .done(_, doubts, _, spelling) = model.hud, doubts > 0 || spelling != nil {
             scheduleHUDHide(after: 4)
@@ -1464,8 +1597,8 @@ final class AppController {
 
     private func recordFailure(id: String, file: RecordingFile, message: String) {
         AppLog.shared.error("dictation", "transcription failed after \(String(format: "%.1f", file.seconds)) s audio: \(LogLine.diagnostic(message))")
-        let entry = HistoryEntry(id: id, text: "", language: model.settings.language, audioSeconds: file.seconds,
-                                 audioPath: file.url.path, outcome: "failed", verifier: "off")
+        let entry = HistoryEntry(id: id, text: "", language: session?.language ?? model.settings.language, audioSeconds: file.seconds,
+                                 audioPath: file.retryPath, outcome: "failed", verifier: "off")
         model.history.insert(history.record(entry), at: 0)  // Р5-1л: в памяти — то, что в файле
         session = nil
         apply(machine.handle(.failure(message)))
@@ -1480,9 +1613,10 @@ final class AppController {
 
     private func scheduleHUDHide(after seconds: Double) {
         hudHideTask?.cancel()
+        let revision = model.hudSession.revision
         hudHideTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled, let self, self.model.hudSession.revision == revision else { return }
             switch self.model.hud {
             case .done, .error:
                 self.model.hud = .hidden
@@ -1571,9 +1705,9 @@ final class AppController {
         externalCalendar.settingsChanged(old: old, new: new)
         calendarAccounts.settingsChanged(old: old, new: new)
         if new.calendarEnabled != old.calendarEnabled { Task { await sendCalendar(clearIfOff: true); refreshSources(rescan: false) } }
-        if new.retentionDays != old.retentionDays { prune(); model.history = history.load() }
+        if new.retentionDays != old.retentionDays { prune() }
         if new.onboarded, !old.onboarded { closeOnboarding() }
-        if !new.meetingSuggest { model.meetingSuggestion = nil }
+        if new.meetingSuggest != old.meetingSuggest { meetingFolders.scheduleCallEvaluation() }
     }
 
     private func updateWarm() {
@@ -1611,30 +1745,10 @@ final class AppController {
         Task { _ = try? await engine.power(state) }
     }
 
-    /// История при старте — с фона (шаг 2, п. 10): чистка по сроку хранения и чтение файла
-    /// не держат главный поток. Записи, появившиеся за это время, не теряются.
-    private func loadHistoryInBackground() {
-        let history = self.history
-        let days = max(1, model.settings.retentionDays)
-        Task.detached(priority: .utility) {
-            _ = try? history.prune(retention: TimeInterval(days) * 86_400,
-                                   audioRetention: TimeInterval(MostikSettings.dictationAudioDays) * 86_400)
-            let loaded = history.load()
-            await MainActor.run {
-                let known = Set(loaded.map(\.id))
-                self.model.history = self.model.history.filter { !known.contains($0.id) } + loaded
-            }
-        }
-    }
-
     private func prune() {
-        let days = max(1, model.settings.retentionDays)
-        let before = model.history.filter { $0.audioPath != nil }.count
-        _ = try? history.prune(retention: TimeInterval(days) * 86_400,
-                               audioRetention: TimeInterval(MostikSettings.dictationAudioDays) * 86_400)
-        // Звук старше суток снят (П10) — список в окне без устаревших путей.
-        let loaded = history.load()
-        if loaded.filter({ $0.audioPath != nil }).count != before || loaded.count != model.history.count { model.history = loaded }
+        history.refresh(days: model.settings.retentionDays) { [weak self] entries in
+            self?.model.history = entries
+        }
     }
 
     // MARK: разрешения и онбординг
@@ -1905,7 +2019,7 @@ final class AppController {
         settings.consentAcknowledged = true
         applySettings(settings)
         model.meetingConsentPending = false
-        startMeeting(sensitive: pendingMeetingSensitive)
+        startMeeting(sensitive: pendingMeetingSensitive, inRoom: pendingRoomMeeting)
     }
 
     // MARK: история
@@ -1931,8 +2045,8 @@ final class AppController {
     }
 
     private func replaceEntry(_ entry: HistoryEntry) {
-        let stored = history.record(entry)  // Р5-1л
-        if let i = model.history.firstIndex(where: { $0.id == entry.id }) { model.history[i] = stored }
+        guard let index = model.history.firstIndex(where: { $0.id == entry.id }) else { return }
+        model.history[index] = history.record(entry)
     }
 
     // MARK: встречи
@@ -1944,29 +2058,37 @@ final class AppController {
 
     /// `continuing` — продолжить остановленную встречу в той же папке (W16);
     /// `sensitive` — «Локально» из карточки: встреча сразу «Только на этом Mac».
-    private func startMeeting(continuing previous: AppModel.MeetingItem? = nil, sensitive: Bool = false) {
-        guard meetingRecorder == nil else { return }
+    private func startMeeting(continuing previous: AppModel.MeetingItem? = nil, sensitive: Bool = false, inRoom: Bool = false) {
+        guard meetingRecorder == nil, meetingAudioChange == nil, meetingQuitReply == nil else { return }
         // Перед первой записью — предупреждение о согласии участников (M4); запись начнёт onAcknowledgeConsent.
         guard model.settings.consentAcknowledged else {
             pendingMeetingSensitive = sensitive
+            pendingRoomMeeting = inRoom
             model.meetingConsentPending = true
             return
         }
         pendingMeetingSensitive = false
+        pendingRoomMeeting = false
         model.meetingConsentPending = false
+        model.meetingRecordingError = nil
+        let session = UUID()
+        meetingSession = session
         let started = Date()
-        let formatter = DateFormatter()
-        // Имя папки — машинное: без POSIX-локали 12-часовой формат системы портит «HH».
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd-HHmmss"
-        let folder = previous?.folder
-            ?? paths.meetings.appendingPathComponent(formatter.string(from: started), isDirectory: true)
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let rec = MeetingRecorder(folder: folder)
-        rec.voiceProcessing = meetingLive.voiceProcessingForMeeting()
+        let folder: URL
+        do { folder = try previous?.folder ?? MeetingFolder.reserve(in: paths.meetings, started: started) }
+        catch { meetingStartFailed(error); return }
+        let room = previous == nil ? inRoom : MeetingFolder.readManifest(folder)?["capture_mode"] as? String == "room"
+        if room && previous == nil {
+            MeetingFolder.update(folder, ["capture_mode": "room"])
+            guard MeetingFolder.readManifest(folder)?["capture_mode"] as? String == "room" else {
+                showMeetingRecordingError(L10n.isRussian ? "Не удалось сохранить режим встречи в комнате" : "Could not save in-person meeting mode")
+                return
+            }
+        }
+        let rec = MeetingRecorder(folder: folder, inRoom: room)
+        let voiceProcessingMode = model.settings.meetingLive.meetingVoiceProcessing
         rec.micDeviceUID = model.settings.micDeviceUID
         let continuation = previous.map { _ in MeetingLiveController.continuation(folder) }
-        let offset = continuation?.offset ?? 0
         // Волна записи встречи в меню строки меню; пока идёт диктовка, волну ведёт она.
         rec.onLevels = { [weak self] mic, system in
             MainActor.assumeIsolated { self?.pushMeetingLevel(max(mic, system)) }
@@ -1974,19 +2096,40 @@ final class AppController {
         // Диск перестал принимать звук (нет места, том отключён) — говорим сразу, а не после встречи.
         rec.onWriteFailure = { [weak self] why in
             MainActor.assumeIsolated {
-                guard let self else { return }
+                guard let self, self.meetingSession == session else { return }
                 AppLog.shared.error("meeting", "track write failed: \(why)")
-                self.model.hud = .error(L10n.isRussian ? "Запись встречи не сохраняется на диск — проверьте свободное место"
-                                                        : "The meeting isn’t being saved to disk — check free space")
-                self.scheduleHUDHide(after: 6)
+                self.showMeetingRecordingError(L10n.isRussian ? "Запись встречи не сохраняется на диск — проверьте свободное место"
+                                                              : "The meeting isn’t being saved to disk — check free space")
             }
         }
-        do { try rec.start(continuing: continuation?.segments ?? [], offset: offset) } catch {
-            model.hud = .error((L10n.isRussian ? "Встреча не записывается: " : "Meeting recording failed: ")
-                               + error.localizedDescription)
-            scheduleHUDHide(after: 3)
-            return
+        let segments = continuation?.segments ?? []
+        let offset = continuation?.offset ?? 0
+        if sensitive {
+            MeetingFolder.setSensitive(folder, true)
+            guard MeetingFolder.isSensitive(folder) else {
+                showMeetingRecordingError(L10n.isRussian ? "Не удалось сохранить режим «Только на этом Mac». Запись не началась."
+                                                        : "Could not save This Mac only mode. Recording did not start.")
+                return
+            }
         }
+        recordingMeeting = (previous?.id ?? folder.lastPathComponent, folder)
+        runMeetingAudioChange(.starting, work: {
+            rec.voiceProcessing = VoiceProcessingPolicy.meeting(mode: voiceProcessingMode, outputIsSpeakers: AudioRoute.outputIsSpeakers())
+            try rec.start(continuing: segments, offset: offset)
+        }) { [self] error in
+            if let error {
+                recordingMeeting = nil
+                meetingStartFailed(error)
+                return
+            }
+            meetingDidStart(rec, previous: previous, offset: offset, originalStart: continuation?.started, sensitive: sensitive)
+        }
+    }
+
+    private func meetingDidStart(_ rec: MeetingRecorder, previous: AppModel.MeetingItem?, offset: Double,
+                                 originalStart: Any?, sensitive: Bool) {
+        let folder = rec.folder
+        let started = Date()
         // Разрешение на звук системы подтверждается первым звуком системной дорожки, а не стартом записи:
         // при отказе tap стартует и пишет тишину (`MeetingFolderController.tick`).
         meetingRecorder = rec
@@ -1994,15 +2137,27 @@ final class AppController {
         // Продолжение: часы встречи идут с конца прежней записи.
         meetingClock = MeetingClock(startedAt: started.timeIntervalSince1970 - offset)
         meetingEvent = previous == nil && model.settings.calendarEnabled ? calendar.current(at: started) : nil
-        model.meetingMarks = []
+        model.meetingMarks = previous == nil ? [] : MeetingMarksFile.load(from: folder).map {
+            AppModel.MeetingMark(at: $0.at, text: $0.text)
+        }
         model.meetingPaused = false
         model.meetingSuggestion = nil
         meetingFolders.recordingStarted(folder: folder, recorder: rec, event: meetingEvent, started: started,
                                         sensitive: sensitive)
-        if let continuation {
+        if previous == nil, !model.nextMeetingSpellings.isEmpty {
+            MeetingFolder.update(folder, ["pinned_spellings": model.nextMeetingSpellings])
+            if MeetingFolder.readManifest(folder)?["pinned_spellings"] as? [String: String] == model.nextMeetingSpellings {
+                model.nextMeetingSpellings.removeAll()
+            } else {
+                model.meetingRecordingError = L10n.isRussian ? "Не удалось сохранить термины этой встречи" : "Could not save this meeting's terms"
+            }
+        }
+        _ = engine.send("meeting_glossary", fields: ["out_dir": .string(folder.path),
+                                                      "language": .string(model.settings.language)])
+        if previous != nil {
             // Начало встречи — прежнее; когда продолжили — отдельным полем.
-            MeetingFolder.update(folder, ["started": continuation.started ?? NSNull(),
-                                          "recording": ["started_at": continuation.started ?? NSNull(),
+            MeetingFolder.update(folder, ["started": originalStart ?? NSNull(),
+                                          "recording": ["started_at": originalStart ?? NSNull(),
                                                         "continued_at": MeetingFolder.iso(started)]])
         }
         meetingLive.recordingStarted(folder: folder, recorder: rec, offset: offset)
@@ -2019,8 +2174,15 @@ final class AppController {
         }
         // Кадры окна звонка — для имён на плашках Телемоста и рамки говорящего; в «только тексте» — нет.
         observer.framesAllowed = { [weak self] in self.map { !$0.model.meetingLive.textOnly } ?? false }
-        observer.start()
-        speakerObserver = observer
+        if !rec.inRoom {
+            let session = model.meetingLive.transcript.session
+            observer.onCaption = { [weak self] caption in
+                guard let self, let session, self.meetingRecorder === rec else { return }
+                self.meetingLive.receiveCaption(caption, session: session)
+            }
+            observer.start()
+            speakerObserver = observer
+        }
         let eventTitle = meetingEvent?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let item = AppModel.MeetingItem(id: folder.lastPathComponent,
                                         title: eventTitle.isEmpty ? Self.meetingTitle(started) : eventTitle,
@@ -2030,7 +2192,6 @@ final class AppController {
         } else {
             model.meetings.insert(item, at: 0)
         }
-        recordingMeeting = (previous?.id ?? item.id, folder)
         model.meetingElapsed = offset
         meetingTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -2040,12 +2201,21 @@ final class AppController {
         }
     }
 
+    private func meetingStartFailed(_ error: Error) {
+        showMeetingRecordingError((L10n.isRussian ? "Встреча не записывается: " : "Meeting recording failed: ") + error.localizedDescription)
+    }
+
+    private func showMeetingRecordingError(_ message: String) {
+        model.meetingRecordingError = message
+        if model.presentDeliveryHUD(.error(message), session: nil) { scheduleHUDHide(after: 6) }
+    }
+
     private func stopMeeting() {
         guard let rec = meetingRecorder else { return }
         meetingRecorder = nil
         meetingTimer?.invalidate()
         meetingTimer = nil
-        let tracks = rec.stop()
+        meetingFolders.stopWatchingTracks()
         let now = Date()
         let duration = meetingClock?.elapsed(at: now.timeIntervalSince1970) ?? now.timeIntervalSince(meetingStartedAt)
         let marks = model.meetingMarks.map { MeetingMarkPayload(at: $0.at, text: $0.text) }
@@ -2060,10 +2230,17 @@ final class AppController {
         model.meetingPaused = false
         // Встречу знаем сами: строку списка за время записи мог заменить скан папок (S12).
         let recording = recordingMeeting ?? model.meetings.first(where: { $0.state == .recording }).map { ($0.id, $0.folder) }
-        recordingMeeting = nil
-        guard let recording else { return }
-        let item = (id: recording.0, folder: recording.1)
+        let item = (id: recording?.0 ?? rec.folder.lastPathComponent, folder: rec.folder)
         meetingLive.recordingStopped(folder: item.folder, duration: duration)
+        updateMeeting(item.id) { $0.state = .processing(L10n.isRussian ? "Сохраняю звук" : "Saving audio") }
+        runMeetingAudioChange(.stopping, work: { _ = rec.stop() }) { [self] _ in
+            recordingMeeting = nil
+            queueRecordedMeeting(rec, item: item, event: event, marks: marks, now: now, duration: duration)
+        }
+    }
+
+    private func queueRecordedMeeting(_ rec: MeetingRecorder, item: (id: String, folder: URL), event: CalendarEvent?,
+                                      marks: [MeetingMarkPayload], now: Date, duration: Double) {
         meetingFolders.recordingStopped(folder: item.folder, ended: now, duration: duration)
         updateMeeting(item.id) {
             $0.duration = duration
@@ -2075,13 +2252,72 @@ final class AppController {
         let title = event?.title.isEmpty == false ? event?.title : nil
         let attendees = event?.others ?? []
         let live = engine.isRunning
-        let command = engine.meeting(mic: tracks.mic, system: tracks.system, outDir: item.folder,
+        let command = engine.meeting(mic: rec.micURL, system: rec.systemURL, outDir: item.folder,
                                      language: language, speakers: nil, marks: marks, title: title, attendees: attendees)
-        meetingQueue.append(MeetingJob(command: command, meeting: item.id, mic: tracks.mic, system: tracks.system,
+        meetingQueue.append(MeetingJob(command: command, meeting: item.id, mic: rec.micURL, system: rec.systemURL,
                                        outDir: item.folder, language: language, marks: marks, title: title,
                                        attendees: attendees, attempts: MeetingRetryPolicy.initialAttempts(engineLive: live)))
         // Движок окончательно не запустился — команда никуда не ушла, не держим «В очереди» вечно.
         if case .failed(let message) = model.engineStatus, !engine.isRunning { failMeetings(message) }
+    }
+
+    private func runMeetingAudioChange(_ stage: AppModel.MeetingTransition, work: @escaping @Sendable () throws -> Void,
+                                       finish: @escaping (Error?) -> Void) {
+        let operation = MeetingAudioChange(work)
+        meetingAudioChange = (operation, finish)
+        model.meetingTransition = stage
+        operation.completionBlock = { [weak self, weak operation] in
+            DispatchQueue.main.async {
+                guard let operation else { return }
+                self?.finishMeetingAudioChange(operation)
+            }
+        }
+        meetingAudioQueue.addOperation(operation)
+    }
+
+    private func finishMeetingAudioChange(_ operation: MeetingAudioChange) {
+        guard let pending = meetingAudioChange, pending.operation === operation else { return }
+        meetingAudioChange = nil
+        model.meetingTransition = nil
+        pending.finish(operation.failure)
+        if stopAfterMeetingStart {
+            stopAfterMeetingStart = false
+            if meetingRecorder != nil { stopMeeting() }
+        }
+        if meetingAudioChange == nil, meetingRecorder == nil { replyToMeetingQuit(true) }
+    }
+
+    /// При обычном выходе AppKit продолжает обслуживать и системный диалог микрофона, и главное окно.
+    func mayQuitAfterMeeting(_ reply: @escaping (Bool) -> Void) -> Bool {
+        guard meetingAudioChange != nil || meetingRecorder != nil else { return true }
+        if meetingQuitReply == nil {
+            meetingQuitReply = reply
+            let timeout = DispatchWorkItem { [weak self] in
+                guard let self, self.meetingQuitReply != nil else { return }
+                self.showMeetingRecordingError(L10n.isRussian ? "Звуковое устройство не ответило. После завершения записи повторите выход."
+                                                              : "The audio device did not respond. Quit again once the recording is saved.")
+                self.replyToMeetingQuit(false)
+            }
+            meetingQuitTimeout = timeout
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: timeout)
+            if model.meetingTransition == .starting { stopAfterMeetingStart = true }
+            else if meetingAudioChange == nil { stopMeeting() }
+        }
+        return false
+    }
+
+    private func replyToMeetingQuit(_ allow: Bool) {
+        guard let reply = meetingQuitReply else { return }
+        meetingQuitTimeout?.cancel()
+        meetingQuitTimeout = nil
+        meetingQuitReply = nil
+        reply(allow)
+    }
+
+    private func finishMeetingAudioOnQuit() {
+        guard let operation = meetingAudioChange?.operation else { return }
+        operation.waitUntilFinished()
+        finishMeetingAudioChange(operation)
     }
 
     /// Движок упал посреди расшифровки: процесс новый, его очередь встреч пуста — шлём заново.
@@ -2165,11 +2401,14 @@ final class AppController {
 
     /// Удаление встречи: папка целиком в Корзину — вернуть можно оттуда; идущую запись не трогаем.
     private func deleteMeeting(_ meeting: AppModel.MeetingItem) {
-        guard meeting.state != .recording else { return }
+        guard meeting.state != .recording, meeting.id != recordingMeeting?.id else { return }
         do {
             try FileManager.default.trashItem(at: meeting.folder, resultingItemURL: nil)
             model.meetings.removeAll { $0.id == meeting.id }
+            transcriptReads[meeting.id] = nil
             model.meetingTranscripts[meeting.id] = nil
+            // Скан, который уже увидел папку в каталоге, не должен возвращать её после удаления.
+            loadMeetings()
             AppLog.shared.event("meeting", "moved to Trash")
         } catch {
             AppLog.shared.event("meeting", "delete failed: \(error.localizedDescription)")
@@ -2180,38 +2419,38 @@ final class AppController {
     /// Читается в фоне: у долгих встреч `transcript.json` весит мегабайты.
     private func loadMeetings() {
         let root = paths.meetings
+        meetingScanGeneration += 1
+        let generation = meetingScanGeneration
+        let states = Dictionary(model.meetings.map { ($0.id, $0.state) }, uniquingKeysWith: { first, _ in first })
         Task.detached(priority: .utility) {
-            let (items, transcripts) = Self.scanMeetings(root: root)
+            let items = Self.scanMeetings(root: root)
             await MainActor.run {
-                for (id, lines) in transcripts { self.model.meetingTranscripts[id] = lines }
+                guard self.meetingScanGeneration == generation else { return }
                 // Встречи, начатые за время чтения, не теряем; идущую запись и встречи в очереди расшифровки
                 // скан не перетирает: на диске они выглядят «не расшифрованными» (S12).
                 let queued = Set(self.meetingQueue.map(\.meeting))
                 let recording = self.recordingMeeting?.id
                 self.model.meetings = MeetingListMerge.merge(scanned: items, current: self.model.meetings, id: \.id) {
-                    $0.id == recording || queued.contains($0.id)
+                    $0.id == recording || queued.contains($0.id) || states[$0.id] != $0.state
                 }.sorted { $0.startedAt > $1.startedAt }
             }
         }
     }
 
-    nonisolated private static func scanMeetings(root: URL) -> ([AppModel.MeetingItem], [String: [AppModel.TranscriptLine]]) {
+    nonisolated private static func scanMeetings(root: URL) -> [AppModel.MeetingItem] {
         let fm = FileManager.default
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd-HHmmss"
         guard let folders = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey],
-                                                         options: .skipsHiddenFiles) else { return ([], [:]) }
+                                                         options: .skipsHiddenFiles) else { return [] }
         var items: [AppModel.MeetingItem] = []
-        var transcripts: [String: [AppModel.TranscriptLine]] = [:]
         for folder in folders where (try? folder.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
-            let started = formatter.date(from: folder.lastPathComponent)
+            let started = formatter.date(from: folder.lastPathComponent) ?? MeetingFolder.folderDate(folder.lastPathComponent)
                 ?? (try? folder.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? Date()
             let mic = folder.appendingPathComponent("mic.wav")
             let transcript = folder.appendingPathComponent("transcript.md")
             let done = fm.fileExists(atPath: transcript.path)
-            let lines = done ? parseTranscript(json: folder.appendingPathComponent("transcript.json")) : []
-            let speakers = MeetingSpeakers.peopleCount(lines.map(\.speaker))  // перекрытия и пометки — не люди
             // Название из манифеста (M10): событие календаря или правка пользователя.
             let manifest = MeetingFolder.summary(folder)
             // Звук мог уйти в Корзину после сводки — тогда длительность из манифеста, а не «1 мин».
@@ -2222,14 +2461,32 @@ final class AppController {
                 id: folder.lastPathComponent, title: manifest?.title ?? meetingTitle(started), startedAt: started, duration: duration,
                 state: done ? .done : .failed(memory ? EngineErrorText.short(code: EngineErrorText.diarizationMemory, message: "")
                                                      : (L10n.isRussian ? "Не расшифрована" : "Not transcribed")),
-                folder: folder, transcriptPath: done ? transcript : nil, speakers: speakers)
+                folder: folder, transcriptPath: done ? transcript : nil, speakers: manifest?.speakerCount ?? 0)
             if memory { item.failureCode = EngineErrorText.diarizationMemory }
             item.diarizationUnavailable = done && manifest?.diarizationUnavailable == true
             item.diarizationFailed = done && manifest?.diarizationFailed == true
             items.append(item)
-            if done { transcripts[folder.lastPathComponent] = lines }
         }
-        return (items, transcripts)
+        return items
+    }
+
+    private func loadTranscriptIfNeeded(_ id: String) {
+        guard model.meetingTranscripts[id] == nil, transcriptReads[id] == nil,
+              let item = model.meetings.first(where: { $0.id == id && $0.state == .done }) else { return }
+        let token = UUID()
+        transcriptReads[id] = token
+        let file = item.folder.appendingPathComponent("transcript.json")
+        Task {
+            let (lines, count) = await Task.detached(priority: .userInitiated) {
+                let lines = Self.parseTranscript(json: file)
+                return (lines, MeetingSpeakers.peopleCount(lines.map(\.speaker)))
+            }.value
+            guard transcriptReads[id] == token else { return }
+            transcriptReads[id] = nil
+            guard model.meetingTranscripts[id] == nil else { return }
+            model.meetingTranscripts[id] = lines
+            updateMeeting(id) { $0.speakers = count }
+        }
     }
 
     nonisolated private static func meetingTitle(_ date: Date) -> String {
@@ -2316,7 +2573,11 @@ final class AppController {
     /// курсор, и только потом нажать «переключатель» — как второе нажатие двойного (D1).
     private func menuVoice() {
         MenuBarPanel.dismiss()
-        if voiceEdit.isActive { return }
+        if voiceEdit.isActive {
+            model.doctor.recordingAttempt = RecordingAttempt(.menu)
+            model.doctor.recordingAttempt?.refusal = L10n.isRussian ? "Идёт голосовая правка." : "A voice edit is in progress."
+            return
+        }
         let inputs = MenuVoice.inputs(machine.state, at: ProcessInfo.processInfo.systemUptime)
         guard !inputs.isEmpty || menuVoiceDryRun != nil else { return }
         let starting = MenuVoice.phase(machine.state) == .idle
@@ -2333,7 +2594,14 @@ final class AppController {
             // Пока возвращали фокус, состояние могло смениться (клавиша, Esc): решаем заново.
             let now = MenuVoice.inputs(self.machine.state, at: ProcessInfo.processInfo.systemUptime)
             guard MenuVoice.phase(self.machine.state) == (starting ? .idle : .recording), !now.isEmpty else { return }
-            if starting { self.pendingMenuTarget = target }
+            if starting {
+                self.model.doctor.recordingAttempt = RecordingAttempt(.menu)
+                guard !self.voiceEdit.isActive else {
+                    self.model.doctor.recordingAttempt?.refusal = L10n.isRussian ? "Идёт голосовая правка." : "A voice edit is in progress."
+                    return
+                }
+                self.pendingMenuTarget = target
+            }
             for input in now { self.apply(self.machine.handle(input)) }
             // Микрофон не дал записать — цель не пригодится; повтор `beginRecording` (R7) её ещё заберёт.
             if starting, MenuVoice.phase(self.machine.state) != .recording { self.pendingMenuTarget = nil }
@@ -2347,12 +2615,13 @@ final class AppController {
             MenuBarPanel.dismiss()
             self?.startMeeting()
         }
+        model.onStartRoomMeeting = { [weak self] in MenuBarPanel.dismiss(); self?.startMeeting(inRoom: true) }
         model.onStopMeeting = { [weak self] in MenuBarPanel.dismiss(); self?.stopMeeting() }
         model.onRetranscribe = { [weak self] entry in MenuBarPanel.dismiss(); self?.retranscribe(entry) }
         model.onDeleteEntry = { [weak self] entry in self?.deleteEntry(entry) }
         model.onCopy = { [weak self] text in self?.paster.write(text) }
         model.onInsertFast = { [weak self] in
-            guard let self, let id = self.session?.id, self.model.hud == .transcribing else { return }
+            guard let self, let id = self.session?.processingID, self.model.hud == .transcribing else { return }
             self.engine.skipVerifier(session: id)
         }
         // Слово под вопросом (C3–C5): принятая подсказка правит текст записи и идёт в словарь,
@@ -2384,6 +2653,11 @@ final class AppController {
                 await self.reloadGlossary()
             }
         }
+        model.onRememberPractice = { [weak self] heard, canonical in
+            guard let self else { throw CancellationError() }
+            try await self.engine.remember(heard: heard, canonical: canonical)
+            await self.reloadGlossary()
+        }
         model.onForget = { [weak self] item in
             guard let self else { return }
             Task {
@@ -2406,6 +2680,14 @@ final class AppController {
             case .screenCapture:
                 Permissions.openScreenCapture()
             }
+        }
+        model.onShowMeetingDetails = { [weak self] item in
+            self?.shownMeetingID = item.id
+            self?.loadTranscriptIfNeeded(item.id)
+            self?.meetingAI.showDetails(item)
+            self?.meetingFolders.showMetrics(item)
+            self?.meetingLive.showTurns(item.id)
+            self?.speakersController.showSpeakers(item.id)
         }
         model.onOpenTranscript = { item in
             NSWorkspace.shared.open(item.transcriptPath ?? item.folder)
@@ -2431,8 +2713,6 @@ final class AppController {
         model.onRetryMeetingWithoutVoices = { [weak self] id in self?.retryMeetingWithoutVoices(id) }
         model.onRetryMeeting = { [weak self] id in self?.retryMeeting(id, diarize: true) }
         model.onDismissMeetingSuggestion = { [weak self] in
-            self?.dismissedMeetingApp = self?.model.meetingSuggestion
-            self?.model.meetingSuggestion = nil
             self?.meetingFolders.dismissCall()
         }
         model.onChooseEnginePython = { [weak self] in self?.chooseEnginePython() }
@@ -2443,7 +2723,6 @@ final class AppController {
         model.onAddSource = { [weak self] url in self?.addSource(url) }
         model.onRemoveSource = { [weak self] item in self?.removeSource(item) }
         model.onSetCalendarEnabled = { [weak self] enabled in self?.setCalendarEnabled(enabled) }
-        model.onAddMeetingMark = { [weak self] text in self?.addMeetingMark(text) }
         model.onToggleMeetingPause = { [weak self] in self?.toggleMeetingPause() }
         model.onToggleDictationPause = { [weak self] in self?.toggleDictationPause() }
         model.onFinishDictation = { [weak self] in

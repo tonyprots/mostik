@@ -122,6 +122,7 @@ def annotate(
     turns: list[dict[str, Any]],
     diarization: list[dict[str, Any]] | None,
     labels: dict[str, str],
+    *, track: str = "system",
 ) -> int:
     """Проставить `speaker_confidence`, `review`, `speaker_alternatives` репликам системной дорожки.
 
@@ -135,7 +136,7 @@ def annotate(
     voices = {speaker for turn in diarization for speaker in turn["speakers"]}
     flagged = 0
     for turn in turns:
-        if turn.get("source") != "system":
+        if turn.get("source") != track:
             continue
         label = str(turn.get("label") or turn.get("speaker") or "")
         assigned = {raw_by_label[part] for part in label.split(SEPARATOR) if part in raw_by_label}

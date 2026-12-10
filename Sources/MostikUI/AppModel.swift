@@ -104,8 +104,26 @@ public final class AppModel: ObservableObject {
 
     // Состояние
     @Published public var engineStatus: EngineStatus = .starting
+    public private(set) var hudSession = HUDSession()
+    @Published public var recordingLanguage: String?
+
+    public func beginHUDSession(_ id: String) {
+        hudSession.begin(id)
+        if voiceEdit.isShowing { voiceEdit.reset() }
+    }
+
+    /// Завершение сессии может заменить её собственную «Расшифровку». Сторонние
+    /// уведомления ждут, пока плашка записи или обработки освободится.
+    public func presentDeliveryHUD(_ phase: HUDPhase, session: String?) -> Bool {
+        guard hudSession.acceptDelivery(from: session, busy: hud == .recording || hud == .transcribing) else { return false }
+        if voiceEdit.isShowing { voiceEdit.reset() }
+        hud = phase
+        return true
+    }
+
     @Published public var hud: HUDPhase = .hidden {
         didSet {
+            hudSession.changed()
             switch hud {
             case .recording: menuIcon.set(.recording)
             case .transcribing: menuIcon.set(.transcribing)
@@ -205,6 +223,13 @@ public final class AppModel: ObservableObject {
     @Published public var settingsReveal: String? = nil
     /// Встреча, которую открыть на нужной реплике (подсказка встречи, меню, архив).
     @Published public var meetingFocus: MeetingFocus? = nil
+    @Published public var lookupScope: MeetingLookupScope?
+    public var onLookup: (String, MeetingLookupScope) async throws -> MeetingLookupReply = { _, _ in
+        MeetingLookupReply(status: "unavailable")
+    }
+    public var onSaveMeetingAnswer: (String, String, UUID) async throws -> Void = { _, _, _ in
+        throw CocoaError(.featureUnsupported)
+    }
     /// Расшифровки встреч по `MeetingItem.id`; controller кладёт сюда разобранный транскрипт.
     @Published public var meetingTranscripts: [String: [TranscriptLine]] = [:]
 
@@ -303,6 +328,8 @@ public final class AppModel: ObservableObject {
 
     @Published public var sources: [SourceItem] = []
     @Published public var terms: [TermItem] = []
+    /// Явные варианты для следующей новой встречи, независимо от активного проекта.
+    @Published public var nextMeetingSpellings: [String: String] = [:]
     @Published public var sourcesScanning = false
     /// Корень проекта, определённый по активному окну: его словарь помогает распознаванию.
     @Published public var currentProject: String? = nil
@@ -317,6 +344,18 @@ public final class AppModel: ObservableObject {
     }
     /// Показать предупреждение о согласии перед первой записью встречи (M4).
     @Published public var meetingConsentPending = false
+    public enum MeetingTransition {
+        case starting, stopping
+
+        public var title: String {
+            switch self {
+            case .starting: L10n.isRussian ? "Подключаю звук…" : "Connecting audio…"
+            case .stopping: L10n.isRussian ? "Сохраняю звук…" : "Saving audio…"
+            }
+        }
+    }
+    @Published public var meetingTransition: MeetingTransition?
+    @Published public var meetingRecordingError: String?
 
     public var isMeetingRecording: Bool { meetings.contains { $0.state == .recording } }
     /// Запись встречи для строки меню: значок и раздел меню (`MeetingMenu`).
@@ -338,12 +377,14 @@ public final class AppModel: ObservableObject {
     /// Плашку перетаскивали — у неё своё место; в Настройках доступно «Вернуть на место».
     @Published public var hudMoved = false
     public var onStartMeeting: () -> Void = {}
+    public var onStartRoomMeeting: () -> Void = {}
     public var onStopMeeting: () -> Void = {}
     public var onRetranscribe: (HistoryEntry) -> Void = { _ in }
     /// Удалить диктовку вместе со звуком (из «…» в карточке).
     public var onDeleteEntry: (HistoryEntry) -> Void = { _ in }
     public var onCopy: (String) -> Void = { _ in }
     public var onRemember: (_ heard: String, _ canonical: String) -> Void = { _, _ in }
+    public var onRememberPractice: (_ heard: String, _ canonical: String) async throws -> Void = { _, _ in throw CancellationError() }
     /// Слово под вопросом в записи: принять написание — текст записи правится, слово в словарь (C3, C4).
     public var onAcceptDoubt: (_ entryID: String, _ heard: String, _ canonical: String) -> Void = { _, _, _ in }
     /// Отклонить подсказку: отметка снимается, текст как был, пара больше не предлагается (C5).
@@ -353,6 +394,7 @@ public final class AppModel: ObservableObject {
     public var onUpdateSettings: (MostikSettings) -> Void = { _ in }
     public var onRequestPermission: (PermissionKind) -> Void = { _ in }
     public var onOpenTranscript: (MeetingItem) -> Void = { _ in }
+    public var onShowMeetingDetails: (MeetingItem) -> Void = { _ in }
     public var onRevealInFinder: (URL) -> Void = { _ in }
     /// Удалить встречу: папка уходит в Корзину (из «…» у встречи, с подтверждением).
     public var onDeleteMeeting: (MeetingItem) -> Void = { _ in }
@@ -393,7 +435,9 @@ public final class AppModel: ObservableObject {
     public var onSaveCalendars: (CalendarAccounts.Kind, [RemoteCalendar]) -> Void = { _, _ in }
     public var onSubmitYandex: (_ login: String, _ password: String) -> Void = { _, _ in }
     public var onCancelCalendarSignIn: () -> Void = {}
-    public var onAddMeetingMark: (String) -> Void = { _ in }
+    // У меню и основного окна общий черновик. Отдельная модель изолирует
+    // ввод с клавиатуры от остального интерфейса и часов встречи.
+    let meetingNotebooks = MeetingNotebookModel()
     public var onToggleMeetingPause: () -> Void = {}
     public var onToggleDictationPause: () -> Void = {}
     /// Пункты плашки записи нажимаются мышью: закончить и вставить, отменить.

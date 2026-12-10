@@ -105,7 +105,7 @@ func runMeetingAITests() {
             equal(id, 41); check(ok); equal(payload["status"]?.stringValue, "done")
         } else { check(false, "meeting_ai_done не разобран как ответ") }
         check(EngineCodec.decode(line: #"{"event": "meeting_ai_done", "status": "done"}"#) == nil, "без id — не ответ")
-        if case let .progress(task, stage, _, _, _)? = EngineCodec.decode(line: #"{"event": "progress", "task": "meeting_ai", "stage": "Сводка: часть 2 из 4", "done": 1, "total": 5}"#) {
+        if case let .progress(task, stage, _, _, _, _)? = EngineCodec.decode(line: #"{"event": "progress", "task": "meeting_ai", "stage": "Сводка: часть 2 из 4", "done": 1, "total": 5}"#) {
             equal(task, "meeting_ai"); equal(stage, "Сводка: часть 2 из 4")
         } else { check(false, "progress ИИ встречи") }
     }

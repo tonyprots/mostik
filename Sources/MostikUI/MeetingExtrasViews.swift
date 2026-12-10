@@ -7,6 +7,22 @@ import MostikCore
 
 // MARK: - Плавающая карточка
 
+struct MeetingRecordButton: View {
+    let kind: MostikButtonStyle.Kind
+    let record: () -> Void
+    let recordLocal: () -> Void
+
+    var body: some View {
+        MostikSplitButton(title: L("Записать", "Record"), kind: kind,
+                          menuHelp: L("Другие способы записи", "More ways to record"), action: record) {
+            Button(action: recordLocal) {
+                Label(L("Записать локально — без Claude, агентов и скриптов",
+                        "Record locally — no Claude, agents or scripts"), systemImage: "lock")
+            }
+        }
+    }
+}
+
 /// Одна карточка поверх окон, у правого верхнего края экрана: предложение записать,
 /// напоминание о встрече, отсчёт автоостановки или предупреждение о звуке.
 public struct MeetingPromptView: View {
@@ -80,14 +96,7 @@ public struct MeetingPromptView: View {
 
     /// «Записать ▾»: по стрелке — запись сразу «Только на этом Mac» (без Claude, агентов и скриптов).
     private func recordButton(_ kind: MostikButtonStyle.Kind) -> some View {
-        MostikSplitButton(title: L("Записать", "Record"), kind: kind,
-                          menuHelp: L("Другие способы записи", "More ways to record"),
-                          action: { extras.onRecordNow() }) {
-            Button { extras.onRecordLocal() } label: {
-                Label(L("Записать локально — без Claude, агентов и скриптов",
-                        "Record locally — no Claude, agents or scripts"), systemImage: "lock")
-            }
-        }
+        MeetingRecordButton(kind: kind, record: extras.onRecordNow, recordLocal: extras.onRecordLocal)
     }
 
     @ViewBuilder private func card(_ prompt: MeetingExtrasModel.Prompt) -> some View {
@@ -211,6 +220,14 @@ struct UpcomingMeetingCard: View {
     let meeting: UpcomingMeeting
     @Environment(\.mostikSnapshot) private var snapshot
 
+    private var previousMeeting: AppModel.MeetingItem? {
+        guard let link = meeting.link, !link.isEmpty, !meeting.title.isEmpty else { return nil }
+        return model.meetings.filter {
+            $0.state == .done && $0.startedAt < meeting.start &&
+                $0.title.caseInsensitiveCompare(meeting.title) == .orderedSame && extras.links[$0.id] == link
+        }.max { $0.startedAt < $1.startedAt }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.xs) {
             HStack(alignment: .firstTextBaseline, spacing: DS.Space.xs) {
@@ -246,6 +263,15 @@ struct UpcomingMeetingCard: View {
             }
             PrepField(extras: extras, eventID: meeting.id)
                 .padding(.top, DS.Space.xxs)
+            if let previous = previousMeeting {
+                Button {
+                    model.meetingFocus = MeetingFocus(meeting: previous.id, at: 0)
+                    model.selectedTab = .meetings
+                } label: {
+                    Label(L("Прошлая встреча", "Previous meeting") + " · " + Fmt.dayAndTime(previous.startedAt),
+                          systemImage: "clock.arrow.circlepath")
+                }.buttonStyle(.mostik(.quiet, compact: true))
+            }
             // Черновик предупреждения участникам — в почте, неотправленным (W20).
             WarnParticipantsRow(model: model, meeting: meeting)
         }

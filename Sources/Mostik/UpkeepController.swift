@@ -32,6 +32,7 @@ final class UpkeepController {
     var diarizationAvailable: Bool?
     /// Падений движка за сеанс — считает `AppController`, показывает «Проверка».
     var engineCrashes = 0
+    var toggleRegistrationError: () -> Int32? = { nil }
     /// Журнал и отчёты о сбоях (П8, пункт 6).
     var logPaths = MostikLogPaths.standard
     /// Автозапуск при входе после последней синхронизации; ошибку регистрации показывает «Проверка».
@@ -180,6 +181,7 @@ final class UpkeepController {
         let doctor = model.doctor
         doctor.running = true
         var facts = DoctorProbe.facts(holdKey: model.settings.holdKey, dataDir: paths.root)
+        facts.toggleRegistrationError = toggleRegistrationError()
         switch model.engineStatus {
         case .starting: facts.engine = .starting
         case .loading: facts.engine = .loading

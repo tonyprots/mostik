@@ -90,6 +90,22 @@ public final class MeetingAIModel: ObservableObject {
         public var meeting: String
         public var steps: MeetingNextSteps
         public var tab: Tab = .email
+        public var savedEmail: MeetingEmailDraft?
+        public var showingSavedEmail = false
+        public var selectedEmail: MeetingEmailDraft {
+            get {
+                if showingSavedEmail, var saved = savedEmail {
+                    saved.to = steps.email.to
+                    return saved
+                }
+                return steps.email
+            }
+            set {
+                steps.email.to = newValue.to
+                if showingSavedEmail, savedEmail != nil { savedEmail = newValue }
+                else { steps.email = newValue }
+            }
+        }
         /// Куда сохранили `.ics` — «Добавить в Календарь» доступно только после сохранения.
         public var savedICS: String? = nil
         public init(meeting: String, steps: MeetingNextSteps) { self.meeting = meeting; self.steps = steps }

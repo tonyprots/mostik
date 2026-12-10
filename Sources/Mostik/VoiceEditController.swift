@@ -14,7 +14,6 @@ final class VoiceEditController {
     private let model: AppModel
     private let recorder: Recorder
     private let paster: Paster
-    private let inspector: FrontAppInspector
     private let engine: () -> EngineClient
     private let recordings: URL
     private let isDictationBusy: () -> Bool
@@ -33,14 +32,15 @@ final class VoiceEditController {
         var refused: Bool = false
     }
     private var current: Edit?
+    private var gestureSession: String?
     private var hideTask: Task<Void, Never>?
 
     /// Идёт запись или обработка правки — диктовка в это время не начинается.
     private(set) var isActive = false
 
-    init(model: AppModel, recorder: Recorder, paster: Paster, inspector: FrontAppInspector,
+    init(model: AppModel, recorder: Recorder, paster: Paster,
          recordings: URL, engine: @escaping () -> EngineClient, isDictationBusy: @escaping () -> Bool) {
-        self.model = model; self.recorder = recorder; self.paster = paster; self.inspector = inspector
+        self.model = model; self.recorder = recorder; self.paster = paster
         self.recordings = recordings; self.engine = engine; self.isDictationBusy = isDictationBusy
         hotkey = VoiceEditHotkey { [weak self] effect in self?.gesture(effect) }
     }
@@ -77,24 +77,31 @@ final class VoiceEditController {
     private func gesture(_ effect: VoiceEditGesture.Effect) {
         switch effect {
         case .begin: begin()
-        case .finish: Task { await finish() }
-        case .abort: abort()
+        case .finish:
+            guard let id = gestureSession else { return }
+            gestureSession = nil
+            Task { await finish(id) }
+        case .abort:
+            guard let id = gestureSession else { return }
+            gestureSession = nil
+            if current?.id == id { abort() }
         }
     }
 
     private func begin() {
         guard !isActive, let backend = model.settings.voiceEditAvailability.backend else { return }
         guard !isDictationBusy(), !model.isMeetingRecording else { return }
-        let front = inspector.current(agentCLIs: model.settings.agentPolicy.agentCLIs)
+        let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
         let id = "edit-" + UUID().uuidString.lowercased()
-        var edit = Edit(id: id, bundleID: front.bundleID, wav: recordings.appendingPathComponent("\(id).wav"),
+        gestureSession = id
+        var edit = Edit(id: id, bundleID: bundleID, wav: recordings.appendingPathComponent("\(id).wav"),
                         backend: backend, language: model.settings.language)
         isActive = true
         hideTask?.cancel()
-        model.voiceEdit.reset()
+        model.beginHUDSession(id)
 
         // Приватность: в менеджере паролей и других исключённых приложениях выделение не читаем.
-        let excluded = VoiceEditSelection.isExcluded(bundleID: front.bundleID, settings: model.settings.polish.context)
+        let excluded = VoiceEditSelection.isExcluded(bundleID: bundleID, settings: model.settings.polish.context)
         switch VoiceEditSelection.plan(probe: reader.probe(), secureInput: reader.secureInput, excludedApp: excluded) {
         case .refuse(let failure):
             // Отказ показываем сразу, запись не начинаем; отпускание клавиши его не перебьёт.
@@ -117,14 +124,15 @@ final class VoiceEditController {
         recorder.onPCM = { pcm in engine.sendAudio(session: id, pcm: pcm) }
         // Команда — короткая фраза: без проверяющей, словаря проекта и полировки.
         engine.startSession(id, language: edit.language, project: nil, verify: false, agent: false)
-        do { try recorder.begin(to: edit.wav) } catch {
-            engine.cancel(session: id)
-            edit.refused = true
-            current = edit
-            fail(.engine, detail: error.localizedDescription)
-            return
-        }
         current = edit
+        recorder.beginAsync(to: edit.wav) { [weak self] error in
+            guard let error else { return }
+            DispatchQueue.main.async {
+                guard let self, let current = self.current, current.id == id else { return }
+                engine.cancel(session: id)
+                self.done(current, failure: .engine, detail: error.localizedDescription)
+            }
+        }
         model.voiceEdit.selectionLength = edit.selection?.count ?? 0
         model.voiceEdit.phase = .listening
         model.levels = Array(repeating: 0, count: model.levels.count)
@@ -137,25 +145,28 @@ final class VoiceEditController {
         current = nil
         isActive = false
         if edit.refused { return }  // отказ уже на экране и спрячется сам
-        recorder.discard()
+        recorder.discardAsync(file: edit.wav)
         engine().cancel(session: edit.id)
-        try? FileManager.default.removeItem(at: edit.wav)
         model.voiceEdit.reset()
         model.hud = .hidden
     }
 
-    private func finish() async {
-        guard var edit = current else { isActive = false; return }
+    private func finish(_ id: String) async {
+        guard var edit = current, edit.id == id else { return }
         if edit.refused { current = nil; isActive = false; return }
-        let file = recorder.end()
-        if let file { try? FileManager.default.removeItem(at: file.url) }
-        let engine = self.engine()
+        guard model.voiceEdit.phase == .listening else { return }
         model.voiceEdit.phase = .working
         model.hud = .transcribing
+        let file = await recorder.endAsync().value()
+        if let file { try? FileManager.default.removeItem(at: file.url) }
+        guard current?.id == id else { return }
+        let engine = self.engine()
 
         if edit.selection == nil {
             // Клавиша уже отпущена: синтетический ⌘C не смешается с удержанием правого ⌘.
-            switch await reader.copySelection() {
+            let copied = await reader.copySelection()
+            guard current?.id == id else { return }
+            switch copied {
             case .use(let text):
                 edit.selection = text
                 model.voiceEdit.selectionLength = text.count
@@ -181,6 +192,7 @@ final class VoiceEditController {
             done(edit, failure: failure, detail: error.localizedDescription)
             return
         }
+        guard current?.id == id else { return }
         if !reply.command.isEmpty { model.voiceEdit.command = reply.command }
         guard let replacement = reply.replacement else {
             done(edit, failure: reply.failure ?? .engine, detail: reply.detail)
@@ -228,9 +240,10 @@ final class VoiceEditController {
 
     private func scheduleHide(after seconds: Double) {
         hideTask?.cancel()
+        let revision = model.hudSession.revision
         hideTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-            guard !Task.isCancelled, let self, !self.isActive else { return }
+            guard !Task.isCancelled, let self, !self.isActive, self.model.hudSession.revision == revision else { return }
             switch self.model.voiceEdit.phase {
             case .done, .failed:
                 self.model.voiceEdit.reset()

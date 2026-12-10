@@ -398,15 +398,31 @@ class LexicalRetriever:
 
     name = "bm25"
 
-    def __init__(self, index: "AskIndex", *, prefix: bool = False) -> None:
+    def __init__(self, index: "AskIndex", *, prefix: bool = False, transcript: Path | None = None,
+                 phrase: bool = False, root: Path | None = None) -> None:
         self.index = index
         self.prefix = prefix
+        self.transcript = transcript
+        self.phrase = phrase
+        self.root = root
 
     def search(self, query: str, *, scope: str = "all", k: int = 8) -> list[Hit]:
-        match = fts_query(query, prefix=self.prefix)
+        if self.phrase:
+            words = normalize(query)
+            match = f'body : "{words}"' if words else ""
+        else:
+            match = fts_query(query, prefix=self.prefix)
+            if self.transcript is not None and match:
+                match = f"body : ({match})"
         if not match:
             return []
         clause, params = _scope_clause(scope)
+        if self.root is not None:
+            clause += " AND f.root = ?"
+            params.append(str(self.root))
+        if self.transcript is not None:
+            clause += " AND f.path = ? AND c.kind = ?"
+            params.extend((str(self.transcript), KIND_MEETING))
         weights = ", ".join(str(w) for w in BM25_WEIGHTS)
         sql = (
             f"SELECT {_HIT_COLUMNS}, bm25(chunks_fts, {weights}) AS score "
@@ -415,7 +431,12 @@ class LexicalRetriever:
         )
         with self.index.connect() as db:
             rows = db.execute(sql, [match, *params, k * 6]).fetchall()
-        return _diverse((_hit(row[:-1], -float(row[-1]), self.name) for row in rows), k)
+        hits = (_hit(row[:-1], -float(row[-1]), self.name) for row in rows)
+        selected = _diverse(hits, k, per_file=k if self.transcript is not None or self.phrase else PER_FILE)
+        if self.transcript is not None:
+            for hit in selected:
+                hit.context = ""  # Ссылка у ручного ответа должна вести к произнесённому в этой реплике.
+        return selected
 
 
 class VectorRetriever:
@@ -659,26 +680,51 @@ class AskIndex:
         for folder in folders:
             # Текст кадров окна встречи (W26), распознанный на Mac, — ищется как документ встречи.
             self._refresh_frames(db, root, folder, known, seen, stats)
-            path = folder / "transcript.json"
-            try:
-                stat = path.stat()
-            except OSError:
-                continue
-            key = str(path)
-            seen.add(key)
-            previous = known.get(key)
-            if previous and previous[1] == stat.st_mtime and previous[2] == stat.st_size:
-                stats["unchanged"] += 1
-                continue
-            try:
-                payload = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                payload = {}
-            title, date, chunks = chunk_meeting(folder, payload)
+            result = self._refresh_transcript(db, folder, known, seen, report_progress=True)
+            if result:
+                stats[result] += 1
+
+    def _refresh_transcript(self, db: sqlite3.Connection, folder: Path, known: dict, seen: set[str],
+                            report_progress: bool = False) -> str | None:
+        path = folder / "transcript.json"
+        try:
+            stat = path.stat()
+        except OSError:
+            return None
+        key = str(path)
+        seen.add(key)
+        previous = known.get(key)
+        if previous and previous[1] == stat.st_mtime and previous[2] == stat.st_size:
+            return "unchanged"
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            payload = {}
+        title, date, chunks = chunk_meeting(folder, payload)
+        if report_progress:
             self._progress(title)
-            self._store(db, previous[0] if previous else None, KIND_MEETING, str(root), key, stat, stat.st_size,
-                        title, date, chunks)
-            stats["updated" if previous else "added"] += 1
+        self._store(db, previous[0] if previous else None, KIND_MEETING, str(folder.parent), key, stat,
+                    stat.st_size, title, date, chunks)
+        return "updated" if previous else "added"
+
+    def refresh_transcripts(self, root: Path, folder: Path | None = None) -> None:
+        """Ручной поиск обновляет только реплики. Документы и кадры других задач остаются в индексе."""
+        with self._refresh_lock, self.connect() as db:
+            sql = "SELECT path, id, mtime, size FROM files WHERE kind=? AND root=?"
+            params = [KIND_MEETING, str(root)]
+            if folder is not None:
+                sql += " AND path=?"
+                params.append(str(folder / "transcript.json"))
+                folders = [folder]
+            else:
+                folders = [item for item in root.iterdir() if item.is_dir()] if root.is_dir() else []
+            known = {row[0]: row[1:] for row in db.execute(sql, params)}
+            seen: set[str] = set()
+            for item in folders:
+                if not item.is_symlink() and not (item / "transcript.json").is_symlink():
+                    self._refresh_transcript(db, item, known, seen)
+            for path in known.keys() - seen:
+                self._delete_file(db, known[path][0])
 
     def _refresh_frames(self, db: sqlite3.Connection, root: Path, folder: Path, known: dict, seen: set[str],
                         stats: dict[str, int]) -> None:

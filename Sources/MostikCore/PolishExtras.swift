@@ -1,5 +1,35 @@
 import Foundation
 
+/// Сравнение вариантов одного исходника. Ввод не покидает память предпросмотра.
+public struct DictationPreview: Equatable, Sendable {
+    public private(set) var source: String
+    public private(set) var output: [String: String] = [:]
+    public private(set) var message: String?
+    public private(set) var request: UUID?
+
+    public init(source: String) { self.source = source }
+    public mutating func edit(_ text: String) {
+        guard text != source else { return }
+        source = text
+        reset()
+    }
+    public mutating func reset() { output = [:]; cancel() }
+    public mutating func cancel() { request = nil; message = nil }
+    public mutating func begin(_ variant: String) -> UUID {
+        let id = UUID()
+        request = id
+        message = nil
+        output.removeValue(forKey: variant)
+        return id
+    }
+    public mutating func finish(_ id: UUID, variant: String, text: String?, message: String?) {
+        guard id == request else { return }
+        request = nil
+        output[variant] = text
+        self.message = message
+    }
+}
+
 // П6-А: что добавляется к причёсыванию сверх стиля (D4).
 // - P1 — контекст из приложения: выделение, текст у курсора, буфер обмена, адрес страницы;
 // - P2 — сценарии по приложению и сайту;

@@ -201,17 +201,19 @@ final class DeliveryController {
 
     /// R4 и A7: откатить последнюю вставку, при желании — вставить вместо неё сырую расшифровку.
     /// Поле изменили, сменили или не прочитать — не трогаем его, исходник в буфер.
-    func revert(_ mode: RevertMode) async {
+    func revert(_ mode: RevertMode, session: String? = nil) async {
         let record = last
         let current = FocusedField.snapshot()
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         switch RevertPlanner.plan(record, current: current, frontBundleID: front) {
         case .nothing:
-            if mode != .cancel { notice(t("Отменять нечего", "Nothing to undo"), t("Последняя вставка не найдена", "No recent insertion")) }
+            if mode != .cancel || session != nil {
+                notice(t("Отменять нечего", "Nothing to undo"), t("Последняя вставка не найдена", "No recent insertion"), session: session)
+            }
         case let .clipboard(text, reason):
             paster.write(text)
             if mode == .cancel { mark(record, outcome: "cancelled") }
-            notice(refusalTitle(reason), t("Исходник в буфере · ⌘V", "Original on clipboard · ⌘V"))
+            notice(refusalTitle(reason), t("Исходник в буфере · ⌘V", "Original on clipboard · ⌘V"), session: session)
         case .undo:
             guard let record else { return }
             paster.undo()
@@ -219,7 +221,7 @@ final class DeliveryController {
             guard RevertPlanner.undoWorked(before: record.before, now: FocusedField.state()) else {
                 paster.write(record.rawText.isEmpty ? record.insertedText : record.rawText)
                 last = nil
-                notice(t("Вставку не удалось отменить", "Undo didn't work"), t("Исходный текст в буфере · ⌘V", "Original on clipboard · ⌘V"))
+                notice(t("Вставку не удалось отменить", "Undo didn't work"), t("Исходный текст в буфере · ⌘V", "Original on clipboard · ⌘V"), session: session)
                 return
             }
             last = nil
@@ -229,7 +231,7 @@ final class DeliveryController {
                 done(t("Вставка отменена", "Insertion undone"))
             case .cancel:
                 mark(record, outcome: "cancelled")
-                notice(t("Отменено", "Cancelled"), t("Текст сохранён в истории", "Text kept in history"))
+                notice(t("Отменено", "Cancelled"), t("Текст сохранён в истории", "Text kept in history"), session: session)
             case .replaceWithRaw:
                 let raw = record.rawText.isEmpty ? record.insertedText : record.rawText
                 let report = await deliver(text: raw, raw: raw, entryID: record.entryID, expectedBundleID: record.bundleID,
@@ -280,32 +282,24 @@ final class DeliveryController {
         }
     }
 
-    func notice(_ title: String, _ detail: String) {
-        // Идёт новая запись или распознавание: карточка прошлой диктовки не перебивает плашку —
-        // иначе через 3 с плашка пропадала при живой записи.
-        switch model.hud {
-        case .recording, .transcribing:
-            AppLog.shared.event("delivery", "notice skipped while busy")
-            return
-        default: break
-        }
+    func notice(_ title: String, _ detail: String, session: String? = nil, autoHide: Bool = true) {
         let phase = AppModel.HUDPhase.notice(title: title, detail: detail)
-        model.hud = phase
-        hide(phase, after: 3)
+        guard model.presentDeliveryHUD(phase, session: session) else { return }
+        if autoHide { hide(after: 3) } else { hideTask?.cancel() }
     }
 
     private func done(_ summary: String) {
         let phase = AppModel.HUDPhase.done(summary: summary, doubts: 0, agent: false)
-        model.hud = phase
-        hide(phase, after: 1.4)
+        if model.presentDeliveryHUD(phase, session: nil) { hide(after: 1.4) }
     }
 
     /// Прячем только свою карточку: если началась запись, HUD уже не наш.
-    private func hide(_ phase: AppModel.HUDPhase, after seconds: Double) {
+    private func hide(after seconds: Double) {
         hideTask?.cancel()
+        let revision = model.hudSession.revision
         hideTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-            guard !Task.isCancelled, let self, self.model.hud == phase else { return }
+            guard !Task.isCancelled, let self, self.model.hudSession.revision == revision else { return }
             self.model.hud = .hidden
         }
     }

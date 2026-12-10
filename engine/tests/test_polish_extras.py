@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import time
-from types import SimpleNamespace
 
 import pytest
 
@@ -169,11 +168,12 @@ def test_task_style_prompt_and_length():
 
 def test_rules_applied_in_final_without_polish(eng):
     engine, sink, _ = eng
-    session = SimpleNamespace(
-        id="r1", language="ru", polish=None, rules={"commands": True, "lists": True, "numbers": True},
-        finish=lambda wait, at, on_wait=None: {"event": "final", "session": "r1",
-                                 "text": "Итоги. Новый абзац. Во-первых, двести тестов, во-вторых, релиз.",
-                                 "doubts": [], "timings": {}})
+    session = engine._new_session("r1", {}, False)
+    engine._live[session.id] = session
+    session.rules = {"commands": True, "lists": True, "numbers": True}
+    session.finish = lambda wait, at, on_wait=None: {
+        "event": "final", "session": "r1", "text": "Итоги. Новый абзац. Во-первых, двести тестов, во-вторых, релиз.",
+        "doubts": [], "timings": {}}
     engine._finish(session, 0, time.monotonic(), 7)
     final = sink.wait(lambda e: e.get("event") == "final" and e.get("session") == "r1")
     assert final["text"] == "Итоги.\n\n- 200 тестов\n- Релиз" and final["rules"] == ["commands", "lists", "numbers"]
@@ -195,6 +195,29 @@ def test_numbers_rule_reaches_prompt_and_answer():
     backend = ScriptBackend("<polished>Пришло двести человек.</polished>")
     outcome = P.polish(backend, P.PolishRequest("пришло двести человек", "ru", rules={"numbers": True}))
     assert outcome.text == "Пришло 200 человек." and "цифрами" in backend.calls[0][1]
+
+
+def test_punctuation_preview_preserves_words_and_technical_spelling(eng):
+    engine, sink, backend = eng
+    raw = "не удаляй ID_42\nновая строка минус -2.05"
+    accepted = "не удаляй ID_42,\nновая строка минус -2.05."
+    for i, candidate in enumerate([accepted, accepted.removeprefix("не "), accepted.replace("42", "24"),
+                                   accepted.replace("ID_42", "id_42"), accepted.replace("-2.05", "2.05"),
+                                   accepted.replace("новая строка", "строка новая")], 50):
+        backend.answer = lambda user, value=candidate: f"<polished>{value}</polished>"
+        send(engine, cmd="polish_text", id=i, text=raw, language="ru", punctuation_only=True,
+             polish={"backend": "claude", "style": "plain"}, rules={"commands": True, "numbers": True}, consent=True)
+        reply = sink.wait(lambda e: e.get("id") == i)
+        assert reply["polished"] is (i == 50)
+        assert reply["text"] == (accepted if i == 50 else raw)
+        assert reply["status"] == ("done" if i == 50 else "words_changed")
+
+
+def test_punctuation_prompt_uses_source_language_and_preserves_a_negative():
+    backend = ScriptBackend("<polished>do not change src/API-2.</polished>")
+    request = P.PolishRequest("do not change src/API-2", "en", punctuation_only=True)
+    outcome = P.polish(backend, request)
+    assert outcome.polished and "Only add punctuation" in backend.calls[0][0]
 
 
 def test_answered_question_falls_back():

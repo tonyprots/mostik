@@ -3,6 +3,34 @@ import MostikCore
 
 /// Встреча по ходу записи и после неё (П6-Б): V6, W10, W15–W17, W19, W20, W24, A1. Данные синтетические.
 func runMeetingLiveTests() {
+    do {
+        let session = UUID()
+        var transcript = LiveTranscript(session: session)
+        let phrase = "Проверим все три числа."
+        let caption = LiveTranscript.Caption(at: 1, end: 4, text: "проверим все три числа", name: "Ольга")
+        transcript.add(track: "system", start: 0, text: phrase, end: 12)
+        let id = transcript.lines[0].id
+        transcript.observe(caption, session: UUID())
+        check(transcript.lines[0].name == nil, "старый сеанс не меняет подпись")
+        transcript.observe(caption, session: session)
+        equal(transcript.lines[0].name, "Ольга", "субтитры уточняют готовую строку по времени и полному тексту")
+        equal(transcript.lines[0].id, id)
+        let conflicting = LiveTranscript.Caption(at: 4, end: 6, text: "ещё одна реплика", name: "Иван")
+        transcript.observe(conflicting, session: session)
+        check(transcript.lines[0].name == nil, "при двух людях на одном отрезке имя остаётся неизвестным")
+        transcript.setDraftName("Маша", id: id, session: session)
+        transcript.observe(caption, session: session)
+        equal(transcript.lines[0].name, "Маша", "поздняя подсказка не заменяет ручную подпись")
+        var early = LiveTranscript(session: session)
+        early.observe(caption, session: session)
+        early.add(track: "system", start: 0, text: phrase, end: 12)
+        equal(early.lines[0].name, "Ольга", "субтитр может прийти до текста")
+        early.add(track: "mic", start: 0, text: phrase, end: 12)
+        check(early.lines.last?.name == nil, "имя из окна звонка не приписывается своему микрофону")
+        var room = LiveTranscript(session: session, inRoom: true)
+        room.add(track: "mic", start: 0, text: phrase, end: 12)
+        equal(room.displayName(room.lines[0], russian: true), "Участники", "в комнате микрофон общий")
+    }
     // MARK: настройки — старый файл без поля, битый режим
     do {
         let old = try? JSONDecoder().decode(MostikSettings.self, from: Data(#"{"language":"ru"}"#.utf8))

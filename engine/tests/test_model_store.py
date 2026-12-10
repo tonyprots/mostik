@@ -85,7 +85,7 @@ def server(blobs):
 def test_manifest_is_valid():
     specs = ms.load_manifest()
     keys = [spec.key for spec in specs]
-    assert {"silero-vad", "gigaam-v3", "whisper-turbo"} <= set(keys)
+    assert {"silero-vad", "gigaam-v4", "whisper-turbo"} <= set(keys)
     assert len(keys) == len(set(keys))
     for spec in specs:
         assert len(spec.revision) == 40 and spec.files

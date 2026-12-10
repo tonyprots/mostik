@@ -1,4 +1,5 @@
 import AppKit
+import NaturalLanguage
 import Foundation
 import MostikCore
 import MostikKit
@@ -20,6 +21,7 @@ final class PolishExtrasController {
 
     /// Домен страницы, прочитанный на старте записи, — для контекста.
     private var startHost: String?
+    private var previewSettings: PolishSettings?
 
     init(model: AppModel, paths: MostikPaths, paster: Paster, engine: @escaping () -> EngineClient) {
         self.model = model
@@ -44,6 +46,10 @@ final class PolishExtrasController {
     func engineReady() async { await refreshPacks() }
 
     func settingsChanged() {
+        if previewSettings != model.settings.polish {
+            model.polishExtras.preview.reset()
+            previewSettings = model.settings.polish
+        }
         syncQueueMarker()
     }
 
@@ -160,25 +166,29 @@ final class PolishExtrasController {
         guard backend != .off else { return }
         var request = PolishRequest(backend: backend, style: .plain)
         switch variant {
+        case "configured": request.style = s.style; request.pack = s.pack
         case "business": request.style = .business
         case "brief": request.style = .brief
         case "en": request.translate = PolishTranslate(to: "en", tone: s.translateTone)
         default: break
         }
         let extras = model.polishExtras
-        extras.previewBusy = true
-        extras.previewMessage = nil
+        guard raw == extras.preview.source, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        let suggested = NLLanguageRecognizer.dominantLanguage(for: raw)?.rawValue ?? ""
+        let language = LanguageChoice.supported.contains(suggested) ? suggested : model.settings.language
+        let id = extras.preview.begin(variant)
         Task {
-            defer { extras.previewBusy = false }
+            guard extras.preview.request == id, model.settings.polish.effectiveBackend == backend else { return }
             do {
-                let reply = try await engine().polishText(raw, language: "ru", polish: request, rules: s.rules)
-                extras.preview[variant] = reply.text
-                if !reply.polished {
-                    extras.previewMessage = L10n.isRussian ? "Модель не ответила (\(reply.status)) — показан текст как сказано."
-                                                           : "The model didn’t answer (\(reply.status)) — showing unpolished text."
-                }
+                let reply = try await engine().polishText(raw, language: language, polish: request, rules: s.rules,
+                                                         punctuationOnly: variant == "punct")
+                let reason = reply.status == "words_changed"
+                    ? UIText.pick("Модель изменила слова. Показана исходная фраза.", "The model changed the words. Showing your original sentence.")
+                    : UIText.pick("Правка недоступна (\(reply.status)). Показана исходная фраза.", "Edit unavailable (\(reply.status)). Showing your original sentence.")
+                extras.preview.finish(id, variant: variant, text: reply.polished ? reply.text : raw,
+                                      message: reply.polished ? nil : reason)
             } catch {
-                extras.previewMessage = error.localizedDescription
+                extras.preview.finish(id, variant: variant, text: nil, message: error.localizedDescription)
             }
         }
     }

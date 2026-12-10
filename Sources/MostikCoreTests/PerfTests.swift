@@ -155,9 +155,25 @@ func runPerfTests() {
     do {
         check(HUDPlacement.reposition(wasVisible: false, phaseVisible: true), "показ — к курсору")
         check(!HUDPlacement.reposition(wasVisible: true, phaseVisible: true), "смена фазы — на месте")
+        check(HUDPlacement.reposition(wasVisible: true, phaseVisible: true, startsRecording: true), "новая диктовка выбирает экран, пока виден прошлый итог")
         check(!HUDPlacement.reposition(wasVisible: true, phaseVisible: false), "скрытие — на месте")
         equal(HUDPlacement.showDuration, 0.12)
         equal(HUDPlacement.hideDuration, 0.15)
+    }
+
+    // Итог и таймер правки не должны отобрать окно у следующей диктовки.
+    do {
+        var hud = HUDSession()
+        hud.begin("edit")
+        hud.changed()
+        let oldTimer = hud.revision
+        hud.begin("dictation")
+        check(hud.revision != oldTimer, "таймер правки устарел сразу при новом старте")
+        check(!hud.acceptDelivery(from: "edit", busy: true), "опоздавшее завершение старой операции")
+        check(!hud.acceptDelivery(from: nil, busy: true), "повторная вставка не перекрывает запись")
+        check(hud.acceptDelivery(from: "dictation", busy: true), "Esc или буфер завершает собственную расшифровку")
+        check(hud.acceptDelivery(from: nil, busy: false), "свободное окно принимает отдельное уведомление")
+        check(!hud.acceptDelivery(from: "dictation", busy: false), "прежний владелец не перезаписывает новую карточку")
     }
 
     // Шаг 1, п. 5: прогрев после сна — без задержки; после разблокировки — как было.

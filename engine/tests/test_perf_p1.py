@@ -106,6 +106,7 @@ def test_verifier_client_learns_call_cost():
         json.dumps({"window_id": "s:1", "text": "b", "seconds": 2.0}) + "\n",
     ]
     process = types.SimpleNamespace(stdout=iter(lines))
+    client._process = process
     client._read(process)
     assert client.call_ema_s is not None
     assert 1.0 < client.call_ema_s < 2.0

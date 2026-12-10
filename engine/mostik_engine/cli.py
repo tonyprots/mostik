@@ -101,7 +101,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--any-time", action="store_true", help="не смотреть на рабочие часы")
 
     sub.add_parser("spec", parents=[common], help="контракт CLI")
-    sub.add_parser("mcp", help="MCP-сервер по stdio")
+    mcp = sub.add_parser("mcp", help="MCP-сервер по stdio")
+    mcp.add_argument("--read-only", action="store_true", help="Разрешить агенту только чтение")
     p = sub.add_parser("hook", help="хуки агентов")
     p.add_argument("event", choices=["session-start"])
     return parser
@@ -195,7 +196,7 @@ def main(argv: Sequence[str] | None = None, stdin: Any = None, stdout: Any = Non
     if args.command == "mcp":
         from .mcp import serve
 
-        return serve(stdin, stdout)
+        return serve(stdin, stdout, read_only=args.read_only)
     if args.command == "hook":
         return hook_session_start(stdin, stdout)
     name = " ".join(filter(None, [args.command, getattr(args, "action", None)]))

@@ -374,7 +374,7 @@ def report() -> str:
     in_time = sum(1 for r in records if r["verifier_in_time"])
     lines += [
         "",
-        f"RTF основной (GigaAM v3 E2E, CPU): медиана {_fmt(_median([r['primary_rtf'] for r in records]), 3)}; "
+        f"RTF основной (GigaAM v4 E2E, CPU): медиана {_fmt(_median([r['primary_rtf'] for r in records]), 3)}; "
         f"проверяющей (Whisper Turbo MLX): {_fmt(_median([r['verifier_rtf'] for r in records]), 3)}. "
         f"Окон на запись в среднем {_fmt(_mean([r['windows'] for r in records]), 1)}, пачек проверяющей "
         f"{_fmt(_mean([r.get('packs', 0) for r in records]), 1)} средней длиной "

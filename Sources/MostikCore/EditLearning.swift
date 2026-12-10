@@ -1,5 +1,24 @@
 import Foundation
 
+/// Пара для пробной диктовки: принять только реально встречавшееся написание.
+public enum PracticeSpelling {
+    public static func contains(_ phrase: String, term: String) -> Bool {
+        guard !term.isEmpty else { return false }
+        let literal = NSRegularExpression.escapedPattern(for: term)
+        return phrase.range(of: "(?<![\\p{L}\\p{M}\\p{N}_])" + literal + "(?![\\p{L}\\p{M}\\p{N}_])",
+                            options: .regularExpression) != nil
+    }
+
+    public static func valid(_ phrase: String, heard: String, canonical: String) -> Bool {
+        let edges = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ".,;:!?…"))
+        return heard != canonical && heard == heard.trimmingCharacters(in: edges)
+            && canonical == canonical.trimmingCharacters(in: edges) && canonical.contains(where: \.isLetter)
+            && !heard.contains(where: \.isNewline) && !canonical.contains(where: \.isNewline)
+            && [heard, canonical].allSatisfy { $0.split(whereSeparator: \.isWhitespace).count <= 5 }
+            && contains(phrase, term: heard)
+    }
+}
+
 // Обучение на правках (L1) и язык диктовки (L5): чистые правила.
 // Платформа — `Mostik/GlossaryLearningController.swift` (AX-чтение поля, только чтение),
 // дифф по словам и фильтры звучания и смысла — в движке (`engine/mostik_engine/edit_learning.py`):

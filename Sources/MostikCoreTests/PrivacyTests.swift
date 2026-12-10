@@ -158,8 +158,9 @@ func runPrivacyTests() {
         for cmd in ["start", "transcribe_file", "polish_text", "edit", "intent"] {
             equal(CloudConsentStamp.stamp(cmd, fields: summary, grants: CloudGrants(dictation: true))["consent"], .bool(true), cmd)
         }
-        for cmd in ["meeting_ai", "meeting_recipe", "archive_brief"] {
+        for cmd in ["meeting_ai", "meeting_recipe", "meeting_lookup", "archive_brief"] {
             equal(CloudConsentStamp.stamp(cmd, fields: summary, grants: CloudGrants(meetings: true))["consent"], .bool(true), cmd)
+            equal(CloudConsentStamp.stamp(cmd, fields: summary, grants: CloudGrants(dictation: true))["consent"], .bool(false), cmd)
         }
         let line = EngineCodec.command("edit", id: 1, fields: CloudConsentStamp.stamp("edit", fields: summary, grants: all))
         check(line.contains(#""consent":true"#), "поле уходит в строку команды")

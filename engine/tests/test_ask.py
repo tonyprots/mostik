@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import os
+import json
+import queue
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 import shutil
 import time
 
@@ -14,6 +18,91 @@ from mostik_engine import index as ix
 from mostik_engine import polish as P
 from mostik_engine import project_glossary as pg
 from mostik_engine.textnorm import normalize, query_terms, question_language, stem
+
+
+def test_window_lookup_scopes_transcripts_before_ranking_and_honors_consent(mostik_home):
+    from mostik_engine.server import Engine
+
+    root = ix.meetings_root()
+    def meeting(name, words):
+        folder = root / name
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "transcript.json").write_text(json.dumps({
+            "title": "Проект Сова", "turns": [
+                {"speaker": "Коллега", "start": i + 4, "end": i + 5, "text": text}
+                for i, text in enumerate(words)
+            ],
+        }), encoding="utf-8")
+        return folder
+
+    room = meeting("one", ["Срок сдачи в пятницу."])
+    elsewhere = meeting("two", ["Срок сдачи другой: СРЕДА."] * 80)
+    (room / "frames").mkdir()
+    (room / "frames" / "frame.ocr.txt").write_text("Срок: не из разговора.", encoding="utf-8")
+    local = FakeBackend("<answer>В пятницу [1].</answer>")
+    cloud = FakeBackend("<answer>В пятницу [1].</answer>")
+    engine = Engine(pool=object(), verifier=object(), polishers={"mlx": local, "claude": cloud})
+    received = queue.Queue()
+    engine.emit = received.put
+
+    def invoke(query, **fields):
+        engine.handle_line(json.dumps({"cmd": "meeting_lookup", "id": 17, "query": query, **fields}))
+        reply = received.get(timeout=10)
+        assert reply["id"] == 17
+        return reply
+
+    global_hits = invoke("сдачи в пятницу")["citations"]
+    assert [(h["meeting"], h["at"], h["turn"]) for h in global_hits] == [("one", 4, 0)]
+    assert invoke("пятницу в сдачи")["status"] == "not_found"
+    assert invoke("Сова")["status"] == "not_found"  # Заголовок не является произнесённой репликой.
+    assert not local.calls and not cloud.calls
+    result = invoke("Какой срок?", meeting="one", backend="mlx", consent=True)
+    assert result["status"] == "done" and result["used"] == [1]
+    assert "Какой срок?" in result["note"] and "пятницу [1]" in result["note"]
+    assert "one#0" in result["note"] and "0:04" in result["note"]
+    from mostik_engine import agent_api, meeting_ai, meeting_store
+
+    note_file = room / "notes.md"
+    note_file.write_text("# Мои заметки\n\nМоя собственная мысль.\n", encoding="utf-8")
+    receipt = str(uuid.uuid4())
+    save = {"id": 18, "cmd": "meeting_save_answer", "meeting": "one",
+            "note": result["note"] + "\n## Заголовок модели\nТекст только модели.", "operation": receipt}
+    # Две попытки из приложения и независимая запись MCP делят один flock.
+    with ThreadPoolExecutor(3) as executor:
+        agent = executor.submit(agent_api.add_note, "one", "Запись другого агента.", "MCP")
+        for _ in range(2):
+            engine.handle_line(json.dumps(save))
+        assert all(received.get(timeout=10)["saved"] for _ in range(2))
+        agent.result()
+    written = note_file.read_text(encoding="utf-8")
+    assert written.count("Какой срок?") == 1 and written.count("Mostik AI") == 1
+    assert "> ## Заголовок модели" in written and "Запись другого агента." in written
+    assert "Моя собственная мысль." in meeting_ai.load_inputs(room).notes
+    assert "Текст только модели" not in meeting_ai.load_inputs(room).notes
+    assert {hit["meeting"] for hit in result["citations"]} == {"one"}
+    assert "пятницу" in local.calls[-1][1] and "СРЕДА" not in local.calls[-1][1]
+    assert "не из разговора" not in local.calls[-1][1]
+    assert invoke("несуществующаяфраза", meeting="one", backend="mlx", consent=True)["status"] == "not_found"
+    assert len(local.calls) == 1
+    local.reply = "<not_found/>"
+    assert invoke("Какой срок?", meeting="one", backend="mlx", consent=True)["status"] == "not_found"
+    assert invoke("Какой срок?", meeting="one", backend="claude", consent=False)["ok"] is False
+    assert invoke("Какой срок?", meeting="one", backend="claude", consent=True)["status"] == "done"
+    (room / "manifest.json").write_text('{"sensitive": true}', encoding="utf-8")
+    engine.handle_line(json.dumps(dict(save, operation=str(uuid.uuid4()))))
+    assert received.get(timeout=10)["ok"] is False
+    assert note_file.read_text(encoding="utf-8") == written
+    with pytest.raises(meeting_store.MeetingError):
+        agent_api.meeting_get("one")
+    assert invoke("Какой срок?", meeting="one", backend="claude", consent=True)["ok"] is False
+    assert len(cloud.calls) == 1
+    assert invoke("Какой срок?", meeting="one", backend="mlx", consent=False)["status"] == "no_consent"
+    local.reply = "<answer>В пятницу [1].</answer>"
+    private_reply = invoke("Какой срок?", meeting="one", backend="mlx", consent=True)
+    assert private_reply["status"] == "done" and "note" not in private_reply
+    assert invoke("Какой срок?", meeting="../two", backend="mlx", consent=True)["ok"] is False
+    elsewhere.rename(root.parent / "removed")
+    assert invoke("СРЕДА")["status"] == "not_found"
 
 
 @pytest.fixture

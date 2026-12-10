@@ -167,7 +167,7 @@ public struct HUDView: View {
 
     /// Нажатие во время расшифровки новую запись не начинает — говорим это вместо подписи этапа.
     private var busyHintText: some View {
-        Text(L("Новая запись — после вставки этой", "New recording once this one is in"))
+        Text(L("После вставки нажмите ещё раз", "Press again after the text is pasted"))
             .font(TType.bodyStrong)
             .lineLimit(1)
             .minimumScaleFactor(0.85)
@@ -287,11 +287,11 @@ public struct HUDView: View {
 
     /// Язык при расшифровке — подпись: менять его уже поздно.
     private var languageLabel: some View {
-        Text(model.settings.language.uppercased())
+        Text((model.recordingLanguage ?? model.settings.language).uppercased())
             .font(TType.captionStrong)
             .foregroundStyle(Palette.inkSecondary)
             .fixedSize()
-            .accessibilityLabel(L("Язык: ", "Language: ") + model.settings.language.uppercased())
+            .accessibilityLabel(L("Язык: ", "Language: ") + (model.recordingLanguage ?? model.settings.language).uppercased())
     }
 
     /// Язык во время записи — кнопка-меню с шевроном (R3b): «RU ⌄» читается как выбор, а не как ярлык.
@@ -299,7 +299,7 @@ public struct HUDView: View {
     /// В снимке `ImageRenderer` меню AppKit не рисует — там тот же ярлык.
     @ViewBuilder private var languageChip: some View {
         let chip = HStack(spacing: 3) {
-            Text(model.settings.language.uppercased())
+            Text((model.recordingLanguage ?? model.settings.language).uppercased())
                 .font(TType.captionStrong)
             Image(systemName: "chevron.down")
                 .font(.system(size: 8, weight: .bold))
@@ -312,9 +312,10 @@ public struct HUDView: View {
         .contentShape(Rectangle())
         .fixedSize()
         if snapshot {
-            chip.accessibilityLabel(L("Язык: ", "Language: ") + model.settings.language.uppercased())
+            chip.accessibilityLabel(L("Язык: ", "Language: ") + (model.recordingLanguage ?? model.settings.language).uppercased())
         } else {
             Menu {
+                Text(L("Для следующей диктовки", "For the next dictation"))
                 ForEach([("ru", "Русский"), ("en", "English")], id: \.0) { code, name in
                     Button {
                         var s = model.settings
@@ -329,8 +330,8 @@ public struct HUDView: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help(L("Язык диктовки", "Dictation language"))
-            .accessibilityLabel(L("Язык диктовки: ", "Dictation language: ") + model.settings.language.uppercased())
+            .help(L("Выбрать язык следующей диктовки", "Choose the language for the next dictation"))
+            .accessibilityLabel(L("Выбрать язык следующей диктовки", "Choose the language for the next dictation"))
         }
     }
 

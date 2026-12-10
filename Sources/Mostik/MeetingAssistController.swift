@@ -19,6 +19,7 @@ final class MeetingAssistController {
 
     // Идущая запись.
     private var meetingID: String?
+    private var session: UUID?
     private var folder: URL?
     private var seenLines: Set<Int> = []
     private var throttle = HintThrottle()
@@ -33,12 +34,11 @@ final class MeetingAssistController {
         self.model = model
         self.engine = engine
         wireIntents()
+        // Обе модели изолированы MainActor. Сохраняем порядок старта, реплик и остановки одной записи.
         model.meetingLive.$transcript
-            .receive(on: DispatchQueue.main)
             .sink { [weak self] transcript in self?.transcriptChanged(transcript) }
             .store(in: &cancellables)
         model.$meetings
-            .receive(on: DispatchQueue.main)
             .sink { [weak self] meetings in self?.meetingsChanged(meetings) }
             .store(in: &cancellables)
     }
@@ -80,6 +80,7 @@ final class MeetingAssistController {
 
     private func recordingStarted(_ meeting: AppModel.MeetingItem) {
         meetingID = meeting.id
+        session = model.meetingLive.transcript.session
         folder = meeting.folder
         seenLines = []
         throttle = HintThrottle()
@@ -103,12 +104,13 @@ final class MeetingAssistController {
         frameTimer?.invalidate()
         frameTimer = nil
         meetingID = nil
+        session = nil
         self.folder = nil
         assist.hint = nil
         // Выключение посреди встречи не запоминается: следующая начнётся по Настройкам.
         assist.framesConsent = false
         assist.framesState = .off
-        if !assist.questions.isEmpty {
+        if !seenLines.isEmpty {
             assist.journals[id] = assist.questions
             awaitingTranscript.insert(id)
             finalize(id, folder: folder, closePending: true)
@@ -118,13 +120,16 @@ final class MeetingAssistController {
     // MARK: M19 — вопросы
 
     private func transcriptChanged(_ transcript: LiveTranscript) {
-        guard let folder, model.settings.meetingAssist.questions else { return }
+        guard let session, transcript.session == session, let folder, model.settings.meetingAssist.questions else { return }
         for line in transcript.lines where !seenLines.contains(line.id) {
             seenLines.insert(line.id)
             let client = engine()
             Task { [weak self] in
                 guard let reply = try? await client.meetingQuestion(folder: folder, track: line.track, at: line.start,
-                                                                    text: line.text) else { return }
+                                                                    text: line.text, speaker: transcript.inRoom
+                                                                        ? transcript.displayName(line, russian: L10n.isRussian)
+                                                                        : line.name) else { return }
+                guard self?.session == session else { return }
                 self?.questionsArrived(reply, folder: folder)
             }
         }
@@ -167,7 +172,7 @@ final class MeetingAssistController {
     // MARK: M9 — подсказки
 
     private func requestHint(_ question: MeetingQuestion, folder: URL) {
-        guard throttle.allows(at: Date().timeIntervalSince1970) else { return }
+        guard let session, throttle.allows(at: Date().timeIntervalSince1970) else { return }
         let settings = model.settings
         let client = engine()
         Task { [weak self] in
@@ -175,6 +180,7 @@ final class MeetingAssistController {
                                                            sources: HintSources.roots(settings: settings),
                                                            project: self?.model.currentProject,
                                                            consent: settings.meetingAIConsent) else { return }
+            guard self?.session == session else { return }
             self?.show(hint, folder: folder)
         }
     }

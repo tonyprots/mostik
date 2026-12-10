@@ -54,6 +54,9 @@ public struct MainWindowView: View {
         }
         .animation(Motion.spring, value: model.meetingConsentPending)
         .background { keyboardShortcuts }
+        .sheet(item: $model.lookupScope) { scope in
+            MeetingLookupSheet(model: model, scope: scope)
+        }
     }
 
     /// Приложение меню-бара живёт без строки меню, поэтому привычные сочетания окна
@@ -84,6 +87,16 @@ public struct MainWindowView: View {
             (.settings, L("Настройки", "Settings")),
         ], selection: $model.selectedTab)
         .frame(maxWidth: .infinity)
+        .overlay(alignment: .trailing) {
+            Button { model.lookupScope = .archive } label: {
+                Image(systemName: "magnifyingglass")
+            }
+            .buttonStyle(.mostik(.secondary, compact: true))
+            .keyboardShortcut("k", modifiers: .command)
+            .accessibilityLabel(L("Найти реплику", "Find a transcript passage"))
+            .help(L("Найти реплику (⌘K)", "Find a transcript passage (⌘K)"))
+            .padding(.trailing, DS.Space.m)
+        }
         .padding(.vertical, DS.Space.s)
     }
 }

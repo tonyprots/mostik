@@ -21,6 +21,7 @@ final class MeetingFolderController {
     /// Начать и остановить запись (`AppController.startMeeting` / `stopMeeting`).
     var startMeeting: (_ sensitive: Bool) -> Void = { _ in }
     var stopMeeting: () -> Void = {}
+    var activeRecordingID: () -> String? = { nil }
     /// Пометка M1 в текущую секунду записи.
     var addMark: (String) -> Void = { _ in }
     /// Секунды записи без пауз и пауза сейчас — часы встречи живут в `AppController`.
@@ -35,6 +36,7 @@ final class MeetingFolderController {
     private var autoStop = MeetingAutoStop()
     private var eventEnd: Date?
     private var tickTimer: Timer?
+    private var restarting: Set<MeetingWatchdog.Track> = []
     // Предложение записать (W14).
     private var call = CallSuggestion()
     private var callTimer: Timer?
@@ -45,6 +47,7 @@ final class MeetingFolderController {
     private var remindersShown: Set<String> = []
     // Встречи, по которым уже прочитаны манифест и метрики.
     private var known: [String: AppModel.MeetingState] = [:]
+    private var metricsLoaded: Set<String> = []
     private var recovered = false
     private var panel: NSPanel?
     private var cancellables: Set<AnyCancellable> = []
@@ -113,7 +116,7 @@ final class MeetingFolderController {
             guard let url = URL(string: link), ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return }
             NSWorkspace.shared.open(url)
             // Подключился — напоминание своё отработало и уходит.
-            if case .reminder? = self?.extras.prompt { self?.extras.prompt = nil }
+            if case .reminder? = self?.extras.prompt { self?.dismissPrompt() }
         }
         extras.onUseAgendaItem = { [weak self] item in
             self?.addMark(item)
@@ -145,7 +148,7 @@ final class MeetingFolderController {
     /// Встречи, которые приложение бросило (упало посреди записи или до конца расшифровки), — в очередь.
     private func recover() async {
         let root = paths.meetings
-        let current = folder?.lastPathComponent
+        let current = activeRecordingID()
         let plans = await Task.detached(priority: .utility) { () -> [(URL, MeetingRecovery.Decision, String?)] in
             let fm = FileManager.default
             let folders = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
@@ -162,6 +165,7 @@ final class MeetingFolderController {
             }
         }.value
         for (folder, decision, title) in plans {
+            guard folder.lastPathComponent != activeRecordingID() else { continue }
             switch decision {
             case .none:
                 break
@@ -204,7 +208,7 @@ final class MeetingFolderController {
                           sensitive: Bool = false) {
         self.recorder = recorder
         self.folder = folder
-        watchdog = MeetingWatchdog(startedAt: started.timeIntervalSince1970)
+        watchdog = MeetingWatchdog(startedAt: started.timeIntervalSince1970, tracks: recorder.tracks)
         autoStop = MeetingAutoStop()
         eventEnd = event?.end
         let upcoming = event.map(UpcomingMeeting.init(event:))
@@ -219,7 +223,7 @@ final class MeetingFolderController {
             "recording": ["status": "recording", "started_at": MeetingFolder.iso(started),
                           "segments": recorder.segments.map(\.manifestValue)],
         ]
-        if let app = call.app { patch["app"] = app }
+        if !recorder.inRoom, let app = call.app { patch["app"] = app }
         if sensitive {
             patch["sensitive"] = true
             extras.sensitive.insert(folder.lastPathComponent)
@@ -265,20 +269,29 @@ final class MeetingFolderController {
         let clock = recordingClock()
         // Звука системы ждём, пока он ни разу не подтверждался, и на любом звонке.
         let actions = watchdog.tick(at: now, paused: clock.paused,
-                                    systemExpected: !Permissions.systemAudioGranted || call.app != nil)
+                                    systemExpected: !Permissions.systemAudioGranted || call.app != nil,
+                                    restarting: restarting)
         for action in actions {
             switch action {
             case let .restart(track, attempt):
-                do {
-                    try recorder.restart(track, offset: clock.elapsed)
-                    NSLog("Mostik meeting: \(track.rawValue) restarted (\(attempt))")
-                } catch {
-                    NSLog("Mostik meeting: \(track.rawValue) restart failed: \(LogLine.diagnostic(error.localizedDescription))")
+                restarting.insert(track)
+                let offset = clock.elapsed
+                Task {
+                    await Task.detached(priority: .userInitiated) {
+                        do {
+                            try recorder.restart(track, offset: offset)
+                            NSLog("Mostik meeting: \(track.rawValue) restarted (\(attempt))")
+                        } catch {
+                            NSLog("Mostik meeting: \(track.rawValue) restart failed: \(LogLine.diagnostic(error.localizedDescription))")
+                        }
+                    }.value
+                    guard self.recorder === recorder, self.tickTimer != nil else { return }
+                    self.restarting.remove(track)
+                    self.watchdog?.restarted(track, at: Date().timeIntervalSince1970)
+                    var recording = self.watchdog?.manifestRestarts ?? [:]
+                    recording["segments"] = recorder.segments.map(\.manifestValue)
+                    MeetingFolder.update(folder, ["recording": recording])
                 }
-                watchdog.restarted(track, at: now)
-                var recording = watchdog.manifestRestarts
-                recording["segments"] = recorder.segments.map(\.manifestValue)
-                MeetingFolder.update(folder, ["recording": recording])
             case let .giveUp(track):
                 MeetingFolder.update(folder, ["recording": ["gave_up": watchdog.gaveUp.map(\.rawValue).sorted()]])
                 warn(L("Дорожка «\(Self.trackName(track))» не пишется", "The \(Self.trackName(track)) track is not recording"),
@@ -320,12 +333,19 @@ final class MeetingFolderController {
         }
     }
 
-    /// Запись остановлена: итог сторожа, конец и длительность — в манифест до команды движку.
-    func recordingStopped(folder: URL, ended: Date, duration: Double) {
+    func stopWatchingTracks() {
         tickTimer?.invalidate()
         tickTimer = nil
+        restarting.removeAll()
+    }
+
+    /// Запись остановлена: итог сторожа, конец и длительность — в манифест до команды движку.
+    func recordingStopped(folder: URL, ended: Date, duration: Double) {
+        stopWatchingTracks()
         let status = watchdog?.status ?? "complete"
-        var recording: [String: Any] = ["status": status, "ended_at": MeetingFolder.iso(ended)]
+        var recording = watchdog?.manifestRestarts ?? [:]
+        recording["status"] = status
+        recording["ended_at"] = MeetingFolder.iso(ended)
         if let recorder { recording["segments"] = recorder.segments.map(\.manifestValue) }
         MeetingFolder.update(folder, ["recording": recording, "ended": MeetingFolder.iso(ended),
                                       "duration_seconds": (duration * 10).rounded() / 10,
@@ -338,7 +358,7 @@ final class MeetingFolderController {
         extras.agenda = []
         extras.agendaUsed = []
         switch extras.prompt {
-        case .autoStop?, .warning?: extras.prompt = nil
+        case .autoStop?, .warning?, .systemAudioMissing?: extras.prompt = nil
         default: break
         }
     }
@@ -348,16 +368,23 @@ final class MeetingFolderController {
     /// Детектор звонка: приложение начало или перестало держать микрофон.
     func callAppChanged(_ app: String?) {
         call.appChanged(app, at: Date().timeIntervalSince1970)
+        scheduleCallEvaluation()
+    }
+
+    /// Настройка меняется и во время разговора, когда нового события Core Audio не будет.
+    func scheduleCallEvaluation() {
         callTimer?.invalidate()
         callTimer = nil
         telemostWatch?.cancel()
         telemostWatch = nil
-        if app == nil || model.meetingSuggestion != app {
+        if !model.settings.meetingSuggest || call.app == nil || model.meetingSuggestion != call.app {
             model.meetingSuggestion = nil
             if case .callSuggestion? = extras.prompt { extras.prompt = nil }
         }
-        guard app != nil else { return }
-        callTimer = Timer.scheduledTimer(withTimeInterval: CallSuggestion.delay + 0.2, repeats: false) { [weak self] _ in
+        guard model.settings.meetingSuggest, let since = call.since else { return }
+        let remaining = since + CallSuggestion.delay - Date().timeIntervalSince1970
+        if remaining <= 0 { evaluateCall(); return }
+        callTimer = Timer.scheduledTimer(withTimeInterval: remaining + 0.2, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.evaluateCall() }
         }
     }
@@ -427,7 +454,14 @@ final class MeetingFolderController {
     private func dismissPrompt() {
         switch extras.prompt {
         case .callSuggestion?: dismissCall()
-        default: extras.prompt = nil
+        default:
+            let pending = call.suggestion(at: Date().timeIntervalSince1970, recording: recorder != nil,
+                                          enabled: model.settings.meetingSuggest)
+            if let pending, pending == model.meetingSuggestion {
+                extras.prompt = .callSuggestion(app: pending)
+            } else {
+                extras.prompt = nil
+            }
         }
     }
 
@@ -480,6 +514,7 @@ final class MeetingFolderController {
     func transcriptDone(meeting id: String, folder: URL) {
         known[id] = .done
         load(id, folder: folder)
+        if metricsLoaded.contains(id) { loadMetrics(id, folder: folder) }
         runHook(folder, event: .transcript)
     }
 
@@ -601,8 +636,6 @@ final class MeetingFolderController {
         Task.detached(priority: .utility) {
             let summary = MeetingFolder.summary(folder)
             let textOnlyRemoved = ((MeetingFolder.readManifest(folder)?["audio"] as? [String: Any])?["reason"] as? String) == "text_only"
-            let turns = (try? Data(contentsOf: folder.appendingPathComponent("transcript.json"))).map(SpeechTurn.parse) ?? []
-            let metrics = SpeakingMetrics.compute(turns)
             await MainActor.run {
                 let extras = self.extras
                 if summary?.sensitive == true { extras.sensitive.insert(id) } else { extras.sensitive.remove(id) }
@@ -612,8 +645,19 @@ final class MeetingFolderController {
                 if let link = summary?.link { extras.links[id] = link }
                 // «Только текст» удаляет звук насовсем — это не «аудио в Корзине».
                 if summary?.audioKept == false, !textOnlyRemoved { extras.audioTrashed.insert(id) }
-                if let metrics { extras.metrics[id] = metrics } else { extras.metrics.removeValue(forKey: id) }
             }
+        }
+    }
+
+    func showMetrics(_ meeting: AppModel.MeetingItem) {
+        if metricsLoaded.insert(meeting.id).inserted { loadMetrics(meeting.id, folder: meeting.folder) }
+    }
+
+    private func loadMetrics(_ id: String, folder: URL) {
+        Task.detached(priority: .utility) {
+            let turns = (try? Data(contentsOf: folder.appendingPathComponent("transcript.json"))).map(SpeechTurn.parse) ?? []
+            let metrics = SpeakingMetrics.compute(turns)
+            await MainActor.run { self.extras.metrics[id] = metrics }
         }
     }
 
@@ -670,14 +714,26 @@ final class MeetingFolderController {
             panel?.orderOut(nil)
             return
         }
-        let panel = self.panel ?? makePanel()
+        var panel = self.panel ?? makePanel()
         self.panel = panel
-        guard let hosting = panel.contentView, let screen = NSScreen.main else { return }
+        let screens = NSScreen.screens
+        guard let index = HUDPosition.screenIndex(mouse: NSEvent.mouseLocation, screens: screens.map(\.frame)),
+              let hosting = panel.contentView else { return }
+        let screen = screens[index]
         let size = hosting.fittingSize
         let frame = screen.visibleFrame
         panel.setFrame(NSRect(x: frame.maxX - size.width - 8, y: frame.maxY - size.height - 8,
                               width: size.width, height: size.height), display: true)
         panel.orderFrontRegardless()
+        if !panel.isOnActiveSpace {
+            let replaced = panel
+            panel = makePanel()
+            panel.setFrame(replaced.frame, display: true)
+            replaced.orderOut(nil)
+            replaced.contentView = nil
+            self.panel = panel
+            panel.orderFrontRegardless()
+        }
         // Высота карточки меняется вместе с видом подсказки — подогнать после раскладки.
         DispatchQueue.main.async { [weak panel] in
             guard let panel, let hosting = panel.contentView else { return }

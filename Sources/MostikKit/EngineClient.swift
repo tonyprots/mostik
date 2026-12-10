@@ -412,8 +412,9 @@ public final class EngineClient: @unchecked Sendable {
     /// `final` строго по сессии: движок возвращает `session` и для `transcribe_file`.
     /// Подбирать «самый старый transcribe_file» нельзя: опоздавший `final` диктовки после
     /// таймаута `stop` попал бы в чужое «распознать заново» и перезаписал другую запись истории.
-    private func takeFinalWaiter(session: String) -> FinalWaiter? {
+    private func takeFinalWaiter(session: String, matching id: Int? = nil) -> FinalWaiter? {
         lock.withLock {
+            if let id, finalWaiters[session]?.id != id { return nil }
             guard let waiter = finalWaiters.removeValue(forKey: session) else { return nil }
             outbox.drop(id: waiter.id)
             return waiter
@@ -536,6 +537,11 @@ public final class EngineClient: @unchecked Sendable {
         let line = Self.encode(cmd, id: id, fields: all)
         return try await withCheckedThrowingContinuation { cont in
             lock.lock()
+            guard finalWaiters[session] == nil else {
+                lock.unlock()
+                cont.resume(throwing: EngineError.engine(code: "busy", message: "Session is already waiting for its result"))
+                return
+            }
             if let handle = stdinHandle {
                 writeLocked(line, to: handle)
             } else if !(isFile && supervisor.holdsCommands && outbox.hold(id: id, line: line)) {
@@ -546,7 +552,8 @@ public final class EngineClient: @unchecked Sendable {
             finalWaiters[session] = FinalWaiter(id: id, isFile: isFile, cont: cont)
             lock.unlock()
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { [weak self] in
-                guard let self, let w = self.takeFinalWaiter(session: session) else { return }
+                guard let self, let w = self.takeFinalWaiter(session: session, matching: id) else { return }
+                self.send("cancel", fields: ["session": .string(session)])
                 w.cont.resume(throwing: EngineError.timeout(cmd))
             }
         }
@@ -632,11 +639,11 @@ public final class EngineClient: @unchecked Sendable {
     }
 
     /// Распознать WAV целиком (повтор из истории, восстановление после падения, `--simulate`).
-    public func transcribeFile(path: String, language: String, project: String?, sources: [String] = [],
+    public func transcribeFile(path: String, language: String, project: String?, sessionID: String? = nil, sources: [String] = [],
                                polish: PolishRequest? = nil, timeout: TimeInterval? = nil,
                                languages: [String] = [], extra: [String: JSONValue] = [:]) async throws -> DictationResult {
         let seconds = WAVInfo.duration(of: URL(fileURLWithPath: path)) ?? 60
-        let session = "file-" + UUID().uuidString.lowercased()
+        let session = sessionID ?? ("file-" + UUID().uuidString.lowercased())
         var fields: [String: JSONValue] = [
             "path": .string(path), "language": .string(language),
             "project": project.map { .string($0) } ?? .null,
@@ -646,7 +653,8 @@ public final class EngineClient: @unchecked Sendable {
         if languages.count > 1 { fields["languages"] = .array(languages.map { .string($0) }) }
         fields.merge(extra) { current, _ in current }  // П6-А: `rules`, `context`
         return try await awaitFinal("transcribe_file", session: session, isFile: true, fields: fields,
-                                    timeout: timeout ?? (15 + 0.5 * seconds + 120
+                                    timeout: timeout ?? (15 + 0.5 * seconds
+                                                         + (seconds >= Self.longDictationSeconds ? Self.longVerifierWaitSeconds : 120)
                                                          + (polish == nil ? 0 : Self.polishTimeoutReserve)))
     }
 

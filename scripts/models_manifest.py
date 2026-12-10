@@ -27,7 +27,7 @@ from audio_transcription.weights import allow_patterns  # noqa: E402
 # key, запись каталога, назначение, обязательна ли для первого запуска
 ASR = [
     ("silero-vad", catalog.SILERO_VAD, "vad", True),
-    ("gigaam-v3", catalog.GIGAAM_RUSSIAN, "ru", True),
+    ("gigaam-v4", catalog.GIGAAM_RUSSIAN, "ru", True),
     ("whisper-turbo", catalog.WHISPER_TURBO, "en", True),
     ("parakeet-v3", catalog.PARAKEET_ENGLISH, "verifier-en", False),
 ]

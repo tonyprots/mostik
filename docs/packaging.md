@@ -149,6 +149,10 @@ python3 scripts/vendor_python.py site
 дифф `scripts/requirements.lock` и закоммитить его отдельно, затем пересобрать `vendor/python`
 (`extract` в пустую папку и `site`).
 
+onnx-asr с поддержкой GigaAM v4 (`0.12.1.dev35+gbfb74a81f`) на PyPI нет: в venv её ставят из колеса
+transcriber — `pip install ../transcriber/skills/transcriber/vendor/wheels/onnx_asr-*.whl`. Когда
+выйдет релиз с v4, вернуться к версии с PyPI.
+
 ## Где приложение ищет движок и Python
 
 Порядок один для Swift (`MostikCore/EnginePaths.swift`) и `bin/mostik`:

@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import math
 import queue
 import re
 import shutil
@@ -1443,6 +1444,21 @@ def load_inputs(folder: Path) -> Inputs:
             image["ocr"] = ""
     counter = iter(range(1, MAX_IMAGES * 4))
     body = _IMAGE_MD.sub(lambda match: f"[{'картинка'} {next(counter)}: {match.group(1).strip()}]", body)
+    # Дописанное после остановки относится к заметкам автора. Черновик и заметки
+    # агента не входят в этот блок; на него действует общий переключатель use_notes.
+    from . import meeting_folder
+
+    book = meeting_folder.read_json(folder / "marks.json")
+    personal = book.get("personalNotes") if isinstance(book, dict) else None
+    if isinstance(personal, list):
+        extra = []
+        for item in personal:
+            if not isinstance(item, dict):
+                continue
+            at, text = item.get("at"), item.get("text")
+            if isinstance(at, (int, float)) and math.isfinite(at) and at >= 0 and isinstance(text, str) and text.strip():
+                extra.append(f"[{clock(at)}] {text.strip()}")
+        body = "\n\n".join(filter(None, (body, "\n\n".join(extra))))
     inputs.notes = re.sub(r"\n{3,}", "\n\n", body).strip()[:MAX_MY_NOTES]
     return inputs
 

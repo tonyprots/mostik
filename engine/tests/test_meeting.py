@@ -308,6 +308,37 @@ def test_run_meeting_with_fake_transcriber(tmp_path, monkeypatch):
     assert result["speakers"] == 1
 
 
+@pytest.mark.parametrize("voices_available", [True, False])
+def test_room_uses_microphone_and_keeps_mode_on_retry(tmp_path, monkeypatch, voices_available):
+    folder = tmp_path / "room"
+    folder.mkdir()
+    m.folder_contract.update_manifest(folder, {"capture_mode": "room"})
+    calls = []
+    monkeypatch.setattr(m, "track_usable", lambda path: (bool(path), 12.0))
+    monkeypatch.setattr(m, "diarization_problem", lambda **kw: None if voices_available else "unavailable")
+    monkeypatch.setattr(m, "run_track", lambda command, **kw: calls.append((kw["track"], kw["diarize"])))
+    def segments(output):
+        assert output.name == "mic-transcript"
+        return [seg(0, 2, "Добрый день.", ["a"] if calls[-1][1] else []),
+                seg(5, 6, "Начнём.", ["b"] if calls[-1][1] else [])]
+    monkeypatch.setattr(m, "load_segments", segments)
+    payload = {"out_dir": str(folder), "mic": "/m.wav", "system": "/s.wav", "attendees": ["Кандидат"]}
+    m.run_meeting(payload, lambda event: None)
+    data = json.loads((folder / "transcript.json").read_text())
+    assert calls == [("mic", voices_available)]
+    assert {t["source"] for t in data["turns"]} == {"mic"}
+    expected = ["Собеседник 1", "Собеседник 2"] if voices_available else ["Участники", "Участники"]
+    assert [t["speaker"] for t in data["turns"]] == expected
+    assert data["speaker_names"] == {} and data["capture_mode"] == "room"
+    if voices_available:
+        from mostik_engine import meeting_speakers
+        meeting_speakers.rename(folder, "Собеседник 1", "Дарья")
+        assert json.loads((folder / "transcript.json").read_text())["turns"][0]["speaker"] == "Дарья"
+    m.run_meeting({**payload, "diarize": False}, lambda event: None)
+    assert calls[-1] == ("mic", False)
+    assert set(json.loads((folder / "transcript.json").read_text())["participants"]) == {"Участники"}
+
+
 def test_run_meeting_two_voices_keeps_numbers(tmp_path, monkeypatch):
     out = tmp_path / "meet"
     segments = {

@@ -158,6 +158,21 @@ def test_migrated_meeting_md_header(tmp_path):
     assert "## Пометки" in notes and "- 00:12 — про бюджет" in notes
 
 
+def test_cached_speaker_count_skips_transcript_on_next_launch(tmp_path, monkeypatch):
+    folder = legacy_folder(tmp_path)
+    assert mf.migrate_folder(folder)
+    assert mf.read_manifest(folder)["transcript"]["speaker_count"] == mf.speaker_count(LEGACY_TRANSCRIPT)
+    assert mf.speaker_count({"segments": [{"speaker": "Я + Анна"}, {"speaker": "  анна "}, {"speaker": "📌"}]}) == 2
+    read_json = mf.read_json
+
+    def read_metadata(path):
+        assert path.name != mf.TRANSCRIPT_JSON, "готовая встреча повторно читает реплики при запуске"
+        return read_json(path)
+
+    monkeypatch.setattr(mf, "read_json", read_metadata)
+    assert not mf.migrate_folder(folder)
+
+
 def test_untranscribed_legacy_meeting_is_missing_not_pending(tmp_path):
     folder = tmp_path / "2026-10-08-0930"
     folder.mkdir()

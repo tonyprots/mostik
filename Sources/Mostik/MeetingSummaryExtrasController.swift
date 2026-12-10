@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import Foundation
 import MostikCore
 import MostikKit
@@ -167,11 +168,14 @@ extension MeetingAIController {
 
     private func openNextSteps(_ id: String) {
         guard let meeting = meeting(id), let result = ai.result(for: id), !isSensitive(id) else { return }
-        // Письмо «от меня» из рецепта, если его уже делали, — иначе собранное из сводки.
-        let recipeEmail = Self.latestRecipeEmail(meeting.folder)
         let steps = MeetingNextSteps.build(result: result, title: meeting.title, started: meeting.startedAt,
-                                           meetingID: id, russian: L10n.isRussian, recipeEmail: recipeEmail)
-        ai.nextSteps = .init(meeting: id, steps: steps)
+                                           meetingID: id, russian: L10n.isRussian)
+        var sheet = MeetingAIModel.NextStepsSheet(meeting: id, steps: steps)
+        if let recipe = Self.latestRecipeEmail(meeting.folder), !recipe.body.isEmpty {
+            sheet.savedEmail = MeetingEmailDraft(subject: recipe.subject.isEmpty ? steps.email.subject : recipe.subject,
+                                                body: recipe.body)
+        }
+        ai.nextSteps = sheet
     }
 
     static func latestRecipeEmail(_ folder: URL) -> (subject: String, body: String)? {
@@ -223,7 +227,8 @@ extension MeetingAIController {
         let images = ((try? FileManager.default.contentsOfDirectory(atPath: attachments.path)) ?? [])
             .filter { ["png", "jpg", "jpeg", "heic", "gif", "tiff", "webp"].contains(($0 as NSString).pathExtension.lowercased()) }
             .sorted()
-        return .init(notesChars: chars, images: images)
+        let personal = (try? MeetingMarksFile.notebook(in: folder))?.personalNotes ?? []
+        return .init(notesChars: personal.reduce(chars) { $0 + $1.text.count }, images: images)
     }
 
     /// «Добавить картинку…»: копия в `attachments/`, распознанный текст рядом, строка в `notes.md`.
@@ -273,22 +278,29 @@ extension MeetingAIController {
         }
         guard !lines.isEmpty else { return 0 }
         let notes = folder.appendingPathComponent(MeetingFolder.notesName)
-        var text = (try? String(contentsOf: notes, encoding: .utf8)) ?? ""
-        if !text.isEmpty && !text.hasSuffix("\n") { text += "\n" }
+        let fd = Darwin.open(notes.path, O_RDWR | O_CREAT | O_APPEND | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { return 0 }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        guard flock(fd, LOCK_EX) == 0 else { return 0 }
+        defer { flock(fd, LOCK_UN); try? handle.close() }
         // Свой раздел: в конце файла может стоять «Пометки» или заметка агента — их движок не берёт.
         let heading = L10n.isRussian ? "## Картинки" : "## Images"
-        let lastHeading = text.components(separatedBy: "\n").last { $0.hasPrefix("#") }
-        if lastHeading?.trimmingCharacters(in: .whitespaces) != heading { text += "\n" + heading + "\n" }
-        text += "\n" + lines.joined(separator: "\n") + "\n"
-        try? text.write(to: notes, atomically: true, encoding: .utf8)
-        return lines.count
+        do {
+            let text = String(decoding: try handle.readToEnd() ?? Data(), as: UTF8.self)
+            let lastHeading = text.components(separatedBy: "\n").last { $0.hasPrefix("#") }
+            var addition = text.isEmpty || text.hasSuffix("\n") ? "" : "\n"
+            if lastHeading?.trimmingCharacters(in: .whitespaces) != heading { addition += "\n" + heading + "\n" }
+            addition += "\n" + lines.joined(separator: "\n") + "\n"
+            try handle.write(contentsOf: Data(addition.utf8))
+            return lines.count
+        } catch { return 0 }
     }
 
     private func openNotes(_ id: String) {
         guard let meeting = meeting(id) else { return }
         let url = meeting.folder.appendingPathComponent(MeetingFolder.notesName)
         if !FileManager.default.fileExists(atPath: url.path) {
-            try? (L10n.isRussian ? "# Мои заметки\n\n" : "# My notes\n\n").write(to: url, atomically: true, encoding: .utf8)
+            MeetingFolderController.writeNotesIfEmpty(url, L10n.isRussian ? "# Мои заметки\n\n" : "# My notes\n\n")
         }
         NSWorkspace.shared.open(url)
     }

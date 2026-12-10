@@ -9,13 +9,16 @@ public final class HotkeyMonitor {
     public enum Event: Equatable, Sendable { case holdBegan, holdEnded, togglePressed, cancel, latch }
 
     /// "rightOption" | "rightCommand" | "fn"
-    public var holdKey: String = "rightOption" { didSet { gesture.reset() } }
+    public var holdKey: String = "rightOption"
+    /// Для уже начатого жеста ждём отпускания исходной физической клавиши.
+    private var heldKey: String?
     /// Защёлка (H4): модификатор во время удержания — запись без рук.
     public var latchEnabled: Bool {
         get { gesture.latchEnabled }
         set { gesture.latchEnabled = newValue }
     }
-    public var toggleEnabled: Bool = true { didSet { if isStarted { registerToggle() } } }
+    public var toggleEnabled: Bool = true { didSet { if isStarted, oldValue != toggleEnabled { registerToggle() } } }
+    public private(set) var toggleRegistrationError: OSStatus?
     /// Контроллер сообщает, идёт ли запись: только тогда Esc отменяет.
     public var isRecording = false
 
@@ -60,7 +63,6 @@ public final class HotkeyMonitor {
                                                          handler: { [weak self] _ in
             MainActor.assumeIsolated { self?.mouseDown() }
         }) { monitors.append(mouse) }
-        installCarbonHandler()
         registerToggle()
     }
 
@@ -81,12 +83,14 @@ public final class HotkeyMonitor {
         carbonHandler = nil
         isStarted = false
         gesture.reset()
+        heldKey = nil
+        lastDeviceFlags = 0
     }
 
     // MARK: удержание
 
     private var holdKeyCode: UInt16 {
-        switch holdKey {
+        switch heldKey ?? holdKey {
         case "rightCommand": return UInt16(kVK_RightCommand)  // 54
         case "fn": return UInt16(kVK_Function)               // 63
         default: return UInt16(kVK_RightOption)              // 61
@@ -94,7 +98,7 @@ public final class HotkeyMonitor {
     }
 
     private func isHoldDown(_ flags: NSEvent.ModifierFlags) -> Bool {
-        switch holdKey {
+        switch heldKey ?? holdKey {
         case "rightCommand": return flags.rawValue & Self.rightCommandMask != 0
         case "fn": return flags.contains(.function)
         default: return flags.rawValue & Self.rightOptionMask != 0
@@ -105,7 +109,7 @@ public final class HotkeyMonitor {
     // ⌘ 0x8/0x10, ⌥ 0x20/0x40. Свою клавишу из маски исключаем.
     private var otherModifiersMask: UInt {
         let all: UInt = 0x1 | 0x2000 | 0x2 | 0x4 | 0x8 | 0x10 | 0x20 | 0x40
-        switch holdKey {
+        switch heldKey ?? holdKey {
         case "rightCommand": return all & ~Self.rightCommandMask
         case "fn": return all
         default: return all & ~Self.rightOptionMask
@@ -119,12 +123,15 @@ public final class HotkeyMonitor {
         if event.keyCode == holdKeyCode {
             let down = isHoldDown(event.modifierFlags)
             let wasRecording = isRecording
+            if down, heldKey == nil { heldKey = holdKey }
             run(gesture.handle(down ? .holdDown(otherModifiers: other != 0) : .holdUp))
             if down {
                 // Считаем по факту: запись могла не начаться (идёт расшифровка, нет микрофона).
                 // Иначе ⌥+клавиша или ⌥Space во время расшифровки шлёт `cancel`, машина молча
                 // уходит в idle, HUD висит на «расшифровке», а результат теряется.
                 gesture.recordingStarted(!wasRecording && isRecording)
+            } else {
+                heldKey = nil
             }
         } else if added != 0 {
             run(gesture.handle(.modifierDown))
@@ -161,7 +168,7 @@ public final class HotkeyMonitor {
         guard carbonHandler == nil else { return }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let context = Unmanaged.passUnretained(self).toOpaque()
-        InstallEventHandler(GetApplicationEventTarget(), { _, event, userData in
+        let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, userData in
             guard let userData else { return noErr }
             // Сочетания доставки (`DeliveryHotkeys`) — не наши: отдаём дальше по цепочке.
             var hotKey = EventHotKeyID()
@@ -174,13 +181,21 @@ public final class HotkeyMonitor {
             MainActor.assumeIsolated { monitor.togglePressed() }
             return noErr
         }, 1, &spec, context, &carbonHandler)
+        if status != noErr {
+            toggleRegistrationError = status
+            AppLog.shared.event("keys", "toggle handler failed: \(status)")
+        }
     }
 
     private func registerToggle() {
         unregisterToggle()
-        guard toggleEnabled else { return }
+        guard toggleEnabled else { toggleRegistrationError = nil; return }
+        if carbonHandler == nil { installCarbonHandler() }
+        guard carbonHandler != nil else { return }
         let id = EventHotKeyID(signature: HotkeyMonitor.signature, id: 1)
-        RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), id, GetApplicationEventTarget(), 0, &hotKeyRef)
+        let status = RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey), id, GetApplicationEventTarget(), 0, &hotKeyRef)
+        toggleRegistrationError = status == noErr ? nil : status
+        if status != noErr { AppLog.shared.event("keys", "toggle registration failed: \(status)") }
     }
 
     private func unregisterToggle() {

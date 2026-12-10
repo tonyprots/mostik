@@ -67,6 +67,19 @@ struct AgentToolsSection: View {
             targetRow(.codex, "Codex",
                       L("Агент получит доступ к вашим встречам и словарю и команду mostik.",
                         "The agent gets access to your meetings and glossary, plus the mostik command."))
+            FormDivider()
+            FormRow(title: L("Другой клиент MCP", "Other MCP client"),
+                    hint: L("Локальное подключение только на чтение через stdio.", "Local read-only connection over stdio."),
+                    details: L("Вставьте JSON в настройки MCP клиента и перезапустите его. Проверьте подключение запросом о последней встрече.",
+                               "Paste the JSON into your client's MCP settings and restart it. Ask about your last meeting to check the connection.")) {
+                Button(L("Скопировать JSON", "Copy JSON")) {
+                    let config: [String: Any] = ["mcpServers": ["mostik": ["command": tools.cliPath, "args": ["mcp", "--read-only"]] as [String: Any]]]
+                    if let data = try? JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .sortedKeys]),
+                       let text = String(data: data, encoding: .utf8) { copy(text) }
+                }
+                .disabled(tools.cliPath.isEmpty)
+                .buttonStyle(.mostik(.secondary, compact: true))
+            }
             if let message = tools.message {
                 FormDivider()
                 FormNote(text: message)

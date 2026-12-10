@@ -145,6 +145,19 @@ func runGestureDoctorTests() {
     equal(check_(.postEvents)?.fix, .relaunch, "доступ выдан на ходу — перезапуск")
     equal(check_(.hotkey)?.status, .warning, "fn переключает раскладку")
     equal(check_(.hotkey)?.fix, .openKeyboard)
+    var blockedToggle = DoctorFacts()
+    blockedToggle.toggleRegistrationError = -9878
+    let shortcut = Doctor.evaluate(blockedToggle, russian: true).first { $0.kind == .hotkey }
+    equal(shortcut?.status, .warning, "отказ регистрации ⌥Пробел виден и без известных перехватчиков")
+    check(shortcut?.detail.contains("-9878") == true, "сохраняется код отказа системы")
+    var attempt = RecordingAttempt(.hold)
+    attempt.session = "new"
+    attempt.receivedBuffer(for: "old")
+    attempt.checkedWindow(for: "old", visible: true)
+    check(!attempt.receivedAudio && attempt.windowVisible == nil, "признаки старой диктовки не относятся к новому жесту")
+    attempt.receivedBuffer(for: "new")
+    attempt.checkedWindow(for: "new", visible: true)
+    check(attempt.receivedAudio && attempt.windowVisible == true, "видимость и первый буфер подтверждаются независимо")
     equal(check_(.engine)?.fix, .restartEngine)
     check(check_(.models)?.detail.contains("GigaAM v3") == true, "какой модели нет")
     equal(check_(.models)?.fix, .downloadModels, "кнопка «Скачать»")

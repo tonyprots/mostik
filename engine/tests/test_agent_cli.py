@@ -274,6 +274,19 @@ def mcp_session(messages):
     return [json.loads(line) for line in out.getvalue().splitlines()]
 
 
+def test_read_only_mcp_rejects_a_direct_write(mostik_home):
+    from mostik_engine import mcp
+
+    request = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    tools = mcp.handle(request, read_only=True)["result"]["tools"]
+    names = {tool["name"] for tool in tools}
+    assert "get_meeting" in names and "add_note" not in names
+    folder = make_meeting(mostik_home)
+    request.update(method="tools/call", params={"name": "add_note", "arguments": {"id": folder.name, "text": "test"}})
+    assert "error" in mcp.handle(request, read_only=True)
+    assert not (folder / "notes.md").exists()
+
+
 def test_mcp_protocol(mostik_home):
     make_meeting(mostik_home)
     replies = mcp_session([

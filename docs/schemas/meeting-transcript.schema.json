@@ -9,11 +9,12 @@
     "schema": {"const": "mostik.transcript"},
     "version": {"type": "integer"},
     "id": {"type": "string"},
+    "capture_mode": {"const": "room", "description": "У очной встречи дорожка mic содержит речь всех участников. В старом формате mic — собственный голос."},
     "date": {"type": "string"},
     "title": {"type": ["string", "null"]},
     "diarization": {
       "type": "object",
-      "description": "Есть, только если системная дорожка расшифрована без разделения по голосам. diarization_unavailable — на этом Mac нет fluidaudiocli или моделей FluidAudio; diarization_failed — модель голосов дважды упала на этой записи. Все собеседники — «Собеседник 1».",
+      "description": "Разделение голосов недоступно (diarization_unavailable) либо модель дважды завершилась с ошибкой (diarization_failed). Запасная подпись для звонка — «Собеседник 1», для комнаты — «Участники».",
       "required": ["available", "code"],
       "properties": {"available": {"const": false}, "code": {"enum": ["diarization_unavailable", "diarization_failed"]}}
     },

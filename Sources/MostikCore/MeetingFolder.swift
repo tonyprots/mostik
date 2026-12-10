@@ -11,6 +11,27 @@ public enum MeetingFolder {
     public static let schema = "mostik.meeting"
     public static let version = 1
 
+    /// Каждая новая запись получает собственную папку, даже если два старта пришлись на одну секунду.
+    public static func reserve(in root: URL, started: Date) throws -> URL {
+        let fm = FileManager.default
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd-HHmmss"
+        let stem = formatter.string(from: started)
+        var index = 1
+        while true {
+            let name = index == 1 ? stem : "\(stem)-\(index)"
+            let folder = root.appendingPathComponent(name, isDirectory: true)
+            do {
+                try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+                return folder
+            } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileWriteFileExistsError {
+                index += 1
+            }
+        }
+    }
+
     public static func manifestURL(_ folder: URL) -> URL { folder.appendingPathComponent(manifestName) }
 
     /// Манифест как словарь; нет файла или он битый — nil.
@@ -189,6 +210,7 @@ public enum MeetingFolder {
         public var app: String?
         /// Код сбоя расшифровки (`transcript.code`): `diarization_memory` — можно повторить без голосов (R3a).
         public var transcriptCode: String? = nil
+        public var speakerCount: Int? = nil
         /// Длительность записи из манифеста: звук могли убрать в Корзину после сводки.
         public var durationSeconds: Double? = nil
         /// Расшифрована, но без разделения по голосам: нет `fluidaudiocli`, все собеседники — «Собеседник 1».
@@ -219,6 +241,7 @@ public enum MeetingFolder {
                       audioKept: audio?["kept"] as? Bool ?? true,
                       link: calendar?["link"] as? String, app: manifest["app"] as? String)
             transcriptCode = transcript?["code"] as? String
+            speakerCount = transcript?["speaker_count"] as? Int
             durationSeconds = (manifest["duration_seconds"] as? NSNumber)?.doubleValue
         }
     }

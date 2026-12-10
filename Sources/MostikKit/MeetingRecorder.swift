@@ -52,6 +52,8 @@ public final class MeetingRecorder: @unchecked Sendable {
     }
 
     public let folder: URL
+    public let inRoom: Bool
+    public var tracks: [MeetingWatchdog.Track] { inRoom ? [.mic] : [.mic, .system] }
     public var micURL: URL { folder.appendingPathComponent("mic.wav") }
     public var systemURL: URL { folder.appendingPathComponent("system.wav") }
 
@@ -103,8 +105,9 @@ public final class MeetingRecorder: @unchecked Sendable {
     /// Микрофон из Настроек (`MostikSettings.micDeviceUID`); пусто — системный вход (R3b, `MicChoice`).
     public var micDeviceUID = ""
 
-    public init(folder: URL) {
+    public init(folder: URL, inRoom: Bool = false) {
         self.folder = folder
+        self.inRoom = inRoom
     }
 
     deinit {
@@ -138,15 +141,17 @@ public final class MeetingRecorder: @unchecked Sendable {
                 folder.appendingPathComponent(fresh.first { $0.track == track }?.file ?? "\(track.rawValue).wav")
             }
             let mic = try MeetingWAVStream(url: url(.mic), sampleRate: Int(Self.sampleRate))
-            let system = try MeetingWAVStream(url: url(.system), sampleRate: Int(Self.sampleRate))
-            for stream in [mic, system] { stream.onFailure = { [weak self] in self?.reportWriteFailure($0) } }
+            let system = inRoom ? nil : try MeetingWAVStream(url: url(.system), sampleRate: Int(Self.sampleRate))
+            for stream in [mic, system].compactMap({ $0 }) {
+                stream.onFailure = { [weak self] in self?.reportWriteFailure($0) }
+            }
             lock.lock()
             micWriter = mic
             systemWriter = system
-            segmentList = previous + fresh
+            segmentList = previous + fresh.filter { tracks.contains($0.track) }
             lock.unlock()
             try startMic()
-            try startSystem()
+            if !inRoom { try startSystem() }
         } catch {
             teardown()
             throw error
@@ -181,7 +186,7 @@ public final class MeetingRecorder: @unchecked Sendable {
     public func restart(_ track: MeetingWatchdog.Track, offset: Double) throws {
         controlLock.lock()
         defer { controlLock.unlock() }
-        guard lock.withLock({ running }) else { return }
+        guard tracks.contains(track), lock.withLock({ running }) else { return }
         let index = lock.withLock { segmentList.filter { $0.track == track }.count } + 1
         let name = MeetingSegment.fileName(track, index: index)
         let writer = try MeetingWAVStream(url: folder.appendingPathComponent(name), sampleRate: Int(Self.sampleRate))
@@ -514,9 +519,10 @@ final class MeetingWAVStream: @unchecked Sendable {
         self.url = url
         self.sampleRate = sampleRate
         self.queue = DispatchQueue(label: "mostik.meeting.wav.\(url.lastPathComponent)", qos: .utility)
-        FileManager.default.createFile(atPath: url.path, contents: Self.header(sampleRate: sampleRate, dataBytes: nil))
-        handle = try FileHandle(forWritingTo: url)
-        try handle.seekToEnd()
+        let fd = Darwin.open(url.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        try handle.write(contentsOf: Self.header(sampleRate: sampleRate, dataBytes: nil))
     }
 
     func append(_ data: Data) {

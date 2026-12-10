@@ -109,8 +109,6 @@ def decode_pcm(text: Any) -> bytes:
 
 def read_wav_pcm16(path: str | Path) -> bytes:
     """WAV → int16 LE 16 кГц моно; чужой формат приводится numpy."""
-    import numpy as np
-
     try:
         with wave.open(str(path), "rb") as handle:
             channels = handle.getnchannels()
@@ -119,6 +117,12 @@ def read_wav_pcm16(path: str | Path) -> bytes:
             frames = handle.readframes(handle.getnframes())
     except (OSError, EOFError, wave.Error) as error:
         raise EngineError("bad_audio", f"не читается WAV {path}: {error}") from error
+    if width * channels <= 0 or len(frames) % (width * channels):
+        raise EngineError("bad_audio", "последний кадр WAV неполный")
+    if width == 2 and channels == 1 and rate == SAMPLE_RATE:
+        return frames
+    import numpy as np
+
     if width == 2:
         data = np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0
     elif width == 4:
@@ -134,8 +138,6 @@ def read_wav_pcm16(path: str | Path) -> bytes:
         data = np.interp(
             np.linspace(0, len(data) - 1, target), np.arange(len(data)), data
         ).astype(np.float32)
-    if width == 2 and channels == 1 and rate == SAMPLE_RATE:
-        return frames
     return (np.clip(data, -1.0, 1.0) * 32767).astype("<i2").tobytes()
 
 
@@ -166,7 +168,7 @@ class Engine:
         self.sessions: dict[str, Session] = {}
         self._sessions_lock = threading.Lock()
         self._live: dict[str, Session] = {}  # включая остановленные, ждущие проверяющую
-        self._polishing: dict[str, polish_mod.CancelToken] = {}  # «Вставить сразу» во время полировки
+        self._polishing: dict[str, tuple[Session, polish_mod.CancelToken]] = {}
         self._terms: dict[tuple, tuple[TermIndex, list[str]]] = {}
         # «Скрыть термин» во вкладке «Словарь»: найденный термин не идёт в подсказку распознаванию.
         self.hidden_terms: frozenset[str] = frozenset()
@@ -215,12 +217,13 @@ class Engine:
             except Exception:  # noqa: BLE001 — задача сама сообщает об ошибке
                 log("сбой задачи:\n" + crash_report.safe_traceback())
             finally:
+                del job  # пустая очередь не удерживает звук последнего завершённого задания
                 if self._jobs.empty():
                     self._busy.clear()
 
     def idle(self) -> bool:
         with self._sessions_lock:
-            active = bool(self.sessions)
+            active = bool(self._live)
         return not active and not self._busy.is_set() and self._jobs.empty()
 
     def _sweeper(self) -> None:
@@ -313,11 +316,15 @@ class Engine:
         session.rules = speech_rules.parse_rules(payload.get("rules"))
         session.polish_context = polish_mod.clean_context(payload.get("context"))
         self._setup_language_detection(session, payload)
-        for llm in self.polishers.values():  # фоновая генерация локальной LLM ждёт конца диктовки
-            hold = getattr(llm, "hold", None)
-            if hold:
-                session.llm_releases.append(hold(session_id))
-        self._open_polish_stream(session)
+        try:
+            for llm in self.polishers.values():  # фоновая генерация ждёт конца диктовки
+                hold = getattr(llm, "hold", None)
+                if hold:
+                    session.llm_releases.append(hold(session_id))
+            self._open_polish_stream(session)
+        except Exception:
+            session.cancel()
+            raise
         return session
 
     def _open_polish_stream(self, session: Session) -> None:
@@ -675,11 +682,16 @@ class Engine:
         if not session_id:
             raise EngineError("internal", "нет поля session")
         with self._sessions_lock:
+            if session_id in self._polishing or (session_id in self._live and session_id not in self.sessions):
+                raise EngineError("internal", "сессия с этим ID уже обрабатывается")
             previous = self.sessions.pop(session_id, None)
             # Новая запись при недосказанной старой: старую приложение
             # потеряло (перезапуск, сбой) — её звук уже никому не нужен.
             stale = list(self.sessions.values())
             self.sessions.clear()
+            for old in [previous, *stale]:
+                if old is not None and self._live.get(old.id) is old:
+                    self._live.pop(old.id)
         for old in [previous, *stale]:
             if old is not None:
                 log(f"сессия {old.id} брошена: пришёл start {session_id}")
@@ -740,36 +752,58 @@ class Engine:
         if session is not None:
             session.skip_wait()
         if polishing is not None:  # та же кнопка во время полировки — обрывает её (2026-10-21)
-            polishing.cancel()
+            polishing[1].cancel()
 
-    def _finish(self, session: Session, wait_ms: float, stop_at: float, command_id: Any) -> None:
-        def on_wait(done: int, total: int) -> None:
-            self.emit({"event": "progress", "task": "dictation", "session": session.id,
-                       "stage": "verify", "done": done, "total": total})
+    def _forget_session(self, session: Session) -> bool:
+        with self._sessions_lock:
+            if self._live.get(session.id) is not session:
+                return False
+            del self._live[session.id]
+            return True
 
-        try:
-            result = session.finish(wait_ms, stop_at, on_wait=on_wait)
-        except ModelMissing as error:
-            self._close_polish_stream(session)
-            self.error("model_missing", str(error), command_id=command_id, session=session.id)
+    def _session_failed(self, session: Session, command_id: Any, error: Exception) -> None:
+        # Отмена, повтор и ошибка старой задачи конкурируют за тот же объект.
+        # Кто уже передал/снял сессию, больше не может публиковать её результат.
+        if not self._forget_session(session):
             return
-        except Exception as error:  # noqa: BLE001
-            self._close_polish_stream(session)
+        session.cancel()
+        code = "internal"
+        if isinstance(error, EngineError):
+            code = error.code
+        elif isinstance(error, ModelMissing):
+            code = "model_missing"
+        message = str(error)
+        if code == "internal":
             log(crash_report.safe_traceback())
-            message = f"{type(error).__name__}: {error}"
+            message = f"{type(error).__name__}: {crash_report.redact(message)}"
             salvaged = self._salvaged_text(session)
             if salvaged:
-                # Уже распознанное не пропадает: пользователь видел его в `partial` и ждёт вставки.
                 self.emit({"event": "final", "session": session.id, "text": salvaged, "raw_text": salvaged,
                            "doubts": [], "corrections": [], "language": session.language, "verifier": "off",
                            "polished": False, "error": message,
                            **({"id": command_id} if command_id is not None else {})})
                 return
-            self.error("internal", message, command_id=command_id, session=session.id)
-            return
-        finally:
-            with self._sessions_lock:
-                self._live.pop(session.id, None)
+        self.error(code, message, command_id=command_id, session=session.id)
+
+    def _finish(self, session: Session, wait_ms: float, stop_at: float, command_id: Any,
+                audio_timing: tuple[float, float] | None = None) -> None:
+        def on_wait(done: int, total: int) -> None:
+            self.emit({"event": "progress", "task": "dictation", "session": session.id,
+                       "stage": "verify", "done": done, "total": total})
+
+        try:
+            if session.cancelled:
+                return
+            if audio_timing is None:
+                result = session.finish(wait_ms, stop_at, on_wait=on_wait)
+            else:
+                result = session.finish_text(wait_ms, stop_at, audio_timing, on_wait)
+            if not session.cancelled:
+                self._deliver_result(session, result, stop_at, command_id)
+        except Exception as error:
+            self._session_failed(session, command_id, error)
+
+    def _deliver_result(self, session: Session, result: dict, stop_at: float, command_id: Any) -> None:
         if command_id is not None:
             result["id"] = command_id
         rules = getattr(session, "rules", None)
@@ -782,13 +816,32 @@ class Engine:
         if not config or not result.get("text"):
             self._close_polish_stream(session)  # заранее поднятый `claude -p` не ждёт зря (шаг 1, п. 6)
             result["polished"] = False
-            self.emit(result)
+            if self._forget_session(session):
+                self.emit(result)
             return
         # Полировка ждёт сеть до 20 с — не в рабочем потоке: следующая диктовка не стоит в очереди.
-        threading.Thread(
-            target=self._polish_and_emit, args=(session, result, config, stop_at),
-            name=f"mostik-polish-{session.id}", daemon=True,
-        ).start()
+        token = polish_mod.CancelToken()
+
+        def polish() -> None:
+            try:
+                if not session.cancelled:
+                    with token.scope():
+                        self._polish_and_emit(session, result, config, stop_at)
+            finally:
+                with self._sessions_lock:
+                    if self._polishing.get(session.id) == (session, token):
+                        del self._polishing[session.id]
+
+        with self._sessions_lock:
+            if self._live.get(session.id) is not session:
+                return
+            self._polishing[session.id] = (session, token)
+            try:
+                threading.Thread(target=polish, name=f"mostik-polish-{session.id}", daemon=True).start()
+                del self._live[session.id]
+            except Exception:
+                del self._polishing[session.id]
+                raise
 
     @staticmethod
     def _salvaged_text(session: Session) -> str:
@@ -818,24 +871,18 @@ class Engine:
         if config.get("late"):
             self._emit_then_polish(session, result, config, stop_at)
             return
-        token = polish_mod.CancelToken()
-        with self._sessions_lock:
-            self._polishing[session.id] = token
         # Плашка: «Причёсываю» и «Вставить сразу» — и у короткой диктовки.
         self.emit({"event": "progress", "task": "dictation", "session": session.id,
                    "stage": "polish", "done": 0, "total": 1})
         try:
-            with token.scope():
-                result.update(self.polish_result(session, result, config))
+            result.update(self.polish_result(session, result, config))
         except Exception:  # noqa: BLE001 — сбой стадии не теряет диктовку
             log("сбой полировки:\n" + crash_report.safe_traceback())
             result["polished"] = False
             self._close_polish_stream(session)
-        finally:
-            with self._sessions_lock:
-                self._polishing.pop(session.id, None)
         result["timings"]["tail_ms"] = round((time.monotonic() - stop_at) * 1000, 1)
-        self.emit(result)
+        if not session.cancelled:
+            self.emit(result)
 
     def _emit_then_polish(self, session: Session, result: dict, config: dict, stop_at: float) -> None:
         """Текст до полировки — сразу, приложение его вставляет; причёсанный — событием `polished`,
@@ -848,6 +895,8 @@ class Engine:
         early["polish"] = {"backend": config["backend"], "style": config["style"], "status": "pending"}
         early["timings"] = dict(result.get("timings") or {})
         early["timings"]["tail_ms"] = round((time.monotonic() - stop_at) * 1000, 1)
+        if session.cancelled:
+            return
         self.emit(early)
         try:
             polished = self.polish_result(session, result, config)
@@ -855,8 +904,9 @@ class Engine:
             log("сбой полировки:\n" + crash_report.safe_traceback())
             polished = {"text": result.get("text", ""), "polished": False,
                         "polish": {"backend": config["backend"], "style": config["style"], "status": "failed"}}
-        self.emit({"event": "polished", "session": session.id, "text": polished["text"],
-                   "polished": polished["polished"], "polish": polished["polish"]})
+        if not session.cancelled:
+            self.emit({"event": "polished", "session": session.id, "text": polished["text"],
+                       "polished": polished["polished"], "polish": polished["polish"]})
 
     def polish_result(self, session: Session, result: dict, config: dict) -> dict:
         backend = self.polishers.get(config["backend"])
@@ -935,8 +985,10 @@ class Engine:
         command_id = command.get("id")
 
         def run() -> None:
-            given, applied = speech_rules.apply(text, language, rules)
-            request = self._polish_request(config, given, language, rules=rules,
+            punctuation_only = command.get("punctuation_only") is True
+            given, applied = (text, []) if punctuation_only else speech_rules.apply(text, language, rules)
+            request = self._polish_request(config, given, language, rules={} if punctuation_only else rules,
+                                           punctuation_only=punctuation_only,
                                            context=polish_mod.clean_context(command.get("context")))
             outcome = polish_mod.polish(self.polishers.get(config["backend"]), request, timeout=config["timeout_s"])
             self.reply(command_id, text=outcome.text, polished=outcome.polished, status=outcome.status,
@@ -947,8 +999,15 @@ class Engine:
     def cmd_cancel(self, command: dict) -> None:
         session_id = str(command.get("session") or "")
         with self._sessions_lock:
-            session = self.sessions.pop(session_id, None)
-            self._live.pop(session_id, None)
+            self.sessions.pop(session_id, None)
+            session = self._live.pop(session_id, None)
+            polishing = self._polishing.pop(session_id, None)
+            if session is None and polishing is not None:
+                session = polishing[0]
+            if session is not None:
+                session.cancelled = True
+        if polishing is not None:
+            polishing[1].cancel()
         if session is not None:
             session.cancel()
         self.reply(command.get("id"))
@@ -964,14 +1023,17 @@ class Engine:
             raise EngineError("internal", "нет поля path")
         folders = self._folders(command)
         session_id = str(command.get("session") or f"file-{uuid.uuid4().hex[:12]}")
+        wait_ms = float(command.get("wait_verifier_ms", DEFAULT_FILE_WAIT_MS))
+        with self._sessions_lock:
+            if session_id in self._live or session_id in self._polishing:
+                raise EngineError("internal", "сессия с этим ID уже обрабатывается")
         session = self._new_session(session_id, command, bool(command.get("verify", True)))
         with self._sessions_lock:
             self._live[session_id] = session
         command_id = command.get("id")
-        wait_ms = float(command.get("wait_verifier_ms", DEFAULT_FILE_WAIT_MS))
         frame = int(FRAME_S * SAMPLE_RATE) * 2
         slice_bytes = int(FILE_SLICE_S * SAMPLE_RATE) * 2
-        state = {"offset": 0, "prepared": False}
+        offset = 0
         pcm = b""
 
         def load() -> None:
@@ -982,38 +1044,43 @@ class Engine:
             try:
                 pcm = read_wav_pcm16(path)
                 log(f"{session_id}: WAV прочитан за {time.monotonic() - reading:.2f} с")
-            except EngineError as error:
-                with self._sessions_lock:
-                    self._live.pop(session_id, None)
-                session.cancel()
-                self.error(error.code, str(error), command_id=command_id, session=command.get("session"))
-                return
-            self.submit(PRIORITY_BACKGROUND, chunk)
+                if not session.cancelled:
+                    self.submit(PRIORITY_BACKGROUND, chunk)
+            except Exception as error:
+                self._session_failed(session, command_id, error)
 
         def chunk() -> None:
+            nonlocal pcm, offset
             if session.cancelled:
                 return
             try:
-                if not state["prepared"]:
+                if offset == 0:
                     self._prepare(session, command.get("project"), folders)
-                    state["prepared"] = True
-                end = min(len(pcm), state["offset"] + slice_bytes)
-                for at in range(state["offset"], end, frame):
+                end = min(len(pcm), offset + slice_bytes)
+                for at in range(offset, end, frame):
+                    if session.cancelled:
+                        return
                     session.append(pcm[at : min(at + frame, end)])
                     if session.due():
                         session.step()
-                state["offset"] = end
-            except ModelMissing as error:
-                with self._sessions_lock:
-                    self._live.pop(session_id, None)
-                self.error("model_missing", str(error), command_id=command_id, session=session_id)
-                return
-            if state["offset"] < len(pcm):
-                self.submit(PRIORITY_BACKGROUND, chunk)
-            else:
-                self._finish(session, wait_ms, time.monotonic(), command_id)
+                offset = end
+                if end < len(pcm):
+                    self.submit(PRIORITY_BACKGROUND, chunk)
+                    return
+                pcm = b""
+                stop_at = time.monotonic()
+                audio_timing = session.finish_audio(stop_at)
+                # Теперь все окна и их язык окончательны. Сверка может ждать своего процесса
+                # до трёх минут; следующая диктовка уже может использовать основную модель.
+                threading.Thread(target=self._finish, args=(session, wait_ms, stop_at, command_id, audio_timing),
+                                 name="mostik-file-final", daemon=True).start()
+            except Exception as error:
+                self._session_failed(session, command_id, error)
 
-        threading.Thread(target=crash_report.answered(self, command_id, load), name="mostik-file-read", daemon=True).start()
+        try:
+            threading.Thread(target=load, name="mostik-file-read", daemon=True).start()
+        except RuntimeError as error:
+            self._session_failed(session, command_id, error)
 
     def cmd_project_glossary(self, command: dict) -> None:
         path = command.get("path")
@@ -1174,6 +1241,17 @@ class Engine:
     def cmd_meeting(self, command: dict) -> None:
         self._meetings.put(command)
 
+    def _meeting_glossary(self, folder: Path, language: str | None) -> str | None:
+        # Never copy a personal dictionary to an arbitrary output directory.
+        home = self.personal.path.parent / "meetings"
+        if folder.is_symlink() or folder.resolve().parent != home.resolve() or not folder.is_dir():
+            return None
+        return str(self.personal.meeting_snapshot(folder, language))
+
+    def cmd_meeting_glossary(self, command: dict) -> None:
+        self._meeting_glossary(Path(command["out_dir"]), command.get("language"))
+        self.reply(command.get("id"))
+
     def _meeting_lane(self) -> None:
         while True:
             command = self._meetings.get()
@@ -1198,6 +1276,8 @@ class Engine:
                 payload["voice_epoch"] = voices.epoch()
                 payload.setdefault("voice_memory", getattr(self, "voice_memory", False))
                 try:
+                    if not payload.get("glossary"):
+                        payload["glossary"] = self._meeting_glossary(Path(payload["out_dir"]), payload.get("language"))
                     result = run_meeting(payload, self.emit)
                 except Exception as error:  # noqa: BLE001
                     log(crash_report.safe_traceback())
@@ -1296,6 +1376,29 @@ class Engine:
         from . import meeting_hints
 
         meeting_hints.service(self).hint(command)
+
+    def cmd_meeting_lookup(self, command: dict) -> None:
+        from . import ask
+
+        ask.service(self).lookup(command)
+
+    def cmd_meeting_save_answer(self, command: dict) -> None:
+        from . import meeting_store
+
+        # Используем тот же append и flock, что у MCP. Закрытая встреча недоступна этому действию.
+        text = str(command.get("note") or "").strip()
+        if not text:
+            raise ValueError("пустая заметка")
+        # Заголовки внутри ответа не должны открыть раздел личных записей в meeting_ai.load_inputs.
+        quoted = "\n".join("> " + line for line in text.splitlines())
+        command_id = command.get("id")
+        def job() -> None:
+            meeting_store.append_note(str(command.get("meeting") or ""), quoted, author="Mostik AI",
+                                      operation=str(command.get("operation") or ""))
+            self.reply(command_id, saved=True)
+
+        threading.Thread(target=crash_report.answered(self, command_id, job),
+                         name="mostik-save-answer", daemon=True).start()
 
     # --- архив встреч (M18, W1, W3, W6): mostik_engine/archive_service.py ---
 

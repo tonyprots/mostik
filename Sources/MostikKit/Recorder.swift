@@ -6,6 +6,30 @@ import Foundation
 public struct RecordingFile: Equatable, Sendable {
     public let url: URL
     public let seconds: Double
+    public let complete: Bool
+    public var retryPath: String? { complete ? url.path : nil }
+}
+
+/// Одна остановка. При выходе приложение может дождаться того же файла синхронно.
+public final class RecordingStop: @unchecked Sendable {
+    private let group = DispatchGroup()
+    private var result: RecordingFile?
+
+    fileprivate init(on queue: DispatchQueue, finish: @escaping @Sendable () -> RecordingFile?) {
+        group.enter()
+        queue.async {
+            self.result = finish()
+            self.group.leave()
+        }
+    }
+
+    public func wait() -> RecordingFile? { group.wait(); return result }
+
+    public func value() async -> RecordingFile? {
+        await withCheckedContinuation { continuation in
+            group.notify(queue: .global(qos: .userInitiated)) { continuation.resume(returning: self.result) }
+        }
+    }
 }
 
 public enum RecorderError: Error, LocalizedError {
@@ -34,14 +58,15 @@ public final class Recorder: @unchecked Sendable {
     public var onLevel: ((Float) -> Void)?
     /// PCM int16 LE 16 кГц моно, куски по 100 мс; вызывается из фоновой очереди.
     public var onPCM: ((Data) -> Void)?
+    public var onWriteFailure: (@Sendable (URL) -> Void)?
     /// Шумо- и эхоподавление Apple для диктовки (V6); применяется при следующем запуске движка.
     public var voiceProcessing = false
     /// Первый звук записи дошёл (замер «нажатие → первый буфер», шаг 0); вызывается из очереди записи.
-    public var onFirstBuffer: (() -> Void)?
+    public var onFirstBuffer: ((URL) -> Void)?
     /// Вход отдаёт цифровые нули: шаг восстановления уже сделан (`SilentInputWatch`); из очереди записи.
-    public var onSilentInput: ((SilentInputWatch.Action) -> Void)?
+    public var onSilentInput: ((URL, SilentInputWatch.Action) -> Void)?
     /// Вход не запустился посреди записи: идут повторы, вход потерян или вернулся; из очереди записи.
-    public var onInputTrouble: ((InputTrouble) -> Void)?
+    public var onInputTrouble: ((URL, InputTrouble) -> Void)?
     public enum InputTrouble: Equatable, Sendable { case retrying, lost, recovered }
     /// Живая проверка (`MostikMicCheck`): вернуть ошибку — запуск входа сорвётся. В приложении не задаётся.
     @_spi(Testing) public var startFault: (() -> Error?)?
@@ -59,6 +84,9 @@ public final class Recorder: @unchecked Sendable {
     /// UID микрофона из Настроек; пусто — системный вход.
     private var micUID = ""
     private let queue = DispatchQueue(label: "mostik.recorder")
+    private let operations = DispatchQueue(label: "mostik.recorder.controls", qos: .userInitiated)
+    private var activePCM: ((Data) -> Void)?
+    private var capturedBytes = 0
     private let converterLock = NSLock()
     private var converter: AVAudioConverter?
     /// Уровень волны (под `converterLock`, поток тапа); пол шума живёт и между диктовками.
@@ -168,55 +196,64 @@ public final class Recorder: @unchecked Sendable {
 
     /// Начать запись в `url`. Преролл (если есть) пишется первым.
     public func begin(to url: URL) throws {
-        try queue.sync { try beginOnQueue(url) }
+        let sink = onPCM
+        try operations.sync { try queue.sync { try beginOnQueue(url, sink: sink) } }
     }
 
     /// То же без ожидания (шаг 1, п. 2): холодный старт `AVAudioEngine` идёт на очереди записи,
     /// главный поток сразу показывает плашку. `done` — с очереди записи; nil — запись идёт.
     /// `end()`/`discard()` встают в ту же очередь и не обгонят старт.
     public func beginAsync(to url: URL, done: @escaping @Sendable (Error?) -> Void) {
-        queue.async {
-            do { try self.beginOnQueue(url); done(nil) } catch { done(error) }
+        let sink = onPCM
+        operations.async {
+            do {
+                try self.queue.sync { try self.beginOnQueue(url, sink: sink) }
+                done(nil)
+            } catch { done(error) }
         }
     }
 
-    private func beginOnQueue(_ url: URL) throws {
-        do {
-            guard Permissions.microphoneAuthorized else { throw RecorderError.notAuthorized }
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            writer = try WAVWriter(url: url, sampleRate: Int(Recorder.sampleRate))
-            chunk.removeAll(keepingCapacity: true)
-            firstBufferPending = true
-            silence = SilentInputWatch()
-            recording = true; paused = false
-            troubleShown = false
-            if warmActive, !ring.isEmpty {
-                consume(ring)
-                ring.removeAll(keepingCapacity: true)
-            }
-            if !engineRunning {
-                let current = currentInput()?.device
-                // Обработку голоса движок не снимает с уже созданного входа: выключили в Настройках —
-                // без перезапуска приложения вход так и отдавал нули. Собираем заново.
-                let staleProcessing = boundDevice != nil && engine.inputNode.isVoiceProcessingEnabled != voiceProcessing
-                if staleProcessing || (current != nil && boundDevice != nil && boundDevice != current) { rebuildEngine() }
-                do {
-                    // Старый движок мог остаться привязан к ушедшему входу — вторая попытка на новом.
-                    do { try startEngine() } catch { rebuildEngine(); try startEngine() }
-                } catch {
-                    stopEngine()
-                    recording = false; paused = false
-                    writer?.close(); writer = nil
-                    try? FileManager.default.removeItem(at: url)
-                    throw error
-                }
+    private func beginOnQueue(_ url: URL, sink: ((Data) -> Void)?) throws {
+        guard Permissions.microphoneAuthorized else { throw RecorderError.notAuthorized }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        writer = try WAVWriter(url: url, sampleRate: Int(Recorder.sampleRate))
+        activePCM = sink
+        capturedBytes = 0
+        chunk.removeAll(keepingCapacity: true)
+        firstBufferPending = true
+        silence = SilentInputWatch()
+        recording = true; paused = false
+        troubleShown = false
+        if warmActive, !ring.isEmpty {
+            consume(ring)
+            ring.removeAll(keepingCapacity: true)
+        }
+        if !engineRunning {
+            let current = currentInput()?.device
+            // Обработку голоса движок не снимает с уже созданного входа: выключили в Настройках —
+            // без перезапуска приложения вход так и отдавал нули. Собираем заново.
+            let staleProcessing = boundDevice != nil && engine.inputNode.isVoiceProcessingEnabled != voiceProcessing
+            if staleProcessing || (current != nil && boundDevice != nil && boundDevice != current) { rebuildEngine() }
+            do {
+                // Старый движок мог остаться привязан к ушедшему входу — вторая попытка на новом.
+                do { try startEngine() } catch { rebuildEngine(); try startEngine() }
+            } catch {
+                stopEngine()
+                recording = false; paused = false
+                writer?.close(); writer = nil
+                try? FileManager.default.removeItem(at: url)
+                throw error
             }
         }
     }
 
     /// Закончить запись: дождаться последнего буфера (до `TailDrain.timeout`), закрыть WAV.
     @discardableResult
-    public func end() -> RecordingFile? { finish(drain: true) }
+    public func end() -> RecordingFile? { operations.sync { finish(drain: true) } }
+
+    public func endAsync() -> RecordingStop {
+        RecordingStop(on: operations) { self.finish(drain: true) }
+    }
 
     /// Последний буфер тапа ещё в пути: без ожидания терялись последние 50–100 мс речи.
     private func drainTail() {
@@ -238,16 +275,37 @@ public final class Recorder: @unchecked Sendable {
             guard recording, let writer else { return nil }
             recording = false; paused = false
             retry.succeeded(); troubleShown = false
-            if !chunk.isEmpty { onPCM?(Data(chunk)); chunk.removeAll(keepingCapacity: true) }
+            if !chunk.isEmpty { activePCM?(Data(chunk)); chunk.removeAll(keepingCapacity: true) }
+            activePCM = nil
             writer.close()
             self.writer = nil
             if !warmActive { stopEngine() }
-            return RecordingFile(url: writer.url, seconds: Double(writer.dataBytes) / 2 / Recorder.sampleRate)
+            return RecordingFile(url: writer.url, seconds: Double(capturedBytes) / 2 / Recorder.sampleRate,
+                                 complete: !writer.failed)
         }
     }
 
     /// Отменить запись и удалить файл; хвост не ждём.
     public func discard() {
+        operations.sync { discardOnQueue() }
+    }
+
+    public func discardAsync(file expected: URL? = nil) {
+        operations.async {
+            guard let expected else {
+                self.discardOnQueue()
+                return
+            }
+            // План может отклонить поле после закрытия WAV. Удаляем именно его,
+            // даже если очередь уже закрыла файл или открыла следующую запись.
+            if self.queue.sync(execute: { self.writer?.url == expected }) {
+                _ = self.finish(drain: false)
+            }
+            try? FileManager.default.removeItem(at: expected)
+        }
+    }
+
+    private func discardOnQueue() {
         if let file = finish(drain: false) { try? FileManager.default.removeItem(at: file.url) }
     }
 
@@ -305,7 +363,7 @@ public final class Recorder: @unchecked Sendable {
         retry.succeeded()
         if troubleShown {
             troubleShown = false
-            if recording { onInputTrouble?(.recovered) }
+            if recording, let writer { onInputTrouble?(writer.url, .recovered) }
         }
     }
 
@@ -315,10 +373,16 @@ public final class Recorder: @unchecked Sendable {
         stopEngine()
         guard recording || warmActive else { return }
         guard let plan = retry.next() else {
-            if recording { troubleShown = true; onInputTrouble?(.lost) }
+            if recording, let writer {
+                troubleShown = true
+                onInputTrouble?(writer.url, .lost)
+            }
             return
         }
-        if recording { troubleShown = true; onInputTrouble?(.retrying) }
+        if recording, let writer {
+            troubleShown = true
+            onInputTrouble?(writer.url, .retrying)
+        }
         queue.asyncAfter(deadline: .now() + plan.delay) { [weak self] in
             guard let self, self.retry.isCurrent(plan.generation), !self.engineRunning,
                   self.recording || self.warmActive else { return }
@@ -431,15 +495,19 @@ public final class Recorder: @unchecked Sendable {
     }
 
     private func consume(_ pcm: Data) {
-        if firstBufferPending, !pcm.isEmpty {
+        if firstBufferPending, !pcm.isEmpty, let writer {
             firstBufferPending = false
-            onFirstBuffer?()
+            onFirstBuffer?(writer.url)
         }
         watchSilence(pcm)
-        writer?.append(pcm)
+        capturedBytes += pcm.count
+        if let writer, !writer.failed {
+            writer.append(pcm)
+            if writer.failed { onWriteFailure?(writer.url) }
+        }
         chunk.append(pcm)
         while chunk.count >= Recorder.chunkBytes {
-            onPCM?(Data(chunk.prefix(Recorder.chunkBytes)))
+            activePCM?(Data(chunk.prefix(Recorder.chunkBytes)))
             chunk.removeFirst(Recorder.chunkBytes)
         }
     }
@@ -463,7 +531,7 @@ extension Recorder {
         case .warn, .recovered:
             break
         }
-        onSilentInput?(action)
+        if let writer { onSilentInput?(writer.url, action) }
     }
 
     /// Новый движок на том же входе; запись и WAV продолжаются.
@@ -478,26 +546,31 @@ final class WAVWriter {
     let url: URL
     private let handle: FileHandle
     private(set) var dataBytes = 0
+    private(set) var failed = false
     private let sampleRate: Int
 
     init(url: URL, sampleRate: Int) throws {
         self.url = url
         self.sampleRate = sampleRate
-        FileManager.default.createFile(atPath: url.path, contents: WAVWriter.header(sampleRate: sampleRate, dataBytes: 0))
+        try WAVWriter.header(sampleRate: sampleRate, dataBytes: 0).write(to: url, options: .withoutOverwriting)
         handle = try FileHandle(forWritingTo: url)
         try handle.seekToEnd()
     }
 
     func append(_ data: Data) {
-        guard !data.isEmpty else { return }
-        try? handle.write(contentsOf: data)
-        dataBytes += data.count
+        guard !failed, !data.isEmpty else { return }
+        do {
+            try handle.write(contentsOf: data)
+            dataBytes += data.count
+        } catch { failed = true }
     }
 
     func close() {
-        try? handle.seek(toOffset: 0)
-        try? handle.write(contentsOf: WAVWriter.header(sampleRate: sampleRate, dataBytes: dataBytes))
-        try? handle.close()
+        do {
+            try handle.seek(toOffset: 0)
+            try handle.write(contentsOf: WAVWriter.header(sampleRate: sampleRate, dataBytes: dataBytes))
+        } catch { failed = true }
+        do { try handle.close() } catch { failed = true }
     }
 
     static func header(sampleRate: Int, dataBytes: Int) -> Data {
@@ -519,13 +592,15 @@ final class WAVWriter {
         guard let head = try? handle.read(upToCount: 4096), head.count >= 44,
               head.prefix(4) == Data("RIFF".utf8) else { return nil }
         func u32(_ o: Int) -> Int { head[o..<o + 4].enumerated().reduce(0) { $0 | Int($1.element) << (8 * $1.offset) } }
-        func u16(_ o: Int) -> Int { Int(head[o]) | Int(head[o + 1]) << 8 }
         var offset = 12
         var byteRate = 0
         while offset + 8 <= head.count {
             let id = String(decoding: head[offset..<offset + 4], as: UTF8.self)
             let size = u32(offset + 4)
-            if id == "fmt " { byteRate = u32(offset + 16) }
+            if id == "fmt " {
+                guard size >= 16, offset + 24 <= head.count else { return nil }
+                byteRate = u32(offset + 16)
+            }
             if id == "data" {
                 guard byteRate > 0 else { return nil }
                 let fileSize = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0

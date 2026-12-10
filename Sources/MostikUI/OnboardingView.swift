@@ -13,6 +13,8 @@ public struct OnboardingView: View {
     @ObservedObject private var models: ModelsModel
     @State private var step: Int
     @State private var practice = ""
+    @State private var fixingWord = false
+    @State private var expectedSpelling: String?
     /// Разрешения, которые уже просили: до первой попытки статус нейтральный (`circle.dashed`),
     /// и только после отказа — предупреждение.
     @State private var asked: Set<AppModel.PermissionKind> = []
@@ -248,17 +250,30 @@ public struct OnboardingView: View {
             VStack(alignment: .leading, spacing: DS.Space.xs) {
                 MostikTextField(placeholder: L("Здесь появится ваш текст", "Your words land here"), text: $practice,
                                 leadingSymbol: "mic")
-                if practiced {
-                    Label {
-                        Text(L("Получилось", "It worked"))
-                    } icon: {
-                        // Знак Mostik оживает здесь один раз (решение автора).
-                        LivelyMostikGlyph(bars: Palette.accent, caret: Palette.accent)
-                            .frame(width: 15, height: 15)
+                if let expectedSpelling {
+                    if PracticeSpelling.contains(practice, term: expectedSpelling) {
+                        Label(L("Написание «\(expectedSpelling)» совпало", "Matched “\(expectedSpelling)”"), systemImage: "checkmark")
+                            .font(TType.calloutStrong).foregroundStyle(Palette.accent).lineLimit(1)
+                    } else {
+                        HStack {
+                            Text(practiced ? L("Ищу «\(expectedSpelling)» в пробной фразе", "Looking for “\(expectedSpelling)” in the phrase")
+                                           : L("Продиктуйте фразу со словом «\(expectedSpelling)» ещё раз", "Dictate the phrase with “\(expectedSpelling)” again"))
+                                .font(TType.callout).lineLimit(1).help(expectedSpelling)
+                            if practiced {
+                                Button(L("Повторить", "Retry")) { practice = "" }.buttonStyle(.mostikQuiet)
+                            }
+                        }
                     }
-                        .font(TType.calloutStrong)
-                        .foregroundStyle(Palette.accent)
-                        .transition(.opacity)
+                } else if practiced {
+                    HStack(spacing: DS.Space.m) {
+                        Label {
+                            Text(L("Получилось", "It worked"))
+                        } icon: {
+                            LivelyMostikGlyph(bars: Palette.accent, caret: Palette.accent).frame(width: 15, height: 15)
+                        }
+                        .font(TType.calloutStrong).foregroundStyle(Palette.accent)
+                        Button(L("Исправить слово…", "Correct a word…")) { fixingWord = true }.buttonStyle(.mostikQuiet)
+                    }
                 }
             }
             .animation(Motion.quick, value: practiced)
@@ -284,6 +299,13 @@ public struct OnboardingView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear { if !snapshot { model.doctor.onRun() } }
+        .sheet(isPresented: $fixingWord) {
+            PracticeSpellingSheet(phrase: practice, save: model.onRememberPractice) { canonical in
+                expectedSpelling = canonical
+                practice = ""
+                fixingWord = false
+            }
+        }
     }
 
     /// Пробная диктовка удалась: в поле появился текст.
@@ -497,6 +519,54 @@ public struct OnboardingView: View {
         case 1: model.permissions.accessibility && model.permissions.postEvents
         default: true  // встречи — по желанию
         }
+    }
+}
+
+/// Личный словарь сохраняется после нажатия кнопки; основной шаг онбординга остаётся прежней высоты.
+private struct PracticeSpellingSheet: View {
+    let phrase: String
+    let save: (String, String) async throws -> Void
+    let onSaved: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var heard = ""
+    @State private var canonical = ""
+    @State private var saving = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.m) {
+            Text(L("Исправить написание", "Correct spelling")).font(TType.headline)
+            Text(phrase).font(TType.body).foregroundStyle(Palette.inkSecondary)
+                .lineLimit(3).textSelection(.enabled)
+            TextField(L("Слово из этой фразы", "Word from this phrase"), text: $heard)
+            TextField(L("Как писать в следующий раз", "Spelling to use next time"), text: $canonical)
+            if let error { Text(error).font(TType.callout).foregroundStyle(Palette.record) }
+            HStack {
+                Button(L("Отмена", "Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button(L("Запомнить и повторить", "Save and try again")) {
+                    let pair = (heard, canonical)
+                    saving = true
+                    error = nil
+                    Task { @MainActor in
+                        do {
+                            try await save(pair.0, pair.1)
+                            onSaved(pair.1)
+                        } catch {
+                            self.error = error.localizedDescription
+                            saving = false
+                        }
+                    }
+                }
+                .buttonStyle(.mostik(.primary))
+                .disabled(!PracticeSpelling.valid(phrase, heard: heard, canonical: canonical))
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .disabled(saving)
+        .interactiveDismissDisabled(saving)
+        .padding(DS.Space.l)
+        .frame(width: 440)
     }
 }
 

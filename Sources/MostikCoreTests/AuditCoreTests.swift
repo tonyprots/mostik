@@ -211,6 +211,9 @@ func runAuditCoreTests() {
         equal(JSONValue.string("7").intValue, nil)
         let event = EngineCodec.decode(line: #"{"event": "progress", "task": "t", "stage": "s", "done": 1e20, "total": -1e30}"#)
         equal(event, .progress(task: "t", stage: "s", done: Int.max, total: Int.min, detail: ""), "progress с огромными числами")
+        let background = EngineCodec.decode(line: #"{"event":"progress","task":"dictation","session":"old","stage":"verify","done":0,"total":1}"#)
+        equal(background, .progress(task: "dictation", stage: "verify", done: 0, total: 1, session: "old"),
+              "прогресс фонового файла сохраняет владельца")
         check(EngineCodec.decode(line: #"{"id": 1e25, "event": "progress", "done": 1, "total": 2}"#) != nil, "огромный id")
         equal(FrameDelta.fileName(at: 1e30).hasSuffix(".jpg"), true, "имя кадра на нелепых секундах")
         equal(FrameDelta.fileName(at: 755), "001235.jpg")

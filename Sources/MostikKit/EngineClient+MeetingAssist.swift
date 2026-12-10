@@ -12,10 +12,11 @@ extension EngineClient {
     }
 
     /// Строка живой расшифровки → новые вопросы и изменения статусов в `questions.json`.
-    public func meetingQuestion(folder: URL, track: String, at: Double, text: String, judge: Bool = true) async throws -> QuestionReply {
+    public func meetingQuestion(folder: URL, track: String, at: Double, text: String, speaker: String? = nil,
+                                judge: Bool = true) async throws -> QuestionReply {
         let reply = try await request("meeting_question", fields: [
             "folder": .string(folder.path), "track": .string(track), "at": .number(at), "text": .string(text),
-            "judge": .bool(judge),
+            "speaker": speaker.map(JSONValue.string) ?? .null, "judge": .bool(judge),
         ], timeout: 20)
         var available = false
         var reason: String?

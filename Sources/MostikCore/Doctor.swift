@@ -37,6 +37,27 @@ public struct DoctorCheck: Identifiable, Equatable, Sendable {
     }
 }
 
+/// Последняя попытка начать диктовку. Поздние сигналы принимаются только от её записи.
+public struct RecordingAttempt: Equatable, Sendable {
+    public enum Trigger: Sendable { case hold, toggle, menu }
+    public let trigger: Trigger
+    public let at: Date
+    public var session: String?
+    public var refusal: String?
+    public private(set) var receivedAudio = false
+    public private(set) var windowVisible: Bool?
+
+    public init(_ trigger: Trigger, at: Date = Date()) { self.trigger = trigger; self.at = at }
+
+    public mutating func receivedBuffer(for id: String) {
+        if session == id { receivedAudio = true }
+    }
+
+    public mutating func checkedWindow(for id: String, visible: Bool) {
+        if session == id { windowVisible = visible }
+    }
+}
+
 /// Сырые факты, собранные платформенным слоем. Решения о статусе — в `Doctor.evaluate`.
 public struct DoctorFacts: Equatable, Sendable {
     public enum Microphone: Equatable, Sendable { case authorized, denied, undetermined }
@@ -52,6 +73,7 @@ public struct DoctorFacts: Equatable, Sendable {
     public var systemAudioSilent = false
     /// "rightOption" | "rightCommand" | "fn"
     public var holdKey = "rightOption"
+    public var toggleRegistrationError: Int32?
     /// `com.apple.HIToolbox AppleFnUsageType`: 0 ничего, 1 раскладка, 2 эмодзи, 3 диктовка; nil — не задано.
     public var fnUsage: Int?
     /// Запущенные приложения, которые перехватывают модификаторы (Punto Switcher, Karabiner…).
@@ -273,6 +295,11 @@ public enum Doctor {
 
     static func hotkeyCheck(_ f: DoctorFacts, ru: Bool) -> DoctorCheck {
         func t(_ r: String, _ e: String) -> String { ru ? r : e }
+        if let status = f.toggleRegistrationError {
+            return .init(kind: .hotkey, status: .warning,
+                         detail: t("Не удалось включить ⌥Пробел (код \(status)). Начните запись из меню или удержанием клавиши.",
+                                   "Couldn’t enable ⌥Space (code \(status)). Start from the menu or hold the recording key."))
+        }
         if f.holdKey == "fn", let usage = f.fnUsage, usage != 0 {
             let what = [1: t("переключает раскладку", "switches the input source"),
                         2: t("открывает эмодзи", "opens emoji"),

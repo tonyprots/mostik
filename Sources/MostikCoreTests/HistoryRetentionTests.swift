@@ -25,6 +25,20 @@ func runDictationAudioRetentionTests() {
 
     let dropped = (try? store.prune(retention: 7 * 86_400, audioRetention: TimeInterval(MostikSettings.dictationAudioDays) * 86_400, now: now)) ?? -1
     equal(dropped, 1, "запись старше 7 дней удалена")
+    let stableDate = Date(timeIntervalSince1970: 1_700_000_000)
+    try? fm.setAttributes([.modificationDate: stableDate], ofItemAtPath: store.fileURL.path)
+    let unchanged = try? store.pruneAndLoad(retention: 7 * 86_400, audioRetention: 86_400, now: now)
+    equal(unchanged?.entries, store.load(), "снимок уборки совпадает с сохранённой историей")
+    equal((try? store.fileURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+          stableDate, "уборка без изменений не переписывает журнал")
+    if var freshEntry = unchanged?.entries.first(where: { $0.id == "fresh" }) {
+        freshEntry.text = "последняя правка"
+        try? store.update(freshEntry)
+        let compact = try? store.pruneAndLoad(retention: 7 * 86_400, now: now)
+        equal(compact?.entries.first(where: { $0.id == "fresh" })?.text, freshEntry.text)
+        let lines = (try? Data(contentsOf: store.fileURL))?.split(separator: 10).count
+        equal(lines, compact?.entries.count, "повторные версии сворачиваются без устаревших записей")
+    }
     check(fm.fileExists(atPath: fresh), "звук за последние сутки на месте")
     check(!fm.fileExists(atPath: dayOld), "звук старше суток удалён")
     check(!fm.fileExists(atPath: weekOld), "звук удалённой записи удалён")

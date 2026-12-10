@@ -35,6 +35,11 @@ from . import crash_report, isolation
 
 SAMPLE_RATE = 16_000
 VERIFIER_IDLE_S = 180.0
+# Одна пачка — до 24 с PCM. Ограничение действует и на задания, уже отправленные
+# ребёнку. Ещё два места — основной модели английского и определению языка.
+MAX_PENDING_PACKS = 16
+READY_TIMEOUT_S = 120.0
+STOP_TIMEOUT_S = 3.0
 HOTWORDS_LIMIT = 60
 HOTWORDS_CHARS = 600
 
@@ -283,6 +288,8 @@ class VerifierClient:
         self.python = python or sys.executable
         self.on_result = on_result
         self._lock = threading.RLock()
+        self._writable = threading.Condition(self._lock)
+        self._outbox: collections.deque[dict] = collections.deque()
         self._process: subprocess.Popen | None = None
         self._ready = threading.Event()
         self._ready_at: float | None = None
@@ -341,9 +348,11 @@ class VerifierClient:
             env = isolation.child_env()  # П10 С1: без PYTHON*, DYLD_*, LD_*
             env.setdefault("HF_HUB_OFFLINE", "1")
             env["MOSTIK_WORKER_MODEL"] = self.model
-            self._ready.clear()
+            self._ready.set()  # разбудить ожидающих прежнего процесса
+            self._ready = threading.Event()
             self._ready_at = None
             self._pending.clear()
+            self._outbox.clear()
             self._process = subprocess.Popen(
                 isolation.module_command(self.python, "mostik_engine.verifier_worker", engine_dir),
                 stdin=subprocess.PIPE,
@@ -358,11 +367,19 @@ class VerifierClient:
             threading.Thread(
                 target=self._read, args=(self._process,), name="verifier-reader", daemon=True
             ).start()
+            threading.Thread(
+                target=self._write_loop, args=(self._process,), name="verifier-writer", daemon=True
+            ).start()
             _log(f"запущен процесс {self.model}, pid {self._process.pid}")
             return True
 
     def wait_ready(self, timeout: float) -> bool:
-        return self._ready.wait(timeout)
+        with self._lock:
+            process, ready = self._process, self._ready
+        if process is None or not ready.wait(timeout):
+            return False
+        with self._lock:
+            return bool(self._failed) or (self._process is process and self._ready_at is not None)
 
     def _read(self, process: subprocess.Popen) -> None:
         assert process.stdout is not None
@@ -372,29 +389,43 @@ class VerifierClient:
             except ValueError:
                 continue
             if "ready" in message:
-                if message["ready"]:
-                    _log(f"{self.model} загружен за {message.get('seconds')} с")
-                    self._ready_at = time.monotonic()
+                with self._writable:
+                    if self._process is not process:
+                        continue
+                    if message["ready"]:
+                        _log(f"{self.model} загружен за {message.get('seconds')} с")
+                        self._ready_at = time.monotonic()
+                    else:
+                        self._failed = str(message.get("error") or "unknown")
+                        _log(f"{self.model} недоступен: {self._failed}")
                     self._ready.set()
-                else:
-                    self._failed = str(message.get("error") or "unknown")
-                    _log(f"{self.model} недоступен: {self._failed}")
-                    self._ready.set()
+                    self._writable.notify_all()
                 continue
             with self._lock:
+                if self._process is not process:
+                    continue
                 self._pending.discard(str(message.get("window_id")))
                 self._used = time.monotonic()
                 self._learn_cost(message)
-            window_id = str(message.get("window_id"))
-            target = next((callback for prefix, callback in self._routes.items() if window_id.startswith(prefix)),
-                          self.on_result)
-            if target:
-                target(message)
+            self._deliver(message)
+        lost = []
         with self._lock:
             if self._process is process:
                 self._process = None
+                lost = list(self._pending)
                 self._pending.clear()
-        self._ready.set()
+                self._outbox.clear()
+                self._ready.set()
+                self._writable.notify_all()
+        for window_id in lost:
+            self._deliver({"window_id": window_id, "error": "процесс модели завершился"})
+
+    def _deliver(self, message: dict) -> None:
+        window_id = str(message.get("window_id"))
+        target = next((callback for prefix, callback in self._routes.items() if window_id.startswith(prefix)),
+                      self.on_result)
+        if target:
+            target(message)
 
     def _learn_cost(self, message: dict) -> None:
         window_id = str(message.get("window_id", ""))
@@ -444,28 +475,64 @@ class VerifierClient:
         return self._write(request, window_id)
 
     def cancel(self, session: str) -> None:
-        with self._lock:
-            if self._process is not None and self._process.poll() is None:
-                self._write({"cancel": session})
+        with self._writable:
             # Воркер выбрасывает очередь сессии молча, ответов на эти окна не будет: без чистки
             # они висели в `_pending` вечно, и `sweep` больше не выгружал модель.
             prefix = f"{session}:"
+            queued = {item["window_id"] for item in self._outbox if item.get("session") == session}
+            sent = any(wid.startswith(prefix) and wid not in queued for wid in self._pending)
+            self._outbox = collections.deque(item for item in self._outbox if item.get("session") != session)
+            if sent and self._process is not None:
+                self._outbox.appendleft({"cancel": session})
             self._pending = {window_id for window_id in self._pending if not window_id.startswith(prefix)}
+            self._writable.notify_all()
 
-    def _write(self, payload: dict, window_id: str | None = None) -> bool:
-        with self._lock:
+    def _write(self, payload: dict, window_id: str) -> bool:
+        with self._writable:
             process = self._process
-            if process is None or process.stdin is None:
+            limit = MAX_PENDING_PACKS + (2 if payload.get("urgent") else 0)
+            if process is None or process.stdin is None or len(self._pending) >= limit:
                 return False
-            try:
+            # Отмена предыдущего набора окон должна уйти раньше новых окон той же сессии.
+            # Срочные окна обгоняют проверку уже в очереди ребёнка.
+            self._outbox.append(payload)
+            self._pending.add(window_id)
+            self._used = time.monotonic()
+            self._writable.notify_all()
+            return True
+
+    def _write_loop(self, process: subprocess.Popen) -> None:
+        assert process.stdin is not None
+        deadline = time.monotonic() + READY_TIMEOUT_S
+        try:
+            while True:
+                with self._writable:
+                    if self._process is not process or self._failed:
+                        return
+                    if not self._ready.is_set():
+                        left = deadline - time.monotonic()
+                        if left <= 0:
+                            _log(f"{self.model}: превышен срок загрузки модели")
+                            process.kill()
+                            return
+                        self._writable.wait(left)
+                        continue
+                    if not self._outbox:
+                        self._writable.wait()
+                        continue
+                    payload = self._outbox.popleft()
+                # Медленный загрузчик, декодер или заполненный pipe не удерживает замок
+                # клиента: ASR, статус и отмена всегда обслуживаются отдельно.
                 process.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
                 process.stdin.flush()
-            except (BrokenPipeError, OSError, ValueError):
-                return False
-            if window_id:
-                self._pending.add(window_id)
-            self._used = time.monotonic()
-            return True
+        except (BrokenPipeError, OSError, ValueError):
+            if process.poll() is None:
+                process.kill()
+        finally:
+            try:
+                process.stdin.close()
+            except (OSError, ValueError):
+                pass
 
     def busy(self) -> bool:
         with self._lock:
@@ -473,17 +540,20 @@ class VerifierClient:
 
     def stop(self) -> None:
         """Выгрузка: процесс завершается, память MLX освобождается."""
-        with self._lock:
+        with self._writable:
             process, self._process = self._process, None
             self._pending.clear()
+            self._outbox.clear()
+            self._ready.set()
+            self._writable.notify_all()
         if process is None:
             return
         try:
-            if process.stdin:
-                process.stdin.close()
-            process.wait(timeout=3)
-        except Exception:  # noqa: BLE001
+            # stdin закрывает writer: close из этого потока сам мог бы ждать чужой write.
+            process.wait(timeout=STOP_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
             process.kill()
+            process.wait(timeout=STOP_TIMEOUT_S)
         _log(f"процесс {self.model} остановлен")
 
     def sweep(self, now: float | None = None) -> bool:

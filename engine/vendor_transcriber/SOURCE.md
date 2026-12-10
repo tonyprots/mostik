@@ -29,6 +29,11 @@
   `prepare_audio` идут в `ffmpeg` только для других форматов, текст `require_media_tools` объясняет,
   что делать. Тесты — `engine/tests/test_native_wav.py`. При обновлении копии из transcriber правку
   перенести заново (или сначала внести её в сам transcriber).
+- GigaAM v4 (2026-12-06) — точечный перенос из transcriber 0.26.0 (коммит 8e81a88), а не новая
+  копия: в `catalog.py` запись `GIGAAM_RUSSIAN` (модель `gigaam-v4-e2e-rnnt`, репозиторий
+  `istupakov/gigaam-v4-onnx`, ревизия `a1aca9f`), в `routing.py` имя маршрута, в `backends.py`
+  отказ, если встроенная onnx-asr не знает модель, в `weights.py` строка докстринга. Остальное — как
+  в fed357c. onnx-asr с v4 — колесо из коммита `bfb74a8` (в transcriber `vendor/wheels/`).
 
 ## Как обновить
 

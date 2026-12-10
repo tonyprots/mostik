@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import threading
 import time
+from concurrent.futures import CancelledError
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable
 
@@ -260,6 +261,7 @@ class Session:
         self.step_samples = int(step_s * SAMPLE_RATE)
         self.started_at = time.monotonic()
         self._buffer = bytearray()
+        self._samples = 0
         self._lock = threading.Lock()
         self._verifier_done = threading.Condition()
         self._skip_wait = False
@@ -309,11 +311,12 @@ class Session:
             raise ValueError("PCM int16: нечётное число байт")
         with self._lock:
             self._buffer.extend(pcm)
+            self._samples += len(pcm) // 2
 
     @property
     def samples(self) -> int:
         with self._lock:
-            return len(self._buffer) // 2
+            return self._samples
 
     def due(self) -> bool:
         return self.samples - self._checked >= self.step_samples
@@ -364,6 +367,8 @@ class Session:
             self._resolve_language(waveform[start:end], patient=final)
         made: list[Window] = []
         for number, (start, end) in enumerate(planned):
+            if self.cancelled:
+                return made
             window = Window(len(self.windows), self._cut + start, self._cut + end)
             self.windows.append(window)
             made.append(window)
@@ -590,8 +595,11 @@ class Session:
         with self._verifier_done:
             if 0 <= index < len(self.packs):
                 pack = self.packs[index]
-                pack.text = str(message.get("text") or "")
-                pack.seconds = float(message.get("seconds") or 0.0)
+                if message.get("error"):
+                    pack.submitted = False
+                else:
+                    pack.text = str(message.get("text") or "")
+                    pack.seconds = float(message.get("seconds") or 0.0)
             self._verifier_done.notify_all()
 
     def _submitted(self) -> list[Pack]:
@@ -644,12 +652,29 @@ class Session:
         сообщая `on_wait(проверено пачек, всего)`; `skip_wait()` прерывает ожидание.
         """
         stop_at = time.monotonic() if stop_at is None else stop_at
+        audio_timing = self.finish_audio(stop_at)
+        return self.finish_text(wait_verifier_ms, stop_at, audio_timing, on_wait)
+
+    def finish_audio(self, stop_at: float) -> tuple[float, float]:
+        """Последние обращения к моделям речи — только в очереди ASR."""
         queued_ms = (time.monotonic() - stop_at) * 1000
         self.step(final=True)
         # Определение языка не успело к первому окну (холодный Whisper): дожидаемся здесь.
         self._apply_late_language(wait=True)
         self._flush()
+        # Поздняя смена языка уже закончилась, все пачки отправлены. Дальше нужны
+        # только тексты, границы окон и длительность, даже если сверка ждёт минуты.
+        with self._lock:
+            self._buffer.clear()
         remainder_ms = (time.monotonic() - stop_at) * 1000 - queued_ms
+        return queued_ms, remainder_ms
+
+    def finish_text(self, wait_verifier_ms: float, stop_at: float, audio_timing: tuple[float, float],
+                    on_wait: Callable[[int, int], None] | None = None) -> dict:
+        """Все окна нарезаны: ждём ответы второй модели и сверяем тексты этой сессии."""
+        queued_ms, remainder_ms = audio_timing
+        if self.cancelled:
+            raise CancelledError()
         raw_text = self.live_text()
         if self.failed_windows and not raw_text:
             # Отдавать нечего: пусть пользователь увидит ошибку, а не пустую вставку.
@@ -689,8 +714,11 @@ class Session:
                 complete = False
             else:
                 complete = self._wait_verifier(deadline, on_wait if long else None)
+            if self.cancelled:
+                raise CancelledError()
             verifier_wait_ms = (time.monotonic() - waited) * 1000
-            status = "done" if complete else "late"
+            covered = all(pack.submitted for pack in self.packs if not pack.void)
+            status = "done" if complete and covered else "late"
             if not complete:
                 self.verifier.cancel(self.id)
 
@@ -778,7 +806,8 @@ class Session:
         }
 
     def release_llm(self) -> None:
-        releases, self.llm_releases = self.llm_releases, []
+        with self._lock:
+            releases, self.llm_releases = self.llm_releases, []
         for release in releases:
             try:
                 release()
@@ -787,6 +816,7 @@ class Session:
 
     def cancel(self) -> None:
         self.cancelled = True
+        self.skip_wait()
         self.release_llm()
         if self.polish_stream is not None:
             try:

@@ -348,7 +348,7 @@ def agent_notes(record: MeetingRecord) -> str | None:
 
 
 def append_note(meeting_id: str, text: str, *, author: str = "агент", root: Path | None = None,
-                now: _dt.datetime | None = None) -> dict[str, Any]:
+                now: _dt.datetime | None = None, operation: str | None = None) -> dict[str, Any]:
     """Дописать заметку агента в `notes.md` встречи. Единственная запись в папку встречи (G3)."""
     folder = get(meeting_id, root, with_transcript=False).folder
     body = _CONTROL.sub("", str(text or "")).strip()
@@ -357,15 +357,25 @@ def append_note(meeting_id: str, text: str, *, author: str = "агент", root:
     if len(body) > MAX_NOTE_CHARS:
         raise MeetingError("bad_request", f"заметка длиннее {MAX_NOTE_CHARS} знаков", None)
     author = _clean(_CONTROL.sub("", author)) or "агент"
+    marker = None
+    if operation is not None:
+        import uuid
+        marker = f"<!-- mostik-answer:{uuid.UUID(operation)} -->"
     moment = (now or _dt.datetime.now()).strftime("%Y-%m-%d %H:%M")
     target = folder / AGENT_NOTES
     assert target.name == AGENT_NOTES and target.parent == folder  # G3: путь записи фиксирован
     with open(target, "a+", encoding="utf-8") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         try:
+            if is_sensitive(folder):
+                raise MeetingError("not_found", "встреча недоступна для записи агентской заметки", None)
+            if marker:
+                handle.seek(0)
+                if marker in handle.read().splitlines():
+                    return {"id": folder.name, "path": str(target), "saved": True}
             handle.seek(0, 2)
             prefix = "" if handle.tell() else f"# Заметки: {load(folder).title}\n"
-            handle.write(f"{prefix}\n## {moment} · {author}\n\n{body}\n")
+            handle.write(f"{prefix}\n## {moment} · {author}\n\n{body}\n" + (f"{marker}\n" if marker else ""))
             handle.flush()
         finally:
             fcntl.flock(handle, fcntl.LOCK_UN)

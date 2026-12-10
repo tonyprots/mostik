@@ -22,7 +22,7 @@ cd engine
 - `MOSTIK_MODELS_BASE_URL` — сервер моделей для загрузки по кнопке (по умолчанию huggingface.co);
 - `MOSTIK_IMPORT_TRANSCRIBER=0` — не забирать словари transcriber при первом запуске.
 
-Модели только из кэша Hugging Face, без сети: GigaAM v3 E2E (ru), Parakeet TDT v3
+Модели только из кэша Hugging Face, без сети: GigaAM v4 E2E (ru), Parakeet TDT v3
 (en), Silero VAD, Whisper Turbo MLX (проверяющая, отдельный процесс). Недостающее
 качается только командой `models_download` по кнопке в приложении (`model_store.py`,
 манифест `models_manifest.json` с размерами и SHA256, докачка через Range).

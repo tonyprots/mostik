@@ -34,6 +34,30 @@ final class MeetingAIController {
         ai.onEditMark = { [weak self] id, index, text in self?.editMark(id, index: index, text: text) }
         ai.onEditTask = { [weak self] id, place, index, change in self?.editTask(id, place: place, index: index, change: change) }
         wireExtras()
+        model.onLookup = { [weak self] query, scope in
+            guard let self else { return MeetingLookupReply(status: "unavailable") }
+            var fields: [String: JSONValue] = ["query": .string(query)]
+            if case .meeting(let id) = scope {
+                guard self.meeting(id)?.state == .done else { return MeetingLookupReply(status: "unavailable") }
+                fields["meeting"] = .string(id)
+                let gate = MeetingAIPolicy.gate(self.model.settings, sensitive: self.isSensitive(id),
+                                                localModel: self.model.localLLMInstalled)
+                if case .ready(let backend) = gate {
+                    fields["backend"] = .string(backend.rawValue)
+                    fields["consent"] = .bool(true)
+                }
+            }
+            let reply = try await self.engine().request("meeting_lookup", fields: fields, timeout: 90)
+            return MeetingLookupReply(payload: reply)
+        }
+        model.onSaveMeetingAnswer = { [weak self] id, note, operation in
+            guard let self, self.meeting(id)?.state == .done, !self.isSensitive(id) else {
+                throw CocoaError(.fileWriteNoPermission)
+            }
+            _ = try await self.engine().request("meeting_save_answer", fields: [
+                "meeting": .string(id), "note": .string(note), "operation": .string(operation.uuidString),
+            ])
+        }
         model.$meetings
             .receive(on: DispatchQueue.main)
             .sink { [weak self] meetings in self?.meetingsChanged(meetings) }
@@ -60,10 +84,12 @@ final class MeetingAIController {
                     }
                     self.run(meeting.id, mode: self.ai.mode(for: meeting.id))
                 })
-            } else if !loaded.contains(meeting.id) {
-                load(meeting)
             }
         }
+    }
+
+    func showDetails(_ meeting: AppModel.MeetingItem) {
+        if meeting.state == .done, !loaded.contains(meeting.id) { load(meeting) }
     }
 
     /// `notes.json` и пометки из `transcript.json` — в фоне: у долгих встреч файлы большие.
@@ -182,7 +208,9 @@ final class MeetingAIController {
             NSLog("Mostik: пометка не сохранена: \(error)")
             return
         }
-        ai.marks[id] = MeetingAILink.marks(transcriptJSON: updated)
+        let marks = MeetingAILink.marks(transcriptJSON: updated)
+        MeetingMarksFile.save(marks.map { MeetingMarkPayload(at: $0.at, text: $0.text) }, in: meeting.folder)
+        ai.marks[id] = marks
         model.meetingTranscripts[id] = AppController.parseTranscript(json: json)
     }
 }

@@ -3,7 +3,7 @@
 # сверяется с RECORD, RECORD — с этой строкой. Хэшей колёс (pip --hash) здесь нет: офлайн их
 # не получить — см. docs/packaging.md, «Цепочка поставки».
 numpy==2.5.2  # record-sha256=04aab619304458509be6e42d51b85efc1734124deb826a851c56c2ea5efe2c4a
-onnx_asr==0.12.0  # record-sha256=c4d1f877d232c934219d4265c1441357e48538aa12d7e6895348213e99bae664
+onnx_asr==0.12.1.dev35+gbfb74a81f  # record-sha256=277aee475a42ee4afb5acdbecd5c4f0125ac3af4273a8843fcb757c136ceeb73
 onnxruntime==1.29.0  # record-sha256=79020acd40a3a541d3c5b76fe83fee13c76fbf533707657b227af6f2a2c138bd
 mlx==0.32.2  # record-sha256=c64c3c7df4909aefcb2b12e28d53330479c96c58f7403e13410d84f88af87419
 mlx_metal==0.32.2  # record-sha256=ab64c646d37dc5f66e65341b9e0f34739140df42050d7f9f037290cf358654f9

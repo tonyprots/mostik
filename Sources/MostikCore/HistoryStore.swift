@@ -94,22 +94,31 @@ public final class HistoryStore: @unchecked Sendable {
     /// Все записи, новые первыми. Повреждённые строки пропускаются.
     public func load() -> [HistoryEntry] {
         lock.lock(); defer { lock.unlock() }
-        return loadUnlocked().reversed()
+        return (try? readUnlocked().entries.reversed()) ?? []
     }
 
-    private func loadUnlocked() -> [HistoryEntry] {
-        guard let data = try? Data(contentsOf: fileURL) else { return [] }
+    private func readUnlocked() throws -> (entries: [HistoryEntry], needsCompaction: Bool) {
+        let data: Data
+        do { data = try Data(contentsOf: fileURL) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return ([], false) }
         let decoder = Self.decoder()
         var byID: [String: Int] = [:]
         var entries: [HistoryEntry] = []
+        var needsCompaction = false
         for line in data.split(separator: UInt8(ascii: "\n")) where !line.isEmpty {
-            guard let entry = try? decoder.decode(HistoryEntry.self, from: Data(line)) else { continue }
-            if let index = byID[entry.id] { entries[index] = entry } else {
+            guard let entry = try? decoder.decode(HistoryEntry.self, from: Data(line)) else {
+                needsCompaction = true
+                continue
+            }
+            if let index = byID[entry.id] {
+                entries[index] = entry
+                needsCompaction = true
+            } else {
                 byID[entry.id] = entries.count
                 entries.append(entry)
             }
         }
-        return entries
+        return (entries, needsCompaction)
     }
 
     public func append(_ entry: HistoryEntry) throws {
@@ -123,7 +132,8 @@ public final class HistoryStore: @unchecked Sendable {
         try fileManager.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         var line = try Self.encoder().encode(entry)
         line.append(UInt8(ascii: "\n"))
-        if let handle = try? FileHandle(forWritingTo: fileURL) {
+        if fileManager.fileExists(atPath: fileURL.path) {
+            let handle = try FileHandle(forWritingTo: fileURL)
             defer { try? handle.close() }
             let end = try handle.seekToEnd()
             // Прошлый процесс упал посреди записи — файл кончается без перевода строки. Новую запись
@@ -137,7 +147,7 @@ public final class HistoryStore: @unchecked Sendable {
             }
             try handle.write(contentsOf: line)
         } else {
-            try line.write(to: fileURL, options: .atomic)
+            try line.write(to: fileURL, options: .withoutOverwriting)
         }
     }
 
@@ -156,9 +166,8 @@ public final class HistoryStore: @unchecked Sendable {
     @discardableResult
     public func remove(id: String) throws -> Bool {
         lock.lock(); defer { lock.unlock() }
-        let entries = loadUnlocked()
+        let entries = try readUnlocked().entries
         guard let gone = entries.first(where: { $0.id == id }) else { return false }
-        if let path = gone.audioPath { removeAudio(path) }
         let encoder = Self.encoder()
         var data = Data()
         for entry in entries where entry.id != id {
@@ -166,6 +175,9 @@ public final class HistoryStore: @unchecked Sendable {
             data.append(UInt8(ascii: "\n"))
         }
         try data.write(to: fileURL, options: .atomic)
+        if let path = gone.audioPath, !entries.contains(where: { $0.id != id && $0.audioPath == path }) {
+            removeAudio(path)
+        }
         return true
     }
 
@@ -173,31 +185,40 @@ public final class HistoryStore: @unchecked Sendable {
     /// `audioRetention`: у записей старше этого срока удаляется звук, текст остаётся (П10: 1 день).
     @discardableResult
     public func prune(retention: TimeInterval, audioRetention: TimeInterval? = nil, now: Date = Date()) throws -> Int {
+        try pruneAndLoad(retention: retention, audioRetention: audioRetention, now: now).removed
+    }
+
+    public func pruneAndLoad(retention: TimeInterval, audioRetention: TimeInterval? = nil,
+                             now: Date = Date()) throws -> (removed: Int, entries: [HistoryEntry]) {
         lock.lock(); defer { lock.unlock() }
-        let entries = loadUnlocked()
+        let (entries, needsCompaction) = try readUnlocked()
         var keep = entries.filter { now.timeIntervalSince($0.createdAt) <= retention }
         let dropped = entries.filter { now.timeIntervalSince($0.createdAt) > retention }
-        for entry in dropped {
-            if let path = entry.audioPath { removeAudio(path) }
-        }
+        var changed = needsCompaction || !dropped.isEmpty
+        var expiredAudio = Set(dropped.compactMap(\.audioPath))
         if let audioRetention {
             for index in keep.indices where now.timeIntervalSince(keep[index].createdAt) > audioRetention {
                 guard let path = keep[index].audioPath else { continue }
-                removeAudio(path)
+                expiredAudio.insert(path)
                 keep[index].audioPath = nil
+                changed = true
             }
-            // П10 р5 Р5-2л: WAV без записи в истории (упали между записью и историей, брошенная сессия)
-            // живут не дольше звука диктовок. Свежие не трогаем: их может держать идущая запись.
-            if ownsAudioRoot { removeOrphanAudio(referenced: keep.compactMap(\.audioPath), olderThan: audioRetention, now: now) }
         }
-        let encoder = Self.encoder()
-        var data = Data()
-        for entry in keep {
-            data.append(try encoder.encode(entry))
-            data.append(UInt8(ascii: "\n"))
+        if changed {
+            let encoder = Self.encoder()
+            var data = Data()
+            for entry in keep {
+                data.append(try encoder.encode(entry))
+                data.append(UInt8(ascii: "\n"))
+            }
+            try data.write(to: fileURL, options: .atomic)
         }
-        try fileManager.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: fileURL, options: .atomic)
-        return dropped.count
+        // Сначала фиксируем изменения JSONL: при отказе диска прежней истории по-прежнему доступен её звук.
+        let referenced = keep.compactMap(\.audioPath)
+        for path in expiredAudio.subtracting(referenced) { removeAudio(path) }
+        if ownsAudioRoot, let audioRetention {
+            removeOrphanAudio(referenced: referenced, olderThan: audioRetention, now: now)
+        }
+        return (dropped.count, keep.reversed())
     }
 }

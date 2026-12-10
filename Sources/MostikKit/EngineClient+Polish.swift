@@ -37,9 +37,10 @@ extension EngineClient {
 
     /// Причесать готовый текст тем же конвейером, что и диктовку: правила речи, пакет, перевод.
     public func polishText(_ text: String, language: String, polish: PolishRequest,
-                           rules: SpeechRuleSettings? = nil) async throws -> PolishTextReply {
+                           rules: SpeechRuleSettings? = nil, punctuationOnly: Bool = false) async throws -> PolishTextReply {
         var fields: [String: JSONValue] = ["text": .string(text), "language": .string(language),
                                            "polish": Self.polishField(polish)]
+        if punctuationOnly { fields["punctuation_only"] = .bool(true) }
         if let payload = rules?.payload { fields["rules"] = .object(payload.mapValues { .bool($0) }) }
         let reply = try await request("polish_text", fields: fields, timeout: Self.polishTimeoutReserve + 5)
         return PolishTextReply(text: reply["text"]?.stringValue ?? text, polished: reply["polished"]?.boolValue ?? false,

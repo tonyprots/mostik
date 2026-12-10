@@ -59,7 +59,9 @@ struct MenuMeetingSection: View {
         VStack(alignment: .leading, spacing: DS.Space.xs) {
             header(state)
             marks
-            MeetingMarkField(model: model)
+            if let meeting = model.meetings.first(where: { $0.state == .recording }) {
+                MeetingMarkField(model: model, meeting: meeting)
+            }
             // «Только текст» здесь не показываем (D4): он задаётся в Настройках, где объяснён.
             // Слайды звонка — на эту запись, включаются и выключаются посреди встречи.
             Toggle(isOn: Binding(get: { assist.framesConsent }, set: { _ in assist.onToggleFrames() })) {
@@ -175,45 +177,125 @@ struct MenuMeetingSection: View {
 
 // MARK: - Поле пометки в окне встречи
 
-/// То же действие, что в пилюле, для окна «Встречи», пока идёт запись.
+@MainActor
+final class MeetingNotebookModel: ObservableObject {
+    @Published private(set) var books: [URL: MeetingMarksFile.Notebook] = [:]
+    @Published private(set) var errors: [URL: String] = [:]
+
+    func open(_ folder: URL) {
+        guard books[folder] == nil else { return }
+        do {
+            books[folder] = try MeetingMarksFile.notebook(in: folder)
+            errors[folder] = nil
+        } catch { failed(folder) }
+    }
+
+    func change(_ draft: MeetingMarksFile.Note?, in folder: URL) {
+        open(folder)
+        guard books[folder] != nil else { return }
+        // Даже при полном диске оставляем введённый текст на экране для копирования / повтора.
+        books[folder]?.draft = draft
+        do {
+            try MeetingMarksFile.updateDraft(draft, in: folder)
+            errors[folder] = nil
+        } catch { failed(folder) }
+    }
+
+    func save(_ meeting: AppModel.MeetingItem, model: AppModel) {
+        let folder = meeting.folder
+        guard let draft = books[folder]?.draft, !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              model.meetings.contains(where: { $0.id == meeting.id }) else { return }
+        let recording = model.meetings.contains { $0.id == meeting.id && $0.state == .recording }
+        do {
+            try MeetingMarksFile.submit(draft, recording: recording, in: folder)
+            books[folder]?.draft = nil
+            let note = MeetingMarksFile.Note(at: draft.at, text: draft.text.trimmingCharacters(in: .whitespacesAndNewlines))
+            if recording {
+                model.meetingMarks.append(AppModel.MeetingMark(at: note.at, text: note.text))
+            } else {
+                books[folder]?.personalNotes.append(note)
+                var info = model.meetingAI.inputs[meeting.id] ?? .init(notesChars: 0, images: [])
+                info.notesChars += note.text.count
+                model.meetingAI.inputs[meeting.id] = info
+            }
+            errors[folder] = nil
+        } catch { failed(folder) }
+    }
+
+    private func failed(_ folder: URL) {
+        errors[folder] = L("Не удалось прочитать или сохранить заметку. Проверьте доступ к папке встречи и место на диске.",
+                           "Could not read or save the note. Check the meeting folder and available disk space.")
+    }
+}
+
 struct MeetingMarkField: View {
     @ObservedObject var model: AppModel
-    @State private var draft = ""
+    let meeting: AppModel.MeetingItem
+    @ObservedObject private var notebooks: MeetingNotebookModel
+    @ObservedObject private var live: MeetingLiveModel
     @Environment(\.mostikSnapshot) private var snapshot
 
+    init(model: AppModel, meeting: AppModel.MeetingItem) {
+        self.model = model
+        self.meeting = meeting
+        notebooks = model.meetingNotebooks
+        live = model.meetingLive
+    }
+
+    private var draft: MeetingMarksFile.Note? { notebooks.books[meeting.folder]?.draft }
+    private var at: Double { draft?.at ?? (meeting.state == .recording ? model.clock.meetingElapsed : meeting.duration) }
+
+    private func setAnchor(_ seconds: Double) {
+        notebooks.change(.init(at: seconds, text: draft?.text ?? ""), in: meeting.folder)
+    }
+
     var body: some View {
-        HStack(spacing: DS.Space.xs) {
-            Image(systemName: "pin")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Palette.inkTertiary)
-            Group {
-                if snapshot {
-                    Text(L("Короткая пометка к \(Fmt.clock(model.clock.meetingElapsed))", "Quick mark at \(Fmt.clock(model.clock.meetingElapsed))"))
-                        .foregroundStyle(Palette.inkTertiary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                } else {
-                    ClockReader(model.clock) { clock in
-                        TextField(L("Короткая пометка к \(Fmt.clock(clock.meetingElapsed))", "Quick mark at \(Fmt.clock(clock.meetingElapsed))"),
-                                  text: $draft)
-                    }
-                        .textFieldStyle(.plain)
-                        .foregroundStyle(Palette.ink)
-                        .onSubmit {
-                            let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                            guard !text.isEmpty else { return }
-                            model.onAddMeetingMark(text)
-                            draft = ""
+        VStack(alignment: .leading, spacing: DS.Space.xs) {
+            if meeting.state != .recording {
+                GroupLabel(text: L("Мои заметки", "My notes"))
+                let notes = notebooks.books[meeting.folder]?.personalNotes ?? []
+                ForEach(notes.indices, id: \.self) { i in MarkLine(at: notes[i].at, text: notes[i].text) }
+            }
+            if snapshot {
+                Text(L("Заметка к ", "Note at ") + Fmt.clock(at)).foregroundStyle(Palette.inkTertiary)
+            } else {
+                TextField(L("Заметка к встрече", "Meeting note"), text: Binding(
+                    get: { draft?.text ?? "" },
+                    set: { text in notebooks.change(text.isEmpty ? nil : .init(at: at, text: text), in: meeting.folder) }
+                ), axis: .vertical)
+                .textFieldStyle(.roundedBorder)
+                .lineLimit(1...7)
+                .accessibilityLabel(L("Текст заметки", "Note text"))
+                .onSubmit { notebooks.save(meeting, model: model) }
+                .help(L("Enter — сохранить, Option-Enter — новая строка.", "Return saves, Option-Return adds a line."))
+                HStack {
+                    Menu {
+                        Button(meeting.state == .recording ? L("Сейчас", "Now") : L("Конец встречи", "End of meeting")) {
+                            setAnchor(meeting.state == .recording ? model.clock.meetingElapsed : meeting.duration)
                         }
+                        if meeting.state == .recording {
+                            ForEach(live.transcript.lines.reversed()) { line in
+                                Button(Fmt.clock(line.start) + " · " + String(line.text.prefix(54))) { setAnchor(line.start) }
+                            }
+                        } else {
+                            ForEach((model.meetingTranscripts[meeting.id] ?? []).filter { !$0.isMark }.reversed()) { line in
+                                Button(Fmt.clock(line.start) + " · " + String(line.text.prefix(54))) { setAnchor(line.start) }
+                            }
+                        }
+                    } label: { Label(Fmt.clock(at), systemImage: "pin") }
+                    .fixedSize()
+                    .accessibilityLabel(L("Привязать к реплике", "Anchor to a turn"))
+                    Spacer()
+                    Button(L("Сохранить", "Save")) { notebooks.save(meeting, model: model) }
+                        .buttonStyle(.mostik(.secondary, compact: true))
+                        .disabled((draft?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
-            .font(TType.body)
-            .lineLimit(1)
-            Text("⏎").font(TType.callout).foregroundStyle(Palette.inkTertiary)
+            if let message = notebooks.errors[meeting.folder] {
+                Text(message).font(TType.callout).foregroundStyle(Palette.record)
+            }
         }
-        .padding(.horizontal, 10)
-        .frame(height: DS.controlHeight)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous).strokeBorder(Palette.edgeStrong))
+        .task(id: meeting.folder) { if !snapshot { notebooks.open(meeting.folder) } }
     }
 }
 

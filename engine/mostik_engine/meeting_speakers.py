@@ -69,13 +69,18 @@ def save(folder: Path, document: dict[str, Any]) -> None:
     )
     (folder / "transcript.md").write_text(markdown, encoding="utf-8")
     if folder_contract.read_manifest(folder) is not None:
-        folder_contract.write_meeting_md(folder)
+        manifest = folder_contract.update_manifest(folder, {"transcript": {"speaker_count": folder_contract.speaker_count(document)}})
+        folder_contract.write_meeting_md(folder, manifest)
+
+
+def editable_turn(turn: dict[str, Any]) -> bool:
+    return turn.get("source", "system") == "system" or bool(turn.get("label") and turn.get("source") == "mic")
 
 
 def _system_labels(document: dict[str, Any]) -> set[str]:
     labels: set[str] = set()
     for turn in document["turns"]:
-        if turn.get("source", "system") == "system" and turn_label(turn) != ME:
+        if editable_turn(turn) and turn_label(turn) != ME:
             labels.update(turn_label(turn).split(SEPARATOR))
     return labels
 
@@ -91,7 +96,7 @@ def _voices(document: dict[str, Any]) -> dict[str, Any]:
 def _labels_in_order(document: dict[str, Any]) -> list[str]:
     order: list[str] = []
     for turn in document["turns"]:
-        if turn.get("source", "system") == "system" and turn_label(turn) != ME:
+        if editable_turn(turn) and turn_label(turn) != ME:
             for part in turn_label(turn).split(SEPARATOR):
                 if part not in order:
                     order.append(part)
@@ -195,7 +200,7 @@ def _redisplay(document: dict[str, Any], label: str) -> None:
     """Видимое имя всех реплик, где участвует метка (и в перекрытиях)."""
     names = dict(document.get("speaker_names") or {})
     for turn in document["turns"]:
-        if turn.get("source", "system") != "system":
+        if not editable_turn(turn):
             continue
         current = turn_label(turn)
         if label in current.split(SEPARATOR):
@@ -281,8 +286,8 @@ def set_turn(folder: Path, turn_id: int, label: str = "", *, name: str | None = 
     turn = next((t for t in turns if t.get("id") == turn_id), None)
     if turn is None and 0 <= turn_id < len(turns):
         turn = turns[turn_id]
-    if turn is None or turn.get("source", "system") != "system":
-        raise SpeakerEditError(f"нет реплики {turn_id} системной дорожки")
+    if turn is None or not editable_turn(turn):
+        raise SpeakerEditError(f"у реплики {turn_id} нет редактируемой метки говорящего")
     turn["label"] = label
     turn["speaker"] = display(label, dict(document.get("speaker_names") or {}))
     turn["speaker_confidence"] = 1.0
@@ -352,7 +357,7 @@ def _merge_in(
     document["speaker_names"] = names
     moved = 0
     for turn in document["turns"]:
-        if turn.get("source", "system") != "system":
+        if not editable_turn(turn):
             continue
         parts = turn_label(turn).split(SEPARATOR)
         if source not in parts and target not in parts:

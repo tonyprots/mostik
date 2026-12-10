@@ -8,6 +8,12 @@ struct DoctorSection: View {
 
     var body: some View {
         FormGroup(title: L("Диагностика", "Diagnostics"), accessory: AnyView(header)) {
+            if let attempt = doctor.recordingAttempt {
+                FormNote(text: recordingStatus(attempt))
+            } else {
+                FormNote(text: L("С запуска приложения команда записи ещё не поступала.", "No recording command has arrived since launch."))
+            }
+            FormDivider()
             if doctor.checks.isEmpty {
                 FormNote(text: L("Диагностика ещё не запускалась.", "Diagnostics haven’t run yet."))
             }
@@ -17,6 +23,26 @@ struct DoctorSection: View {
             }
         }
         .onAppear { doctor.onRun() }
+    }
+
+    private func recordingStatus(_ attempt: RecordingAttempt) -> String {
+        let trigger = switch attempt.trigger {
+        case .hold: L("удержание клавиши", "hold key")
+        case .toggle: L("переключатель записи", "recording shortcut")
+        case .menu: L("команда в меню", "menu command")
+        }
+        var lines = [L("Последняя попытка записи", "Last recording attempt") + " · " + Fmt.time(attempt.at) + " · " + trigger]
+        if let refusal = attempt.refusal { lines.append(refusal) }
+        if attempt.session != nil {
+            lines.append(attempt.receivedAudio ? L("Первый буфер звука получен.", "First audio buffer received.")
+                                                : L("Первый буфер звука не получен.", "No first audio buffer received."))
+            switch attempt.windowVisible {
+            case true: lines.append(L("WindowServer подтвердил показ плашки.", "WindowServer confirmed the recording panel was visible."))
+            case false: lines.append(L("WindowServer не видит плашку записи.", "WindowServer couldn’t see the recording panel."))
+            default: lines.append(L("Подтверждения показа плашки нет.", "Panel visibility has not been confirmed."))
+            }
+        }
+        return lines.joined(separator: "\n")
     }
 
     private var header: some View {

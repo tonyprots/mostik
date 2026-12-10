@@ -216,7 +216,7 @@ def citation(hit: ix.Hit, number: int) -> dict[str, Any]:
 
 def answer(question: str, *, retriever: ix.Retriever, backend: Any = None, consent: bool = False,
            scope: str = "all", timeout: float = ASK_TIMEOUT_S, k: int = PASSAGES,
-           cloud: bool = False) -> dict[str, Any]:
+           cloud: bool = False, transcript: Path | None = None) -> dict[str, Any]:
     """Один вопрос: поиск, при согласии — модель.
 
     `cloud` — бэкенд облачный: реплики и кадры «чувствительных» встреч в отрывки не попадают.
@@ -256,6 +256,9 @@ def answer(question: str, *, retriever: ix.Retriever, backend: Any = None, conse
         return finish("off")
 
     llm_started = time.monotonic()
+    if transcript is not None and (not transcript.is_file() or
+                                   (cloud and privacy.in_sensitive_meeting(transcript))):
+        return finish("unavailable", citations=[])
     try:
         output = backend.complete(system_prompt(language),
                                   user_message(question, hits, language=language), timeout)
@@ -328,6 +331,52 @@ class AskService:
         if age is None or age > REFRESH_AFTER_S:
             return True
         return self.index.status()["roots"] != self._resolved_roots()
+
+    def lookup(self, command: dict) -> None:
+        """Из окна приложения. Общий поиск всегда локальный. У вопроса ровно одна встреча."""
+        command_id = command.get("id")
+        query = str(command.get("query") or "").strip()
+        if not query or len(query) > 2000:
+            raise ValueError("ожидается запрос от 1 до 2000 символов")
+        meeting = command.get("meeting")
+        root = ix.meetings_root()
+        transcript = None
+        if meeting is not None:
+            if not isinstance(meeting, str) or not meeting or meeting in {".", ".."} or Path(meeting).name != meeting:
+                raise ValueError("некорректный идентификатор встречи")
+            transcript = root / meeting / "transcript.json"
+            if not transcript.is_file() or transcript.resolve().parent.parent != root.resolve():
+                raise ValueError("расшифровка встречи недоступна")
+
+        def job() -> None:
+            # Первый запрос после завершения или исправления встречи должен видеть актуальную расшифровку.
+            self.index.refresh_transcripts(root, transcript.parent if transcript is not None else None)
+            retriever = ix.LexicalRetriever(self.index, transcript=transcript, phrase=transcript is None, root=root)
+            if transcript is None:
+                hits = retriever.search(query, scope="meetings", k=25)
+                self.engine.reply(command_id, status="found" if hits else "not_found",
+                                  citations=[citation(hit, n) for n, hit in enumerate(hits, 1)])
+                return
+            backend_name = command.get("backend", "off")
+            if backend_name not in {"off", "mlx", "claude"}:
+                raise ValueError("неизвестная модель")
+            privacy.check_meeting(transcript.parent, backend_name)
+            result = answer(query, retriever=retriever, scope="meetings",
+                            backend=self.engine.polishers.get(backend_name), consent=command.get("consent") is True,
+                            cloud=privacy.is_cloud(backend_name), transcript=transcript)
+            if result["status"] == "done" and not result.get("sensitive"):
+                ru = result["language"] == "ru"
+                lines = [("Вопрос: " if ru else "Question: ") + query,
+                         ("Ответ ИИ: " if ru else "AI answer: ") + result["answer"],
+                         "Источники" if ru else "Sources"]
+                for hit in result["citations"]:
+                    if hit["n"] in result["used"]:
+                        lines.append(f"[{hit['n']}] {_clock(hit['at'])} · {hit['ref']} · {hit['speaker']}: {hit['snippet']}")
+                result["note"] = "\n\n".join(lines)
+            self.engine.reply(command_id, **result)
+
+        threading.Thread(target=crash_report.answered(self.engine, command_id, job),
+                         name="mostik-meeting-lookup", daemon=True).start()
 
 
 _LOCK = threading.Lock()

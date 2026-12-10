@@ -8,6 +8,7 @@ public final class DoctorModel: ObservableObject {
     @Published public var checks: [DoctorCheck] = []
     @Published public var checkedAt: Date?
     @Published public var running = false
+    @Published public var recordingAttempt: RecordingAttempt?
 
     public init() {}
 

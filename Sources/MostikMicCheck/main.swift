@@ -71,7 +71,7 @@ recorder.startFault = { faults.update { left in
     left -= 1
     return RecorderError.noInput
 } }
-recorder.onInputTrouble = { trouble in events.update { $0.append(trouble) } }
+recorder.onInputTrouble = { _, trouble in events.update { $0.append(trouble) } }
 var takes = 0
 func take() -> URL { takes += 1; return folder.appendingPathComponent("take-\(takes).wav") }
 

@@ -15,20 +15,20 @@
  "fluidaudio": {
   "version": "5c19d5e12320e22bbfb7a1877b089d2665a69add",
   "file": "fluidaudiocli",
-  "sha256": "521016abdc7c2a1cdc31c8fe37043f93062cae6d842c90431a05d96ab9bde4a8",
-  "source": "https://github.com/tonyprots/transcriber-skill/releases/download/fluidaudio-5c19d5e/fluidaudiocli",
+  "sha256": "f6716e6d1131530ea9db56e886c61d5df8af13f81c3be37d8c29bda638bc76ad",
+  "source": "https://github.com/tonyprots/transcriber-skill/releases/download/fluidaudio-5c19d5e-r2/fluidaudiocli",
   "upstream": "https://github.com/FluidInference/FluidAudio/commit/5c19d5e12320e22bbfb7a1877b089d2665a69add",
   "license": "Apache-2.0",
   "taken_from": {
    "repo": "transcriber",
-   "commit": "fed357c5b2860cb9d736dbf59bc94d8491a8decb",
+   "commit": "82096642aa651a0b49cd957244c81113476b439e",
    "path": "skills/transcriber/bin/macos-arm64/fluidaudiocli",
    "pinned_by": "skills/transcriber/bin/macos-arm64/fluidaudiocli.sha256",
-   "note": "Бинарника в git transcriber нет (.gitignore с 12f95ff): взята локальная копия из его рабочего дерева без скачивания; её SHA-256 совпал с fluidaudiocli.sha256 и NOTICE.md этого коммита."
+   "note": "Бинарника в git transcriber нет (.gitignore): скачан из Release fluidaudio-5c19d5e-r2 (перевыпуск после переписи истории transcriber 2026-12-06), SHA-256 совпал с fluidaudiocli.sha256 и NOTICE.md этого коммита, attestation проверен."
   },
   "notices": {
    "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
-   "NOTICE.md": "abdbbcd1cc75e1b60aeb9562d7f0f9b503d838ad241ea9742b60ec1787eefd63"
+   "NOTICE.md": "c38bc7b421d5599b19544dce350ddb4a052fbb5aefef3db480421b67a6e9bdd5"
   }
  }
 }

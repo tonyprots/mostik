@@ -190,6 +190,9 @@ public enum Snapshots {
                   width: 1080, height: scene.height, dark: scene.dark)
         }
 
+        write(MainWindowView(model: MeetingAIDemo.model(), entry: nil, meeting: "m2"),
+              "main-meetings-summary-narrow", dir, width: 900, height: 600)
+
         // Словарь и источники (S5)
         for dark in [false, true] {
             let glossary = demoModel()
@@ -331,7 +334,7 @@ public enum Snapshots {
             first.models.language = first.settings.language
             first.models.known = true
             first.models.rows = [ModelRow(key: "silero-vad", label: "Silero VAD", purpose: "vad", required: true, size: 2_300_000, installed: true),
-                                 ModelRow(key: "gigaam", label: "GigaAM v3", purpose: "ru", required: true, size: 1_050_000_000, installed: false, missingBytes: 1_050_000_000),
+                                 ModelRow(key: "gigaam", label: "GigaAM v4", purpose: "ru", required: true, size: 1_050_000_000, installed: false, missingBytes: 1_050_000_000),
                                  ModelRow(key: "parakeet", label: "Parakeet", purpose: "en", required: true, size: 1_250_000_000, installed: false, missingBytes: 1_250_000_000)]
             if downloading {
                 let key = first.models.missing.first?.key ?? "gigaam"

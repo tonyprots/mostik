@@ -527,13 +527,28 @@ def ensure_notes_md(folder: Path, title: str, *, agenda: Iterable[str] = (), pre
 
 # --- после расшифровки и ИИ ------------------------------------------------------------
 
+def speaker_count(transcript: dict[str, Any] | list[Any]) -> int:
+    """Число людей в репликах для списка встреч, с учётом перекрытий и старого формата."""
+    turns = transcript if isinstance(transcript, list) else (
+        transcript.get("turns") or transcript.get("segments") or transcript.get("lines") or []
+    )
+    if not isinstance(turns, list):
+        return 0
+    return len({
+        " ".join(name.split()).lower()
+        for turn in turns if isinstance(turn, dict)
+        for name in str(turn.get("speaker") or "").split(" + ")
+        if name.strip() and name != "📌"
+    })
+
+
 def after_transcript(folder: Path, payload: dict[str, Any], transcript: dict[str, Any]) -> dict[str, Any]:
     """Расшифровка готова: манифест, `notes.md` (пометки), `meeting.md`."""
     folder = Path(folder)
     patch: dict[str, Any] = {
         # `code` пишется всегда: `diarization_unavailable` — расшифровано без разделения по голосам,
         # повтор с fluidaudiocli код снимает.
-        "transcript": {"status": "done", "error": None, "finished_at": now_iso(),
+        "transcript": {"status": "done", "error": None, "finished_at": now_iso(), "speaker_count": speaker_count(transcript),
                        "code": (transcript.get("diarization") or {}).get("code")},
         "duration_seconds": transcript.get("duration_seconds"),
         "language": transcript.get("language"),
@@ -615,8 +630,12 @@ def migrate_folder(folder: Path) -> bool:
         return False
     changed = False
     manifest = read_manifest(folder)
-    transcript = read_json(folder / TRANSCRIPT_JSON)
-    transcript = transcript if isinstance(transcript, dict) else None
+    transcript_info = (manifest or {}).get("transcript")
+    missing_count = not isinstance(transcript_info, dict) or not isinstance(transcript_info.get("speaker_count"), int)
+    has_notes = (folder / NOTES_MD).is_file()
+    raw = read_json(folder / TRANSCRIPT_JSON) if missing_count or not has_notes else None
+    transcript = raw if isinstance(raw, dict) else None
+    count = speaker_count(raw) if missing_count and isinstance(raw, (dict, list)) else None
     if manifest is None:
         patch: dict[str, Any] = {"created_by": "migration", "migrated_at": now_iso()}
         if transcript:
@@ -638,12 +657,17 @@ def migrate_folder(folder: Path) -> bool:
         mode = best_mode(notes)
         if mode:
             patch["summary"] = {"status": mode.get("status"), "mode": (notes or {}).get("last_mode")}
+        if count is not None:
+            patch["transcript"]["speaker_count"] = count
         manifest = update_manifest(folder, patch)
+        changed = True
+    elif count is not None:
+        manifest = update_manifest(folder, {"transcript": {"speaker_count": count}})
         changed = True
     if not (folder / MEETING_MD).is_file():
         write_meeting_md(folder, manifest)
         changed = True
-    if transcript and transcript.get("marks") and not (folder / NOTES_MD).is_file():
+    if transcript and transcript.get("marks") and not has_notes:
         language = "en" if manifest.get("language") == "en" else "ru"
         ensure_notes_md(folder, manifest.get("title") or default_title(manifest, language),
                         marks=transcript.get("marks") or [], language=language)

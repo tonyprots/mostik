@@ -7,6 +7,38 @@ from mostik_engine import personal_glossary as pgm
 from mostik_engine.personal_glossary import PersonalGlossary
 
 
+def test_meeting_keeps_its_confirmed_spellings_on_retry(tmp_path):
+    from audio_transcription.glossary import apply_glossary, load_glossary
+    from audio_transcription.models import Segment
+
+    store = PersonalGlossary(tmp_path / "glossary.yaml", import_transcriber=False)
+    store.remember("акме пай", "AcmePy", "ru")
+    store.remember("long gate", "LongGate", "en")
+    folder = tmp_path / "meeting"
+    folder.mkdir()
+    (folder / "manifest.json").write_text('{"pinned_spellings":{"зет пай":"ZetPy"}}', encoding="utf-8")
+    snapshot = store.meeting_snapshot(folder, "ru")
+    store.forget("AcmePy")
+    assert store.meeting_snapshot(folder, "ru") == snapshot
+    entries = load_glossary(snapshot)
+    assert [entry.canonical for entry in entries] == ["ZetPy", "AcmePy"]
+    corrected, _ = apply_glossary([Segment(0, 2, "зет пай, акме пай и обычный пай")], entries)
+    assert corrected[0].text == "ZetPy, AcmePy и обычный пай"
+
+
+def test_meeting_keeps_pinned_terms_when_personal_yaml_is_damaged(tmp_path):
+    from audio_transcription.glossary import load_glossary
+
+    store = PersonalGlossary(tmp_path / "glossary.yaml", import_transcriber=False)
+    store.path.write_text("entries: [", encoding="utf-8")
+    folder = tmp_path / "meeting"
+    folder.mkdir()
+    (folder / "manifest.json").write_text('{"pinned_spellings":{"зет пай":"ZetPy"}}', encoding="utf-8")
+
+    assert [entry.canonical for entry in load_glossary(store.meeting_snapshot(folder, "ru"))] == ["ZetPy"]
+    assert store.path.read_text(encoding="utf-8") == "entries: ["
+
+
 def test_remember_list_forget(tmp_path):
     store = PersonalGlossary(tmp_path / "glossary.yaml", import_transcriber=False)
     assert store.list() == []

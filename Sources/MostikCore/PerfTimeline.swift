@@ -158,8 +158,8 @@ public enum HUDPlacement {
     public static let showDuration: Double = 0.12
     public static let hideDuration: Double = 0.15
 
-    public static func reposition(wasVisible: Bool, phaseVisible: Bool) -> Bool {
-        phaseVisible && !wasVisible
+    public static func reposition(wasVisible: Bool, phaseVisible: Bool, startsRecording: Bool = false) -> Bool {
+        phaseVisible && (startsRecording || !wasVisible)
     }
 }
 

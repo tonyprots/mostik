@@ -192,18 +192,20 @@ def merge_tracks(
     mic: list[dict[str, Any]],
     system: list[dict[str, Any]],
     gap: float = MERGE_GAP_SECONDS,
+    *, in_room: bool = False,
 ) -> list[dict[str, Any]]:
     """Слить дорожки по времени начала; подряд идущие реплики одного говорящего склеить.
 
     Каждый вход — сегменты `{start, end, text, speakers?}` из `segments.json`.
     Выход — реплики `{speaker, source, start, end, text}`.
     """
-    labels = speaker_labels(system)
+    labels = speaker_labels(mic if in_room else system)
     items: list[dict[str, Any]] = []
     for segment in mic:
         items.append(
             {
-                "speaker": ME,
+                "speaker": (label_system_segment(segment, labels) if segment.get("speakers") else "Участники")
+                if in_room else ME,
                 "source": "mic",
                 "start": float(segment["start"]),
                 "end": float(segment["end"]),
@@ -584,7 +586,7 @@ def join_segments(parts: list[tuple[Path, float]], target: Path, rate: int = 16_
     Если следующий сегмент начинается раньше конца предыдущего, хвост предыдущего обрезается:
     смещение нового сегмента — правда о времени, старый файл мог дописаться после остановки.
     """
-    pieces: list[tuple[int, bytes]] = []
+    pieces: list[tuple[int, Path]] = []
     for path, offset in parts:
         if not path.is_file() or path.stat().st_size <= 44:
             continue
@@ -594,10 +596,9 @@ def join_segments(parts: list[tuple[Path, float]], target: Path, rate: int = 16_
                 if reader.getsampwidth() != 2 or reader.getnchannels() != 1:
                     continue
                 rate = reader.getframerate()
-                frames = reader.readframes(reader.getnframes())
         except (wave.Error, EOFError):
             continue
-        pieces.append((int(round(offset * rate)), frames))
+        pieces.append((int(round(offset * rate)), path))
     if not pieces:
         return None
     pieces.sort(key=lambda piece: piece[0])
@@ -606,17 +607,22 @@ def join_segments(parts: list[tuple[Path, float]], target: Path, rate: int = 16_
         writer.setsampwidth(2)
         writer.setframerate(rate)
         position = 0
-        for index, (start, frames) in enumerate(pieces):
+        silence = bytes(rate * 2)
+        for index, (start, path) in enumerate(pieces):
             limit = pieces[index + 1][0] if index + 1 < len(pieces) else None
-            if start > position:
-                writer.writeframes(b"\0\0" * (start - position))
-                position = start
-            skip = position - start
-            data = frames[skip * 2:]
-            if limit is not None:
-                data = data[: max(0, limit - position) * 2]
-            writer.writeframes(data)
-            position += len(data) // 2
+            while position < start:
+                count = min(rate, start - position)
+                writer.writeframesraw(silence[:count * 2])
+                position += count
+            with wave.open(str(path), "rb") as reader:
+                reader.setpos(min(reader.getnframes(), position - start))
+                while limit is None or position < limit:
+                    count = rate if limit is None else min(rate, limit - position)
+                    block = reader.readframes(count)
+                    if not block:
+                        break
+                    writer.writeframesraw(block)
+                    position += len(block) // 2
     return target
 
 
@@ -926,7 +932,7 @@ def run_track(
         command,
         env=env,
         stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,  # итог уже в segments.json, stderr читаем по мере прогона
         stderr=subprocess.PIPE,
         text=True,
         encoding="utf-8",
@@ -953,7 +959,6 @@ def run_track(
         phase, model = progress_phase(parsed["stage"])
         fraction = max(fraction, track_fraction(phase, parsed, diarize=diarize))
         emit(progress_event(phase, overall_progress(index, count, fraction), model=model, track=track))
-    stdout = process.stdout.read() if process.stdout else ""
     code = process.wait()
     track_log(track, f"код {code}, {time.monotonic() - started:.0f} с")
     if code != 0:
@@ -963,7 +968,6 @@ def run_track(
         if diarize and memory_failure(code, tail):
             raise MeetingTrackError("diarization_memory", "Не хватило памяти для модели голосов. " + detail)
         raise RuntimeError(detail)
-    del stdout  # итоговый JSON не нужен: результат читаем из segments.json
 
 
 def load_segments(output: Path) -> list[dict[str, Any]]:
@@ -1025,19 +1029,21 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
     }
 
     mic_ok, mic_duration = track_usable(payload.get("mic"))
-    system_ok, system_duration = track_usable(payload.get("system"))
+    in_room = (folder_contract.read_manifest(out_dir) or {}).get("capture_mode") == "room"
+    system_ok, system_duration = (False, 0.0) if in_room else track_usable(payload.get("system"))
     # Повтор после нехватки памяти (`diarize: false`) или нет fluidaudiocli: без диаризации
     # все собеседники системной дорожки — «Собеседник 1».
-    diarize_system = system_ok and payload.get("diarize", True) is not False
-    unavailable = diarization_problem(offline=options["offline"]) if diarize_system else None
+    voice_track = "mic" if in_room else "system"
+    use_voices = (mic_ok if in_room else system_ok) and payload.get("diarize", True) is not False
+    unavailable = diarization_problem(offline=options["offline"]) if use_voices else None
     if unavailable:
         crash_report.stderr_line(f"meeting: без разделения по голосам — {unavailable}")
-        diarize_system = False
+        use_voices = False
     plan: list[tuple[str, Path, bool]] = []
     if mic_ok:
-        plan.append(("mic", Path(payload["mic"]), False))
+        plan.append(("mic", Path(payload["mic"]), in_room and use_voices))
     if system_ok:
-        plan.append(("system", Path(payload["system"]), diarize_system))
+        plan.append(("system", Path(payload["system"]), use_voices))
 
     segments: dict[str, list[dict[str, Any]]] = {"mic": [], "system": []}
     diarization_failed = False
@@ -1085,23 +1091,27 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
                 track_log(track, "модель голосов упала снова, расшифровываю одним собеседником")
                 run(False)
                 diarization_failed = True
-                diarize_system = False
+                use_voices = False
                 params = {**params, "speakers": None}
         record_run(output, params, finished=True)
         segments[track] = load_segments(output)
 
+    if in_room and not use_voices:
+        for segment in segments["mic"]:
+            segment["speakers"] = []
+
     emit(progress_event(PHASE_FINISH, round(PROGRESS_SCALE * _TRACKS_SHARE)))
     mic_segments, segments["system"], echo_dropped = split_echo(segments["mic"], segments["system"])
-    turns = merge_tracks(mic_segments, segments["system"])
+    turns = merge_tracks(mic_segments, segments["system"], in_room=in_room)
     # Исходная метка диаризации остаётся в `label`: на неё опираются уверенность (M15),
     # голосовая память и переименование (M14), имя — только в `speaker`.
     for turn in turns:
-        if turn["source"] == "system":
+        if turn["source"] == voice_track and turn["speaker"] != "Участники":
             turn["label"] = turn["speaker"]
     review = speaker_confidence.annotate(
         turns,
-        speaker_confidence.load_diarization(out_dir / "system-transcript") if system_ok else None,
-        speaker_labels(segments["system"]),
+        speaker_confidence.load_diarization(out_dir / f"{voice_track}-transcript") if use_voices else None,
+        speaker_labels(segments[voice_track]), track=voice_track,
     )
     title = " ".join(str(payload.get("title") or "").split()) or None
     attendees = normalize_attendees(payload.get("attendees"))
@@ -1118,7 +1128,7 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
     speaker_names.update({label: naming.name for label, naming in named.items()})
     turns = apply_speaker_names(turns, speaker_names)
     # Голосовой памяти нужны метки диаризации: без разделения по голосам её не трогаем.
-    voices_block = _voice_memory(payload, out_dir, turns, emit) if diarize_system else None
+    voices_block = _voice_memory(payload, out_dir, turns, emit) if use_voices and not in_room else None
     duration = max(mic_duration, system_duration)
     date = _meeting_date(out_dir)
     markdown = render_markdown(turns, date=date, duration_seconds=duration, marks=marks, title=title)
@@ -1151,6 +1161,8 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
         # `id` реплики = её номер в массиве: на него ссылаются заметки, сводка и «Спросить».
         "turns": [{"id": index, **turn} for index, turn in enumerate(turns)],
     }
+    if in_room:
+        document["capture_mode"] = "room"
     if named:
         # Откуда имя у метки и насколько уверенно: правка в окне встречи по-прежнему главнее.
         document["speaker_timeline"] = {label: naming.to_dict() for label, naming in named.items()}

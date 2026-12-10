@@ -8,11 +8,14 @@
 """
 from __future__ import annotations
 
+import json
+import logging
 import os
 import tempfile
 import threading
 from pathlib import Path
 from typing import Any
+from dataclasses import asdict
 
 import yaml
 
@@ -194,6 +197,42 @@ class PersonalGlossary:
             if len(picked) >= limit:
                 break
         return picked
+
+    def meeting_snapshot(self, folder: Path, language: str | None) -> Path:
+        """Publish the first complete dictionary once. Retries reuse it, even if it is empty."""
+        target = folder / ".mostik-glossary.json"
+        if target.is_file() and not target.is_symlink():
+            return target
+        if target.is_symlink():
+            raise ValueError("Недопустимая ссылка на словарь встречи")
+        from .meeting_folder import read_manifest
+
+        pinned = (read_manifest(folder) or {}).get("pinned_spellings", {})
+        entries = []
+        if isinstance(pinned, dict):
+            for heard, term in pinned.items():
+                if isinstance(term, str) and heard.strip() and term.strip():
+                    entries.append(GlossaryEntry(term.strip(), (heard.strip(),), auto_apply=True))
+        try:
+            entries.extend(self.trusted(None if language == "auto" else language))
+        except (OSError, ValueError, yaml.YAMLError):
+            # A damaged personal dictionary must not take the recording down with it.
+            logging.getLogger(__name__).warning("Словарь диктовки недоступен для этой встречи")
+        # JSON is a YAML subset understood by the bundled transcriber.
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder,
+                                         prefix=".meeting-terms-", delete=False) as temp:
+            path = Path(temp.name)
+            try:
+                json.dump({"entries": [asdict(entry) for entry in entries]}, temp, ensure_ascii=False)
+                temp.flush()
+                try:
+                    os.link(path, target)
+                except FileExistsError:
+                    if not target.is_file() or target.is_symlink():
+                        raise
+            finally:
+                path.unlink(missing_ok=True)
+        return target
 
     def list(self) -> list[dict[str, Any]]:
         with self._lock:

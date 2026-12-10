@@ -6,10 +6,7 @@ import MostikCore
 public final class PolishExtrasModel: ObservableObject {
     @Published public var packs: [StylePackInfo] = []
     @Published public var stylesFolder: String?
-    /// Ответ модели для превью: ключ — вариант превью (`plain`, `business`, … `en`).
-    @Published public var preview: [String: String] = [:]
-    @Published public var previewBusy = false
-    @Published public var previewMessage: String?
+    @Published public var preview = DictationPreview(source: TonePreview.raw)
     /// Разовый режим, ждущий следующей диктовки (⌃⌘E, ⌃⌘J).
     @Published public var pendingMode: PolishMode?
     @Published public var queueHooksInstalled = false
@@ -35,10 +32,10 @@ enum TonePreview {
           "so um let's like have a call tomorrow at three talk about the release and uh check the report by tonight please")
     }
 
-    static let variants: [(String, String)] = [
-        ("plain", L("Обычный", "Plain")), ("business", L("Деловой", "Business")),
-        ("brief", L("Кратко", "Brief")), ("en", "EN"),
-    ]
+    static var variants: [(String, String)] {
+        [("configured", L("Как в настройках", "Current settings")), ("plain", L("Обычный", "Plain")),
+         ("business", L("Деловой", "Business")), ("brief", L("Кратко", "Brief")), ("en", L("На английском", "In English"))]
+    }
 
     /// Как примерно выйдет без модели — чтобы видеть разницу тонов сразу.
     static func sample(_ variant: String) -> String {
@@ -61,7 +58,8 @@ struct PolishExtrasSection: View {
     @ObservedObject var model: AppModel
     @ObservedObject var extras: PolishExtrasModel
     var parts: Set<Part>
-    @State private var variant = "plain"
+    @State private var variant = "configured"
+    @State private var previewMode = "source"
 
     init(model: AppModel, parts: Set<Part> = Set(Part.allCases)) {
         self.model = model
@@ -194,29 +192,53 @@ struct PolishExtrasSection: View {
 
     private var tone: some View {
         FormGroup(title: L("Как это будет выглядеть", "How it will look")) {
-            HStack(spacing: DS.Space.m) {
-                Segmented(options: TonePreview.variants, selection: $variant)
-                Spacer(minLength: DS.Space.s)
-                Button(extras.previewBusy ? L("Причёсываю…", "Polishing…") : L("Проверить на модели", "Try on the model")) {
-                    extras.onPreview(variant, TonePreview.raw)
+            previewControls.padding(.vertical, DS.Space.s)
+        }
+    }
+
+    private var previewControls: some View {
+        VStack(alignment: .leading, spacing: DS.Space.s) {
+            let key = previewMode == "edit" ? variant : previewMode
+            MostikTextField(placeholder: L("Введите свою фразу", "Enter your sentence"),
+                            text: Binding(get: { extras.preview.source }, set: { extras.preview.edit($0) }))
+            Segmented(options: [("source", L("Исходная", "Original")), ("punct", L("Только пунктуация", "Punctuation only")),
+                                ("edit", L("Редактура", "Edit"))], selection: $previewMode)
+                .onChange(of: previewMode) { extras.preview.cancel() }
+            if previewMode == "edit" {
+                Picker(L("Стиль", "Style"), selection: $variant) {
+                    ForEach(TonePreview.variants, id: \.0) { tag, title in Text(title).tag(tag) }
                 }
-                .buttonStyle(.mostik(.secondary, compact: true))
-                .disabled(!polishOn || extras.previewBusy)
+                    .pickerStyle(.menu)
+                    .onChange(of: variant) { extras.preview.cancel() }
             }
-            .padding(.top, DS.Space.s)
-            .padding(.bottom, DS.Space.xs)
-            let text = extras.preview[variant] ?? TonePreview.sample(variant)
-            HStack(alignment: .top, spacing: DS.Space.s) {
-                SlackMockup(text: text)
-                MailMockup(text: text)
+            if previewMode != "source" {
+                HStack {
+                    Button(extras.preview.request != nil ? L("Обрабатываю…", "Working…") : L("Проверить на модели", "Try on the model")) {
+                        extras.onPreview(key, extras.preview.source)
+                    }
+                    .buttonStyle(.mostik(.secondary, compact: true))
+                    .disabled(!polishOn || extras.preview.request != nil || extras.preview.source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Text(!polishOn ? L("Включите причёсывание для проверки.", "Enable polishing to try this.")
+                         : p.effectiveBackend.isCloud ? L("Фраза уйдёт облачной модели.", "Sends this sentence to the cloud model.")
+                         : L("На этом Mac.", "On this Mac."))
+                        .font(FormType.hint).foregroundStyle(Palette.inkSecondary)
+                }
             }
-            Text(extras.previewMessage ?? (extras.preview[variant] == nil
-                ? L("Пример написан заранее. «Проверить на модели» причешет тот же образец.",
-                    "This sample is pre-written. “Try on the model” polishes the same sample.")
-                : L("Ответ модели на образец: «\(TonePreview.raw)».", "Model output for the sample: “\(TonePreview.raw)”.")))
-                .font(FormType.hint).foregroundStyle(Palette.inkSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, DS.Space.s)
+            if previewMode != "source", let text = extras.preview.output[key] {
+                Text(text).font(TType.body).foregroundStyle(Palette.ink).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if previewMode == "edit", variant != "configured", extras.preview.source == TonePreview.raw, extras.preview.message == nil {
+                DisclosureGroup(L("Готовый пример в чате и письме", "Preset example in chat and email")) {
+                    HStack(alignment: .top, spacing: DS.Space.s) {
+                        SlackMockup(text: TonePreview.sample(variant))
+                        MailMockup(text: TonePreview.sample(variant))
+                    }
+                }
+            }
+            if let message = extras.preview.message {
+                Text(message).font(FormType.hint).foregroundStyle(Palette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 

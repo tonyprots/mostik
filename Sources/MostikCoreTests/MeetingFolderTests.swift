@@ -15,6 +15,29 @@ func runMeetingFolderTests() {
         check(!MeetingFolder.isAudioName("mic.wav.tmp"), "не аудио")
     }
 
+    // MARK: разные записи в одну секунду и продолжение прежней встречи
+    do {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let started = Date(timeIntervalSince1970: 1_792_000_000)
+        do {
+            let first = try MeetingFolder.reserve(in: root, started: started)
+            let sentinel = first.appendingPathComponent("mic.wav")
+            try Data([1, 2, 3]).write(to: sentinel)
+            let second = try MeetingFolder.reserve(in: root, started: started)
+            check(first != second, "два старта в одну секунду резервируют разные папки")
+            equal(MeetingFolder.folderDate(second.lastPathComponent), started, "суффикс сохраняет время встречи")
+            equal(try? Data(contentsOf: sentinel), Data([1, 2, 3]), "ранее записанный звук цел")
+            let transcript = Data(#"{"marks":[{"at":1,"text":"До перерыва"}]}"#.utf8)
+            try transcript.write(to: first.appendingPathComponent("transcript.json"))
+            var marks = MeetingMarksFile.load(from: first)
+            marks.append(MeetingMarkPayload(at: 12, text: "После перерыва"))
+            MeetingMarksFile.save(marks, in: first)
+            equal(MeetingMarksFile.load(from: first).map(\.text), ["До перерыва", "После перерыва"],
+                  "продолжение старой встречи сохраняет пометки обеих частей")
+        } catch { check(false, "папка или пометки встречи: \(error)") }
+    }
+
     // MARK: шапка meeting.md
     do {
         let text = "---\ntitle: \"Синк\"\nsensitive: false\n---\n\n# Синк\nsensitive: false в теле\n"
@@ -62,6 +85,14 @@ func runMeetingFolderTests() {
 // MARK: - M12: сторож и восстановление
 
 func runMeetingWatchdogTests() {
+    do {
+        var w = MeetingWatchdog(startedAt: 0, tracks: [.mic])
+        equal(w.tick(at: 3), [.restart(.mic, attempt: 1)])
+        equal(w.tick(at: 8, restarting: [.mic]), [], "медленное переподключение не расходует попытки повторно")
+        w.restarted(.mic, at: 9)
+        equal(w.tick(at: 10, restarting: []), [.warnNoAudio])
+        equal(w.tick(at: 12), [.restart(.mic, attempt: 2)])
+    }
     do {
         var w = MeetingWatchdog(startedAt: 0)
         for t in stride(from: 0.5, through: 2.5, by: 0.5) { w.buffer(.mic, at: t, level: 0.5); w.buffer(.system, at: t) }

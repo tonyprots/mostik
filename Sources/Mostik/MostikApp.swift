@@ -60,6 +60,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.shutdown()
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        controller.mayQuitAfterMeeting { allow in sender.reply(toApplicationShouldTerminate: allow) } ? .terminateNow : .terminateLater
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     /// Щелчок по значку в Dock (он есть, пока открыто главное окно, B2) — окно вперёд.
@@ -85,6 +89,9 @@ final class WindowManager: NSObject, NSWindowDelegate {
     private var onboardingWindow: NSWindow?
     private var hudPanel: NSPanel?
     private var hudCancellable: AnyCancellable?
+    private var hudControlsCancellable: AnyCancellable?
+    private var hudScreenCancellable: AnyCancellable?
+    private var confirmedSession: String?
     private var hudHideWork: DispatchWorkItem?
     /// Плашка гаснет (шаг 3, п. 13); поколение отменяет устаревшее «убрать окно».
     private var hudFading = false
@@ -157,6 +164,40 @@ final class WindowManager: NSObject, NSWindowDelegate {
             .sink { [weak self] phase in
                 MainActor.assumeIsolated { self?.hudChanged(phase) }
             }
+        guard let model else { return }
+        hudControlsCancellable = model.$verifyProgress.map { $0 != nil }.removeDuplicates()
+            .combineLatest(model.$verifyStage)
+            .map { $0 && $1 != "asr" }.removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, let panel = self.hudPanel else { return }
+                self.updateHUDControls(panel, phase: model.hud)
+            }
+        hudScreenCancellable = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
+            .merge(with: NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification))
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, model.hud != .hidden, let panel = self.hudPanel else { return }
+                if !NSScreen.screens.contains(where: { $0.visibleFrame.contains(NSPoint(x: panel.frame.midX, y: panel.frame.midY)) }) {
+                    self.positionHUD(panel)
+                }
+                self.hudGeneration += 1
+                self.scheduleHUDVisibilityCheck(self.hudGeneration)
+            }
+    }
+
+    private func updateHUDControls(_ panel: NSPanel, phase: AppModel.HUDPhase) {
+        guard let model else { return }
+        switch phase {
+        case let .done(_, doubts, _, spelling) where doubts > 0 || spelling != nil:
+            panel.ignoresMouseEvents = false
+        case .recording:
+            panel.ignoresMouseEvents = model.voiceEdit.isShowing
+        case .transcribing:
+            panel.ignoresMouseEvents = model.voiceEdit.isShowing || model.verifyProgress == nil || model.verifyStage == "asr"
+        default:
+            panel.ignoresMouseEvents = true
+        }
     }
 
     private func hudChanged(_ phase: AppModel.HUDPhase) {
@@ -185,19 +226,9 @@ final class WindowManager: NSObject, NSWindowDelegate {
         hudPanel = panel
         let wasVisible = panel.isVisible && !hudFading
         hudFading = false
-        // Плашка ловит мышь, только когда в ней есть что нажать: итог с сомнениями — ссылка в историю (П9-B),
-        // запись — меню языка (R3b). Панель не активирующая: клик не уводит фокус из поля ввода.
-        switch phase {
-        case let .done(_, doubts, _, spelling) where doubts > 0 || spelling != nil:
-            panel.ignoresMouseEvents = false
-        case .recording where !(model?.voiceEdit.isShowing ?? false):
-            panel.ignoresMouseEvents = false
-        default:
-            panel.ignoresMouseEvents = true
-        }
-        // Экран выбирается на показе (у курсора) и дальше не меняется: «Расшифровка» и «Вставлено»
-        // не перепрыгивают на другой монитор вслед за мышью.
-        if HUDPlacement.reposition(wasVisible: wasVisible, phaseVisible: true) { positionHUD(panel) }
+        updateHUDControls(panel, phase: phase)
+        // Новая запись выбирает экран заново, даже если прошлый итог ещё на экране.
+        if HUDPlacement.reposition(wasVisible: wasVisible, phaseVisible: true, startsRecording: phase == .recording) { positionHUD(panel) }
         if !panel.isVisible { panel.alphaValue = 0 }
         panel.orderFrontRegardless()
         // Долгоживущая панель бывает «прилипшей» к другому пространству: над полноэкранным окном
@@ -235,11 +266,22 @@ final class WindowManager: NSObject, NSWindowDelegate {
                 guard let self, self.hudGeneration == generation, !self.hudFading,
                       let panel = self.hudPanel, self.model?.hud != .hidden else { return }
                 let server = Self.windowServerState(panel.windowNumber)
-                guard !server.onscreen || server.alpha < 0.99 else { return }
+                let recordingID = self.model?.hud == .recording ? self.model?.hudSession.owner : nil
+                if server.onscreen, server.alpha >= 0.99, panel.isOnActiveSpace {
+                    if let id = recordingID { self.model?.doctor.recordingAttempt?.checkedWindow(for: id, visible: true) }
+                    if let id = recordingID, self.confirmedSession != id {
+                        self.confirmedSession = id
+                        AppLog.shared.event("hud", "recording visible on active space session=\(id)")
+                    }
+                    return
+                }
                 AppLog.shared.event("hud", "not visible after show: onscreen=\(server.onscreen) serverAlpha=\(server.alpha) "
                     + "alpha=\(panel.alphaValue) visible=\(panel.isVisible) activeSpace=\(panel.isOnActiveSpace) "
                     + "frame=\(panel.frame) recreated=\(retry)")
-                guard retry else { return }
+                guard retry else {
+                    if let id = recordingID { self.model?.doctor.recordingAttempt?.checkedWindow(for: id, visible: false) }
+                    return
+                }
                 let fresh = self.makeHUDPanel()
                 fresh.ignoresMouseEvents = panel.ignoresMouseEvents
                 fresh.setFrameOrigin(panel.frame.origin)
@@ -359,8 +401,12 @@ final class WindowManager: NSObject, NSWindowDelegate {
             consentWindow = nil
             return
         }
-        // Главное окно показывает предупреждение само.
-        guard let model, !(mainWindow?.isVisible ?? false) else { return }
+        guard let model else { return }
+        // Открытое главное окно может быть за звонком. После явного «Записать» показать согласие поверх него.
+        if mainWindow?.isVisible == true {
+            showMain()
+            return
+        }
         // Открытое меню в строке меню тоже показывает его — второе окно не нужно.
         let menuOpen = NSApp.windows.contains { $0.isVisible && MenuBarPanelPolicy.isMenuBarExtraWindow(className: String(describing: type(of: $0))) }
         guard !menuOpen else { return }

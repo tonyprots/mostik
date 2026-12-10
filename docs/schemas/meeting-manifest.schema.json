@@ -6,6 +6,7 @@
   "type": "object",
   "required": ["schema", "version", "id", "sensitive", "recording", "transcript", "files"],
   "properties": {
+    "capture_mode": {"const": "room", "description": "Один общий микрофон для очной встречи. Если поле отсутствует, запись использует режим звонка."},
     "schema": {"const": "mostik.meeting"},
     "version": {"type": "integer", "minimum": 1},
     "id": {"type": "string", "description": "Имя папки: yyyy-MM-dd-HHmmss (у старых встреч бывает yyyy-MM-dd-HHmm)."},
@@ -41,6 +42,7 @@
       "description": "Чувствительная встреча: не отдаётся хукам, рецептам, брифам и MCP. Истинно и тогда, когда в шапке meeting.md стоит sensitive: true."
     },
     "agenda": {"type": "array", "items": {"type": "string"}, "description": "Повестка из события календаря."},
+    "pinned_spellings": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Варианты «как слышится → как пишется», явно выбранные для этой встречи."},
     "text_only": {
       "type": "object",
       "description": "Отрезки «только текст»: звук в них обнуляется (или стирается целиком при whole) после расшифровки.",
@@ -93,6 +95,7 @@
       "properties": {
         "status": {"enum": ["pending", "processing", "done", "failed", "missing"]},
         "attempts": {"type": "integer", "minimum": 0},
+        "speaker_count": {"type": "integer", "minimum": 0, "description": "Число людей в расшифровке для списка встреч."},
         "error": {"type": ["string", "null"]},
         "code": {"type": ["string", "null"], "description": "При failed — код сбоя (diarization_memory — можно повторить без голосов). При done — расшифровано без разделения по голосам: diarization_unavailable — на этом Mac нет fluidaudiocli или моделей, diarization_failed — модель голосов упала на этой записи."}
       }

@@ -62,6 +62,9 @@ struct LiveTranscriptPanel: View {
     @ObservedObject var live: MeetingLiveModel
     @Environment(\.mostikSnapshot) private var snapshot
     @State private var copied = false
+    @State private var editingSpeaker = false
+    @State private var editLine: (id: Int, session: UUID)?
+    @State private var draftName = ""
     /// Высота строк: блок растёт по содержимому до 280 pt, дальше прокрутка (П9-B).
     @State private var contentHeight: CGFloat = 0
 
@@ -95,7 +98,7 @@ struct LiveTranscriptPanel: View {
                                     .font(TType.figure(11, .regular))
                                     .foregroundStyle(Palette.inkTertiary)
                                     .frame(width: 40, alignment: .trailing)
-                                Text(LiveTranscript.speaker(line.track, russian: L10n.isRussian))
+                                Text(live.transcript.displayName(line, russian: L10n.isRussian))
                                     .font(TType.calloutStrong)
                                     .foregroundStyle(line.track == "mic" ? Palette.ink : Palette.inkSecondary)
                                     .frame(width: 92, alignment: .leading)
@@ -105,6 +108,15 @@ struct LiveTranscriptPanel: View {
                                     .selectableText(!snapshot)
                             }
                             .id(line.id)
+                            .contextMenu {
+                                if (line.track == "system" || live.transcript.inRoom), let session = live.transcript.session {
+                                    Button(L("Подписать строку черновика…", "Name this draft line…")) {
+                                        editLine = (line.id, session)
+                                        draftName = line.name ?? ""
+                                        editingSpeaker = true
+                                    }
+                                }
+                            }
                         }
                         if let note = live.liveNote, !live.transcript.lines.isEmpty {
                             Text(note).font(TType.callout).foregroundStyle(Palette.inkTertiary)
@@ -127,10 +139,17 @@ struct LiveTranscriptPanel: View {
             }
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous).strokeBorder(Palette.edge))
-            Text(L("Черновик без сверки и без имён говорящих. Точная расшифровка — после остановки.",
-                   "A rough draft without speaker names. The accurate transcript comes after you stop."))
+            Text(L("После остановки Mostik подготовит полную расшифровку и разделит голоса, если модель доступна.",
+                   "After recording, Mostik prepares the full transcript and separates voices when the model is available."))
                 .font(TType.callout).foregroundStyle(Palette.inkTertiary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+        .alert(L("Имя в черновике", "Draft speaker name"), isPresented: $editingSpeaker) {
+            TextField(L("Имя", "Name"), text: $draftName)
+            Button(L("Отмена", "Cancel"), role: .cancel) {}
+            Button(L("Сохранить", "Save")) {
+                if let editLine { live.transcript.setDraftName(draftName, id: editLine.id, session: editLine.session) }
+            }
         }
     }
 }

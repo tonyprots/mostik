@@ -208,7 +208,7 @@ def _proper_noun(item: ReviewItem) -> bool:
     written = capitals(item.primary_span, item.readable_text)
     if len(item.primary_span.split()) > 1 and len(written) >= len(verifier):
         # Основная уже написала имена на этом месте («Лиссабон, Оренбург» против «Лиссабонс, Арендук»):
-        # проверяющая спорит о форме, а не находит имя. Одно слово («Сазонова» / «Созонова») — вопрос.
+        # проверяющая спорит о форме, а не находит имя. Отдельное слово всё равно проверяем.
         return False
     primary = {normalize_text(word) for word in written}
     return any(normalize_text(word) not in primary for word in verifier)

@@ -565,6 +565,8 @@ struct MeetingNextStepsSheet: View {
     @ObservedObject var ai: MeetingAIModel
     let sheet: MeetingAIModel.NextStepsSheet
 
+    @Environment(\.mostikSnapshot) private var snapshot
+
     private var binding: Binding<MeetingAIModel.NextStepsSheet> {
         Binding(get: { ai.nextSteps ?? sheet }, set: { ai.nextSteps = $0 })
     }
@@ -598,18 +600,35 @@ struct MeetingNextStepsSheet: View {
 
     private func emailTab(_ current: MeetingAIModel.NextStepsSheet) -> some View {
         VStack(alignment: .leading, spacing: DS.Space.s) {
+            if current.savedEmail != nil {
+                Segmented(options: [(false, L("По текущей сводке", "Current summary")),
+                                    (true, L("Сохранённое письмо", "Saved email"))],
+                          selection: binding.showingSavedEmail)
+            }
             MostikTextField(placeholder: L("Кому: адреса через запятую", "To: comma-separated addresses"),
                             text: binding.steps.email.to, leadingSymbol: "person")
-            MostikTextField(placeholder: L("Тема", "Subject"), text: binding.steps.email.subject, leadingSymbol: "textformat")
-            MeetingDraftText(text: current.steps.email.body)
+            MostikTextField(placeholder: L("Тема", "Subject"), text: binding.selectedEmail.subject, leadingSymbol: "textformat")
+            if snapshot {
+                MeetingDraftText(text: current.selectedEmail.body, height: 180)
+            } else {
+                TextEditor(text: binding.selectedEmail.body)
+                    .font(TType.body)
+                    .foregroundStyle(Palette.ink)
+                    .scrollContentBackground(.hidden)
+                    .padding(DS.Space.s)
+                    .frame(height: 180)
+                    .background(Palette.sunken, in: RoundedRectangle(cornerRadius: DS.Radius.row))
+                    .overlay(RoundedRectangle(cornerRadius: DS.Radius.row).strokeBorder(Palette.edge))
+                    .accessibilityLabel(L("Текст письма", "Email body"))
+            }
             HStack(spacing: DS.Space.xs) {
                 Spacer()
                 closeButton
                 Button(L("Копировать", "Copy")) {
-                    ai.onCopy(current.steps.email.subject + "\n\n" + current.steps.email.body)
+                    ai.onCopy(current.selectedEmail.subject + "\n\n" + current.selectedEmail.body)
                 }
                 .buttonStyle(.mostikSecondary)
-                Button(L("Открыть черновик в Почте", "Open draft in Mail")) { ai.onOpenMailDraft(current.steps.email) }
+                Button(L("Открыть черновик в Почте", "Open draft in Mail")) { ai.onOpenMailDraft(current.selectedEmail) }
                     .buttonStyle(.mostikPrimary)
                     .help(L("mailto: — почта откроет неотправленное письмо", "mailto: — your mail app opens an unsent message"))
             }

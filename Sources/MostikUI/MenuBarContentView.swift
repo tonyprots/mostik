@@ -37,6 +37,11 @@ public struct MenuBarContentView: View {
                     if model.settings.polish.quickToggleAvailable { polishRow }
                 }
             }
+            if let error = model.meetingRecordingError {
+                Text(error).font(TType.callout).foregroundStyle(Palette.record)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, DS.Space.m)
+            }
             section { recent }
             section(last: true) { footer }
         }
@@ -93,13 +98,15 @@ public struct MenuBarContentView: View {
             Text(L("Похоже, идёт встреча в \(app)", "Looks like a meeting in \(app)"))
                 .font(TType.bodyStrong)
                 .foregroundStyle(Palette.ink)
-            Text(L("Mostik запишет встречу и подпишет, кто что сказал. Всё останется на этом Mac.",
-                   "Mostik records the meeting and labels who said what. Everything stays on this Mac."))
+            Text(L("Mostik запишет встречу и подпишет, кто что сказал.",
+                   "Mostik records the meeting and labels who said what."))
                 .font(TType.callout)
                 .foregroundStyle(Palette.inkSecondary)
             HStack(spacing: DS.Space.xs) {
-                Button(L("Записать", "Record")) { model.onStartMeeting() }
-                    .buttonStyle(.mostik(.primary, compact: true))
+                MeetingRecordButton(kind: .primary, record: model.onStartMeeting, recordLocal: {
+                    MenuWindow.close()
+                    model.meetingExtras.onRecordLocal()
+                })
                 Button(L("Нет", "No")) { model.onDismissMeetingSuggestion() }
                     .buttonStyle(.mostik(.quiet, compact: true))
             }
@@ -251,7 +258,7 @@ public struct MenuBarContentView: View {
                     Circle().fill(Palette.record).frame(width: 8, height: 8)
                 }
                 .frame(width: 18, height: 18)
-                Text(L("Записать встречу", "Record meeting"))
+                Text(model.meetingTransition?.title ?? L("Записать встречу", "Record meeting"))
                     .font(TType.body)
                     .foregroundStyle(Palette.ink)
                 Spacer()
@@ -260,6 +267,7 @@ public struct MenuBarContentView: View {
             .frame(height: DS.hit + 2)
         }
         .buttonStyle(RowButtonStyle(radius: DS.Radius.control))
+        .disabled(model.meetingTransition != nil)
     }
 
     // MARK: Последние диктовки

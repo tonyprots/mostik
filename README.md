@@ -108,6 +108,9 @@ field. ⌃⌘Z undoes the last paste, ⌃⌘R swaps in the raw transcript. Nothi
 - **Summaries that fit the meeting:** templates for a stand-up, a 1:1, a retro and a client call, plus formal minutes,
   tasks with owners and follow-up drafts. They are made by the local model or by Claude or Codex with your consent. Nothing is
   sent or created on its own.
+- **In-person meetings.** Choose room recording for a shared microphone. Mostik separates speakers on-device when diarization is available. You can name them afterwards.
+- **Meeting vocabulary and notes.** Pin expected spellings before recording. Retries reuse the meeting’s dictionary. Timestamped notes and unfinished drafts remain in the meeting folder.
+- **Find a passage.** Press ⌘K in the main window to search transcripts and play a matching passage. Open a finished meeting to ask about its transcript or draft an email from its current summary and tasks.
 - **A brief before the next call.** With a calendar connected, Mostik writes a Markdown file to `briefs/` 10 minutes
   before a meeting: what was agreed last time and who promised what. Your agent can read it through MCP.
 
@@ -142,6 +145,8 @@ field. ⌃⌘Z undoes the last paste, ⌃⌘R swaps in the raw transcript. Nothi
 Meetings marked sensitive are invisible to agents.
 
 <br clear="right">
+
+For a read-only agent connection, copy the read-only MCP configuration in Settings or run `mostik mcp --read-only`.
 
 ## Install
 

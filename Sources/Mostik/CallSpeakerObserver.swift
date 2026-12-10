@@ -79,6 +79,7 @@ final class CallSpeakerObserver {
     private var captionHandle: FileHandle?
     /// Своё имя узнано на этой встрече — контроллер впишет его в Настройки, если поле пустое.
     var onLearnedName: (String) -> Void = { _ in }
+    var onCaption: (LiveTranscript.Caption) -> Void = { _ in }
     /// Можно ли смотреть на кадры окна звонка (не режим «только текст»). Разрешение «Запись экрана»
     /// проверяет `CallFrameSpeakers` сам. По умолчанию — нет.
     var framesAllowed: () -> Bool = { false }
@@ -203,6 +204,9 @@ final class CallSpeakerObserver {
     }
 
     private func appendCaption(_ line: String) {
+        if let caption = try? JSONDecoder().decode(LiveTranscript.Caption.self, from: Data(line.utf8)) {
+            onCaption(caption)
+        }
         if captionHandle == nil {
             let url = folder.appendingPathComponent(CaptionTracker.fileName)
             if !FileManager.default.fileExists(atPath: url.path) {

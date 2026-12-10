@@ -190,8 +190,10 @@ def test_04_finish_error_still_returns_recognized_text(tmp_path):
     def broken(wait, at, on_wait=None):
         raise RuntimeError("whisper: нет ответа на окно")
 
-    session = SimpleNamespace(id="e1", language="ru", polish=None, finish=broken,
-                              live_text=lambda: "Первая длинная фраза диктовки.")
+    session = engine._new_session("e1", {}, False)
+    engine._live[session.id] = session
+    session.finish = broken
+    session.live_text = lambda: "Первая длинная фраза диктовки."
     engine._finish(session, 0, time.monotonic(), 7)
     final = sink.wait(lambda e: e.get("session") == "e1" and e.get("event") in ("final", "error"))
     assert final["event"] == "final" and final["text"] == "Первая длинная фраза диктовки."
@@ -204,8 +206,10 @@ def test_04_finish_error_without_text_is_an_error(tmp_path):
     def broken(wait, at, on_wait=None):
         raise RuntimeError("сбой")
 
-    engine._finish(SimpleNamespace(id="e2", language="ru", polish=None, finish=broken, live_text=lambda: ""),
-                   0, time.monotonic(), 8)
+    session = engine._new_session("e2", {}, False)
+    engine._live[session.id] = session
+    session.finish = broken
+    engine._finish(session, 0, time.monotonic(), 8)
     event = sink.wait(lambda e: e.get("session") == "e2" and e.get("event") in ("final", "error"))
     assert event["event"] == "error" and event["code"] == "internal"
 

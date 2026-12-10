@@ -50,10 +50,10 @@ public enum VoiceProcessingPolicy {
     public static let modes = [off, speakers, always]
 
     /// Включать ли обработку на микрофоне встречи сейчас.
-    public static func meeting(mode: String, outputIsSpeakers: Bool) -> Bool {
+    public static func meeting(mode: String, outputIsSpeakers: @autoclosure () -> Bool) -> Bool {
         switch mode {
         case always: return true
-        case speakers: return outputIsSpeakers
+        case speakers: return outputIsSpeakers()
         default: return false
         }
     }
@@ -190,12 +190,25 @@ public enum LiveWindow {
 
 /// Строки живой расшифровки: кусок дорожки → строка с говорящим и временем начала.
 public struct LiveTranscript: Equatable, Sendable {
+    public struct Caption: Codable, Equatable, Sendable {
+        public let at: Double
+        public let end: Double
+        public let text: String
+        public let name: String
+        public init(at: Double, end: Double, text: String, name: String) {
+            self.at = at; self.end = end; self.text = text; self.name = name
+        }
+    }
+
     public struct Line: Equatable, Sendable, Identifiable {
         public var id: Int
         /// `mic` → «Я», `system` → «Собеседники»: без диаризации по ходу встречи.
         public var track: String
         public var start: Double
         public var text: String
+        public var end: Double?
+        public fileprivate(set) var name: String?
+        fileprivate var manuallyNamed = false
         public init(id: Int, track: String, start: Double, text: String) {
             self.id = id; self.track = track; self.start = start; self.text = text
         }
@@ -204,15 +217,21 @@ public struct LiveTranscript: Equatable, Sendable {
     public private(set) var lines: [Line] = []
     private var nextID = 0
 
-    public init() {}
+    /// Одна попытка записи. Продолжение встречи в той же папке начинает новый сеанс.
+    public let session: UUID?
+    public let inRoom: Bool
+    private var captions: [Caption] = []
+    public init(session: UUID? = nil, inRoom: Bool = false) { self.session = session; self.inRoom = inRoom }
 
     /// Добавить расшифрованный кусок. Пустой и повтор предыдущего куска той же дорожки — не добавляются.
     @discardableResult
-    public mutating func add(track: String, start: Double, text: String) -> Bool {
+    public mutating func add(track: String, start: Double, text: String, end: Double? = nil) -> Bool {
         let clean = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         guard !clean.isEmpty else { return false }
         if let last = lines.last(where: { $0.track == track }), last.text == clean { return false }
-        let line = Line(id: nextID, track: track, start: start, text: clean)
+        var line = Line(id: nextID, track: track, start: start, text: clean)
+        line.end = end
+        if track == "system" { line.name = captionName(for: line) }
         nextID += 1
         let index = lines.firstIndex { $0.start > start } ?? lines.count
         lines.insert(line, at: index)
@@ -223,9 +242,48 @@ public struct LiveTranscript: Equatable, Sendable {
         track == "mic" ? (russian ? "Я" : "Me") : (russian ? "Собеседники" : "Others")
     }
 
+    public func displayName(_ line: Line, russian: Bool) -> String {
+        line.name ?? (inRoom ? (russian ? "Участники" : "Participants") : Self.speaker(line.track, russian: russian))
+    }
+
+    /// Метка приходит независимо от текста. Учитываем только буквальное совпадение всей
+    /// непустой фразы с подписью субтитров той же записи и того же интервала.
+    private func captionName(for line: Line) -> String? {
+        guard let end = line.end else { return nil }
+        func words(_ text: String) -> [Substring] {
+            text.lowercased().split { !$0.isLetter && !$0.isNumber }
+        }
+        let phrase = words(line.text)
+        guard phrase.count >= 3 else { return nil }
+        let nearby = captions.filter { $0.at <= end + 1 && $0.end >= line.start - 1 }
+        let names = Set(nearby.map(\.name))
+        guard names.count == 1, nearby.contains(where: { words($0.text) == phrase }) else { return nil }
+        return names.first
+    }
+
+    public mutating func observe(_ caption: Caption, session: UUID) {
+        guard session == self.session, !inRoom, !caption.name.isEmpty, caption.end >= caption.at else { return }
+        captions.append(caption)
+        if captions.count > 256 { captions.removeFirst(captions.count - 256) }
+        for index in lines.indices.reversed() {
+            let line = lines[index]
+            if line.start + LiveWindow.maxSeconds + 1 < caption.at { break }
+            guard line.track == "system", !line.manuallyNamed, let end = line.end,
+                  caption.at <= end + 1, caption.end >= line.start - 1 else { continue }
+            lines[index].name = captionName(for: line)
+        }
+    }
+
+    public mutating func setDraftName(_ name: String, id: Int, session: UUID) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard session == self.session, !clean.isEmpty, let index = lines.firstIndex(where: { $0.id == id }) else { return }
+        lines[index].name = clean
+        lines[index].manuallyNamed = true
+    }
+
     /// Текст для буфера обмена: `[мм:сс] Я: …` построчно.
     public func plainText(russian: Bool) -> String {
-        lines.map { "[\(Self.clock($0.start))] \(Self.speaker($0.track, russian: russian)): \($0.text)" }
+        lines.map { "[\(Self.clock($0.start))] \(displayName($0, russian: russian)): \($0.text)" }
             .joined(separator: "\n")
     }
 
@@ -324,8 +382,9 @@ public struct TurnRef: Equatable, Sendable, Identifiable {
         self.start = start; self.end = max(start, end); self.text = text
     }
 
-    /// Переназначать можно только реплику системной дорожки с одной меткой.
-    public var isReassignable: Bool { source == "system" && !label.contains(" + ") }
+    /// Метку меняют у одиночной реплики собеседника либо на общем микрофоне.
+    private var roomSpeaker = false
+    public var isReassignable: Bool { (source == "system" || roomSpeaker) && !label.contains(" + ") }
 
     public static func parse(_ data: Data) -> [TurnRef] {
         guard let dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
@@ -336,9 +395,11 @@ public struct TurnRef: Equatable, Sendable, Identifiable {
             let speaker = item["speaker"] as? String ?? ""
             let id = (item["id"] as? Int) ?? (item["id"] as? NSNumber)?.intValue ?? index
             let start = number(item["start"])
-            return TurnRef(id: id, label: item["label"] as? String ?? speaker, speaker: speaker,
+            var turn = TurnRef(id: id, label: item["label"] as? String ?? speaker, speaker: speaker,
                            source: item["source"] as? String ?? "system", start: start,
                            end: item["end"] == nil ? start : number(item["end"]), text: text)
+            turn.roomSpeaker = dict["capture_mode"] as? String == "room" && turn.source == "mic" && item["label"] is String
+            return turn
         }
     }
 

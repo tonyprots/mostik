@@ -66,12 +66,14 @@ public struct MeetingWatchdog: Equatable, Sendable {
     /// Системная дорожка хоть раз прозвучала — разрешение на звук системы точно выдано.
     public var systemHeard: Bool { audible.contains(.system) }
 
-    public mutating func tick(at t: Double, paused: Bool = false, systemExpected: Bool = false) -> [Action] {
+    public mutating func tick(at t: Double, paused: Bool = false, systemExpected: Bool = false,
+                              restarting: Set<Track> = []) -> [Action] {
         if !paused { activeSeconds += max(0, t - lastTick) }
         lastTick = t
         var actions: [Action] = []
         for track in Track.allCases {
-            guard let last = lastBuffer[track], !gaveUp.contains(track), t - last >= Self.stallAfter else { continue }
+            guard let last = lastBuffer[track], !gaveUp.contains(track), !restarting.contains(track),
+                  t - last >= Self.stallAfter else { continue }
             let done = restarts[track, default: 0]
             if done < Self.maxRestarts {
                 restarts[track] = done + 1

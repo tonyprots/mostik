@@ -4,6 +4,29 @@ import MostikCore
 // П6-А: контекст (P1), сценарии (P2), правила речи (P3, V4), пакеты стилей (P4), потоковая
 // вставка (P6), перевод и задача (V3, A4), очередь агенту (A6). Только синтетика.
 func runPolishExtrasTests() {
+    do {
+        var preview = DictationPreview(source: "не менять ID")
+        let old = preview.begin("plain")
+        preview.edit("not ID_42")
+        let fresh = preview.begin("punct")
+        preview.finish(old, variant: "plain", text: "запоздалый результат", message: nil)
+        equal(preview.request, fresh, "ответ прежней фразы сохраняет активный запрос")
+        check(preview.output.isEmpty)
+        preview.finish(fresh, variant: "punct", text: "not ID_42.", message: nil)
+        equal(preview.output["punct"], "not ID_42.")
+        let next = preview.begin("brief")
+        preview.cancel()
+        preview.finish(next, variant: "brief", text: "ignored", message: "old error")
+        check(preview.output["brief"] == nil && preview.message == nil, "отменённый вариант не меняет состояние")
+        equal(preview.output["punct"], "not ID_42.", "готовый ответ той же фразы остаётся для сравнения")
+        preview.edit("другая фраза")
+        check(preview.output.isEmpty)
+        check(PracticeSpelling.valid("проверь гит хаб завтра", heard: "гит хаб", canonical: "GitHub"))
+        check(!PracticeSpelling.valid("не было ошибки", heard: "гит хаб", canonical: "GitHub"))
+        check(!PracticeSpelling.valid("гит хаб", heard: "гит хаб", canonical: "42"))
+        check(PracticeSpelling.contains("Ветка GitHub, готова.", term: "GitHub"))
+        check(!PracticeSpelling.contains("github GitHubActions some_GitHub", term: "GitHub"))
+    }
     let slack = "com.tinyspeck.slackmacgap"
     let chrome = "com.google.Chrome"
     let cursor = "com.todesktop.230313mzl4w4u92"

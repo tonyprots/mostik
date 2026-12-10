@@ -124,7 +124,7 @@ public struct MeetingSpeakers: Equatable, Sendable {
         for (index, turn) in turns.enumerated() {
             let speaker = turn["speaker"] as? String ?? ""
             let source = turn["source"] as? String ?? (speaker == me ? "mic" : "system")
-            guard source == "system", speaker != me else { continue }
+            guard speaker != me, source == "system" || turn["label"] is String else { continue }
             let label = turn["label"] as? String ?? speaker
             let start = number(turn["start"])
             let length = max(0, number(turn["end"]) - start)

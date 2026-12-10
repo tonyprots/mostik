@@ -169,7 +169,7 @@ public enum EngineEvent: Equatable, Sendable {
     /// Причёсанный текст после `final` со статусом `pending` (`polish.late`); `status` — как у `final`.
     case polished(session: String, text: String, polished: Bool, status: String?)
     /// `detail` — короткое имя модели расшифровки встречи («Whisper»), иначе пусто.
-    case progress(task: String, stage: String, done: Int, total: Int, detail: String = "")
+    case progress(task: String, stage: String, done: Int, total: Int, detail: String = "", session: String? = nil)
     case meetingDone(MeetingDone)
     case error(id: Int?, session: String?, code: String, message: String)
 }
@@ -260,7 +260,8 @@ public enum EngineCodec {
                                  stage: object["stage"]?.stringValue ?? "",
                                  done: object["done"]?.intValue ?? 0,
                                  total: object["total"]?.intValue ?? 0,
-                                 detail: object["model"]?.stringValue ?? "")
+                                 detail: object["model"]?.stringValue ?? "",
+                                 session: object["session"]?.stringValue)
             case "models_progress":
                 // Загрузка моделей по кнопке (П8, пункт 5): байты, задача `models:<key>`.
                 return .progress(task: ModelProgress.taskPrefix + (object["key"]?.stringValue ?? ""),

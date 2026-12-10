@@ -13,6 +13,7 @@ final class SpeakersController {
     private let engine: () -> EngineClient
     private var speakers: MeetingSpeakersModel { model.meetingSpeakers }
     private var seen: [String: [AppModel.TranscriptLine]] = [:]
+    private var shownMeeting: String?
     private var cancellables: Set<AnyCancellable> = []
 
     init(model: AppModel, engine: @escaping () -> EngineClient) {
@@ -38,17 +39,19 @@ final class SpeakersController {
         speakers.status = VoiceMemoryStatus.parse(reply, previous: speakers.status)
     }
 
+    func showSpeakers(_ id: String) {
+        shownMeeting = id
+        transcriptsChanged(model.meetingTranscripts)
+    }
+
     private func transcriptsChanged(_ transcripts: [String: [AppModel.TranscriptLine]]) {
-        let changed = transcripts.filter { seen[$0.key] != $0.value }.map(\.key)
-        seen = transcripts
-        let folders = Dictionary(model.meetings.map { ($0.id, $0.folder) }, uniquingKeysWith: { a, _ in a })
-        for id in changed {
-            guard let folder = folders[id] else { continue }
-            let url = folder.appendingPathComponent("transcript.json")
-            Task.detached(priority: .utility) {
-                let parsed = (try? Data(contentsOf: url)).map(MeetingSpeakers.parse) ?? MeetingSpeakers()
-                await MainActor.run { self.speakers.byMeeting[id] = parsed }
-            }
+        guard let id = shownMeeting, let lines = transcripts[id], seen[id] != lines,
+              let folder = folder(id) else { return }
+        seen[id] = lines
+        let url = folder.appendingPathComponent("transcript.json")
+        Task.detached(priority: .utility) {
+            let parsed = (try? Data(contentsOf: url)).map(MeetingSpeakers.parse) ?? MeetingSpeakers()
+            await MainActor.run { if self.seen[id] == lines { self.speakers.byMeeting[id] = parsed } }
         }
     }
 

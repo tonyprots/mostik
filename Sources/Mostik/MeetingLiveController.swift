@@ -15,7 +15,8 @@ final class MeetingLiveController {
     private let engine: () -> EngineClient
     private var live: MeetingLiveModel { model.meetingLive }
     private var cancellables: Set<AnyCancellable> = []
-    private var seen: [String: Int] = [:]
+    private var shownMeeting: String?
+    private var seen: [String: [AppModel.TranscriptLine]] = [:]
 
     // Связка с `AppController`.
     var startMeeting: () -> Void = {}
@@ -35,7 +36,7 @@ final class MeetingLiveController {
     private var tails: [LiveTrackTail] = []
     private var liveTimer: Timer?
     private var pending: [(track: String, start: Double, pcm: Data)] = []
-    private var inFlight = false
+    private var inFlight: UUID?
 
     private lazy var hotkey = MeetingHotkey { [weak self] in self?.hotkeyPressed() }
     private let player = MeetingSnippetPlayer()
@@ -69,12 +70,6 @@ final class MeetingLiveController {
         if model.settings.meetingLive.hotkey { hotkey.start() } else { hotkey.stop() }
         live.hotkeyActive = hotkey.isActive
         if !isRecording() && folder == nil { live.textOnly = model.settings.meetingLive.textOnlyDefault }
-    }
-
-    /// Шумо- и эхоподавление встречи (V6): решается в момент старта по тому, куда идёт звук.
-    func voiceProcessingForMeeting() -> Bool {
-        VoiceProcessingPolicy.meeting(mode: model.settings.meetingLive.meetingVoiceProcessing,
-                                      outputIsSpeakers: AudioRoute.outputIsSpeakers())
     }
 
     private func wireIntents() {
@@ -123,9 +118,9 @@ final class MeetingLiveController {
         previousSpans = offset > 0 ? (TextOnlyRanges.fromManifest(MeetingFolder.readManifest(folder))?.spans ?? []) : []
         textOnly = TextOnlyRanges()
         if live.textOnly { textOnly.set(true, at: offset) }
-        live.transcript = LiveTranscript()
+        live.transcript = LiveTranscript(session: UUID(), inRoom: recorder.inRoom)
         live.liveNote = nil
-        tails = MeetingWatchdog.Track.allCases.map(LiveTrackTail.init(track:))
+        tails = recorder.tracks.map(LiveTrackTail.init(track:))
         pending = []
         liveTimer?.invalidate()
         liveTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
@@ -139,6 +134,7 @@ final class MeetingLiveController {
         liveTimer = nil
         // Хвост по ходу не дорасшифровываем: движку сейчас важнее полная расшифровка встречи.
         pending = []
+        inFlight = nil
         tails = []
         let spans = TextOnlyRanges.normalized(previousSpans + textOnly.closed(at: duration))
         if !spans.isEmpty {
@@ -184,9 +180,10 @@ final class MeetingLiveController {
     }
 
     private func pump() {
-        guard !inFlight, !pending.isEmpty, model.engineStatus == .ready else { return }
+        guard inFlight == nil, !pending.isEmpty, model.engineStatus == .ready,
+              let session = live.transcript.session, recorder != nil else { return }
         let item = pending.removeFirst()
-        inFlight = true
+        inFlight = session
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("mostik-live-\(UUID().uuidString).wav")
         let settings = model.settings
         Task {
@@ -198,13 +195,22 @@ final class MeetingLiveController {
                                                                                                    preferred: Locale.preferredLanguages))
                 text = result?.rawText.isEmpty == false ? result?.rawText : result?.text
             }
-            if let text { live.transcript.add(track: item.track, start: item.start, text: text) }
-            inFlight = false
+            guard inFlight == session else { return }
+            if let text {
+                live.transcript.add(track: item.track, start: item.start, text: text,
+                                    end: item.start + Double(item.pcm.count) / 32_000)
+            }
+            inFlight = nil
             pump()
         }
     }
 
     // MARK: W15 — после расшифровки
+
+    func receiveCaption(_ caption: LiveTranscript.Caption, session: UUID) {
+        guard recorder != nil, model.settings.meetingLive.liveTranscript else { return }
+        live.transcript.observe(caption, session: session)
+    }
 
     /// Расшифровка готова: звук отрезков «только текст» — тишина; вся встреча такая — аудио
     /// удаляется насовсем, без Корзины (П10 С7, `TextOnlyAudio`).
@@ -263,16 +269,19 @@ final class MeetingLiveController {
 
     // MARK: W17 — реплики и ремонт
 
+    func showTurns(_ id: String) {
+        shownMeeting = id
+        transcriptsChanged(model.meetingTranscripts)
+    }
+
     private func transcriptsChanged(_ transcripts: [String: [AppModel.TranscriptLine]]) {
-        let folders = Dictionary(model.meetings.map { ($0.id, $0.folder) }, uniquingKeysWith: { a, _ in a })
-        for (id, lines) in transcripts where seen[id] != lines.hashValueForChange {
-            seen[id] = lines.hashValueForChange
-            guard let folder = folders[id] else { continue }
-            let url = folder.appendingPathComponent("transcript.json")
-            Task.detached(priority: .utility) {
-                let turns = (try? Data(contentsOf: url)).map(TurnRef.parse) ?? []
-                await MainActor.run { self.live.turns[id] = turns }
-            }
+        guard let id = shownMeeting, let lines = transcripts[id], seen[id] != lines,
+              let folder = model.meetings.first(where: { $0.id == id })?.folder else { return }
+        seen[id] = lines
+        let url = folder.appendingPathComponent("transcript.json")
+        Task.detached(priority: .utility) {
+            let turns = (try? Data(contentsOf: url)).map(TurnRef.parse) ?? []
+            await MainActor.run { if self.seen[id] == lines { self.live.turns[id] = turns } }
         }
     }
 
@@ -321,15 +330,5 @@ final class MeetingLiveController {
         guard let url = ConsentWarning.mailto(emails: meeting.emails, title: meeting.title, start: meeting.start,
                                               warning: warning, russian: L10n.isRussian) else { return }
         NSWorkspace.shared.open(url)
-    }
-}
-
-private extension Array where Element == AppModel.TranscriptLine {
-    /// Отпечаток для «поменялась ли расшифровка»: число строк и их тексты с говорящими.
-    var hashValueForChange: Int {
-        var hasher = Hasher()
-        hasher.combine(count)
-        for line in self { hasher.combine(line.id); hasher.combine(line.speaker); hasher.combine(line.start) }
-        return hasher.finalize()
     }
 }
