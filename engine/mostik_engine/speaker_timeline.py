@@ -320,7 +320,7 @@ _TRANSLIT = str.maketrans({
 
 
 def _skeleton(word: str) -> str:
-    """Слово без алфавита и написания: «Ярославна», «yaroslavna», «Iaroslavna» → одно и то же."""
+    """Приводит кириллицу и варианты латинской транслитерации к общему написанию."""
     text = word.casefold().translate(_TRANSLIT)
     for old, new in (("kh", "h"), ("ts", "c"), ("ph", "f"), ("y", "i"), ("j", "i"), ("w", "v"), ("x", "ks")):
         text = text.replace(old, new)
