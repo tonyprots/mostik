@@ -5,23 +5,28 @@ import MostikCore
 /// `respondsToSelector:`, объекты Sparkle читаются через KVC.
 ///
 /// 1. Обновление с другим требованием подписи не ставится молча (`UpdateRequirement`): Sparkle принял бы
-///    его по верной подписи EdDSA, а macOS забыла бы разрешения Mostik. Ручная проверка — ошибку
-///    показывает окно Sparkle, фоновая — `onBlocked`, один раз на версию.
+///    его по верной подписи EdDSA, а macOS забыла бы разрешения Mostik. Объяснение с кнопкой «Скачать»
+///    показывает `onBlocked`: по кнопке «Проверить обновления…» — всегда, фоновая проверка — один раз на версию.
+///    Sparkle получает ошибку `SUInstallationCanceledError` и своего окна не показывает (Sparkle 2.10,
+///    `SPUUIBasedUpdateDriver._abortUpdateWithError`), иначе окон было бы два и в его окне нет ссылки.
 /// 2. Перезапуск после установки ждёт, пока идёт запись (`isBusy`): иначе он оборвал бы встречу.
 ///
 /// Файл собирается и в пробу цепочки обновления (`scripts/update-e2e.sh`) вместе с `UpdatePolicy.swift`.
 public class SparkleUpdateGuard: NSObject {
     public static let errorDomain = "app.mostik.update"
+    /// `SUSparkleErrorDomain` / `SUInstallationCanceledError` из `SUErrors.h`: отмена без окна ошибки.
+    static let sparkleErrorDomain = "SUSparkleErrorDomain"
+    static let sparkleCanceledCode = 4007
     private static let shownKey = "MostikUpdateBlockedShownVersion"
 
     private let hostBundleURL: URL
     private let russian: Bool
     private let isBusy: () -> Bool
-    private let onBlocked: (_ title: String, _ body: String) -> Void
+    private let onBlocked: (_ title: String, _ body: String, _ download: URL?) -> Void
     private var waitTimer: Timer?
 
     public init(hostBundleURL: URL, russian: Bool, isBusy: @escaping () -> Bool = { false },
-                onBlocked: @escaping (_ title: String, _ body: String) -> Void) {
+                onBlocked: @escaping (_ title: String, _ body: String, _ download: URL?) -> Void) {
         self.hostBundleURL = hostBundleURL
         self.russian = russian
         self.isBusy = isBusy
@@ -42,16 +47,20 @@ public class SparkleUpdateGuard: NSObject {
         let verdict = verdict(for: item)
         guard !UpdateRequirement.allowsUpdate(verdict) else { return }
         let version = item.value(forKey: "displayVersionString") as? String ?? ""
-        let message = UpdateRequirement.blockedMessage(verdict, version: version, russian: russian)
+        let download = UpdateRequirement.downloadURL(fileURL: item.value(forKey: "fileURL") as? URL,
+                                                     infoURL: item.value(forKey: "infoURL") as? URL)
+        let message = UpdateRequirement.blockedMessage(verdict, version: version, russian: russian,
+                                                       canDownload: download != nil)
             ?? (title: "Mostik", body: "")
         NSLog("Mostik: обновление \(version) не ставится — \(verdict)")
-        if updateCheck != 0, UserDefaults.standard.string(forKey: Self.shownKey) != version {
+        if updateCheck == 0 || UserDefaults.standard.string(forKey: Self.shownKey) != version {
             UserDefaults.standard.set(version, forKey: Self.shownKey)
-            onBlocked(message.title, message.body)
+            onBlocked(message.title, message.body, download)
         }
-        throw NSError(domain: Self.errorDomain, code: 1, userInfo: [
+        throw NSError(domain: Self.sparkleErrorDomain, code: Self.sparkleCanceledCode, userInfo: [
             NSLocalizedDescriptionKey: message.title,
             NSLocalizedRecoverySuggestionErrorKey: message.body,
+            NSUnderlyingErrorKey: NSError(domain: Self.errorDomain, code: 1),
         ])
     }
 

@@ -31,8 +31,8 @@ public final class SparkleUpdater {
         // С заглушкой вместо ленты Sparkle не запускаем вовсе: ни вопроса про автопроверку, ни запросов в сеть.
         guard case .ready = availability, let framework else { return }
         let delegate = SparkleUpdateGuard(hostBundleURL: bundle.bundleURL, russian: Self.isRussian,
-                                          isBusy: isBusy) { title, body in
-            DispatchQueue.main.async { Self.showAlert(title: title, body: body) }
+                                          isBusy: isBusy) { title, body, download in
+            DispatchQueue.main.async { Self.showAlert(title: title, body: body, download: download) }
         }
         guardDelegate = delegate  // Sparkle держит делегата слабой ссылкой
         controller = Self.makeController(framework: framework, delegate: delegate)
@@ -55,12 +55,20 @@ public final class SparkleUpdater {
         Self.showAlert(title: message.title, body: message.body)
     }
 
-    private static func showAlert(title: String, body: String) {
+    /// `download` — адрес новой версии: тогда в окне кнопки «Скачать» (открывает браузер) и «Позже».
+    private static func showAlert(title: String, body: String, download: URL? = nil) {
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = body
         alert.alertStyle = .informational
+        if let download {
+            let buttons = UpdateRequirement.buttons(russian: isRussian)
+            alert.addButton(withTitle: buttons.download)
+            alert.addButton(withTitle: buttons.later)
+            if alert.runModal() == .alertFirstButtonReturn { NSWorkspace.shared.open(download) }
+            return
+        }
         alert.runModal()
     }
 

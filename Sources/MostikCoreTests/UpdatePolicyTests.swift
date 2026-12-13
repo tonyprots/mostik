@@ -124,9 +124,32 @@ func runUpdateRequirementTests() {
         for ru in [true, false] {
             let m = UpdateRequirement.blockedMessage(verdict, version: "0.2.0", russian: ru)
             check(m != nil && !m!.title.isEmpty && !m!.body.isEmpty, "объяснение для \(verdict) ru=\(ru)")
-            check(m!.body.contains(".dmg"), "объяснение говорит, что делать: поставить .dmg вручную")
+            check(m!.body.contains(ru ? "«Скачать»" : "Download") && m!.body.contains(ru ? "«Программы»" : "Applications"),
+                  "объяснение говорит, что делать: нажать «Скачать» и перетащить в «Программы»")
+            check(!m!.body.contains("страниц") && !m!.body.contains("release page"),
+                  "без «страницы выпуска» — непонятно, где она")
+            let noLink = UpdateRequirement.blockedMessage(verdict, version: "0.2.0", russian: ru, canDownload: false)!
+            check(!noLink.body.contains("«Скачать»") && !noLink.body.contains("Click Download")
+                    && noLink.body.contains("github.com/tonyprots/mostik/releases"),
+                  "без кнопки — адрес, а не «Нажмите «Скачать»», ru=\(ru)")
         }
     }
+    check(UpdateRequirement.blockedMessage(.changed(installed: "a", offered: "b"), version: "0.1.10", russian: true)!
+            .title == "Mostik 0.1.10 нужно установить вручную", "заголовок — что делать, а не про сертификат")
+    check(!UpdateRequirement.blockedMessage(.changed(installed: "a", offered: "b"), version: "0.1.10", russian: true)!
+            .title.contains("сертификат"))
+    equal(UpdateRequirement.blockedMessage(.changed(installed: "a", offered: "b"), version: "", russian: true)?.title,
+          "Mostik нужно установить вручную", "без версии — без двойного пробела")
+
+    // Кнопка «Скачать»: .dmg из ленты, иначе страница версии; только https.
+    let dmg = URL(string: "https://github.com/tonyprots/mostik/releases/download/v0.1.10/Mostik-0.1.10.dmg")!
+    let info = URL(string: "https://github.com/tonyprots/mostik/releases/tag/v0.1.10")!
+    equal(UpdateRequirement.downloadURL(fileURL: dmg, infoURL: info), dmg, ".dmg важнее страницы")
+    equal(UpdateRequirement.downloadURL(fileURL: nil, infoURL: info), info, "без .dmg — страница версии")
+    equal(UpdateRequirement.downloadURL(fileURL: URL(string: "http://127.0.0.1:8000/a.dmg"), infoURL: nil), nil, "http не открываем")
+    equal(UpdateRequirement.downloadURL(fileURL: URL(string: "file:///tmp/a.dmg"), infoURL: info), info, "file:// не открываем")
+    equal(UpdateRequirement.downloadURL(fileURL: nil, infoURL: nil), nil)
+    equal(UpdateRequirement.buttons(russian: true).download, "Скачать")
     check(UpdateRequirement.blockedMessage(.changed(installed: "a", offered: "b"), version: "0.2.0", russian: true)!
             .body.contains("Универсальный доступ"), "объяснение называет разрешения")
     equal(UpdateRequirement.blockedMessage(.same, version: "1", russian: true)?.title, nil)

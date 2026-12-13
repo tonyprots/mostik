@@ -139,31 +139,56 @@ public enum UpdateRequirement {
         verdict == .same
     }
 
-    /// Объяснение, почему обновление не ставится само. `version` — версия из ленты.
+    /// Откуда скачать новую версию для кнопки в окне отказа: `.dmg` из ленты, иначе страница версии.
+    /// Только https — адрес пришёл из сети, и открывать в браузере что попало не нужно.
+    public static func downloadURL(fileURL: URL?, infoURL: URL?) -> URL? {
+        [fileURL, infoURL].compactMap { $0 }.first { $0.scheme?.lowercased() == "https" && $0.host != nil }
+    }
+
+    /// Кнопки окна отказа: скачать новую версию и закрыть окно.
+    public static func buttons(russian: Bool) -> (download: String, later: String) {
+        russian ? ("Скачать", "Позже") : ("Download", "Later")
+    }
+
+    /// Объяснение, почему обновление не ставится само, и что делать по шагам. `version` — версия из ленты;
+    /// `canDownload` — в окне есть кнопка «Скачать» (`downloadURL`), иначе текст отправляет на GitHub.
     public static func blockedMessage(_ verdict: UpdateRequirementVerdict, version: String,
-                                      russian: Bool) -> (title: String, body: String)? {
-        let v = version.isEmpty ? (russian ? "новую версию" : "the new version") : version
+                                      russian: Bool, canDownload: Bool = true) -> (title: String, body: String)? {
+        let v = version.isEmpty ? "" : " \(version)"
+        let get = canDownload
+            ? (russian ? "Нажмите «Скачать»" : "Click Download")
+            : (russian ? "Скачайте новую версию со страницы Mostik на GitHub (github.com/tonyprots/mostik/releases)"
+                       : "Download the new version from Mostik’s GitHub page (github.com/tonyprots/mostik/releases)")
+        let install = russian
+            ? "\(get), откройте скачанный файл и перетащите Mostik в папку «Программы», согласившись заменить старую копию."
+            : "\(get), open the downloaded file and drag Mostik to the Applications folder, replacing the old copy."
+        let permissions = russian
+            ? "Затем включите Mostik заново в Системных настройках → Конфиденциальность и безопасность: «Микрофон», «Универсальный доступ» и «Запись экрана и системного звука»."
+            : "Then turn Mostik back on in System Settings → Privacy & Security: Microphone, Accessibility and Screen & System Audio Recording."
+        let once = russian
+            ? "Это нужно один раз: следующие версии установятся сами."
+            : "You only need to do this once: later versions will install by themselves."
         switch verdict {
         case .same:
             return nil
         case .changed:
             return russian
-                ? ("Mostik \(v) подписан другим сертификатом",
-                   "Если поставить его поверх этой копии, macOS забудет разрешения Mostik: микрофон, Универсальный доступ, «Запись экрана» и звук системы. Поэтому сам Mostik его не ставит. Скачайте .dmg со страницы выпуска, установите вручную и выдайте разрешения заново в Системных настройках → Конфиденциальность и безопасность.")
-                : ("Mostik \(v) is signed with a different certificate",
-                   "Installed over this copy, it would make macOS forget Mostik’s permissions: microphone, Accessibility, Screen Recording and system audio. So Mostik won’t install it by itself. Download the .dmg from the release page, install it manually and grant the permissions again in System Settings → Privacy & Security.")
+                ? ("Mostik\(v) нужно установить вручную",
+                   "Эта копия Mostik подписана не так, как новая версия, поэтому обновиться сама не может. \(install) \(permissions) \(once)")
+                : ("Install Mostik\(v) manually",
+                   "This copy of Mostik is signed differently from the new version, so it can’t update itself. \(install) \(permissions) \(once)")
         case .offeredUnknown:
             return russian
-                ? ("Mostik \(v) не ставится сам",
-                   "Лента обновлений не сообщает, как подписана новая версия, поэтому Mostik не может убедиться, что macOS сохранит его разрешения. Скачайте .dmg со страницы выпуска и установите вручную.")
-                : ("Mostik \(v) won’t install by itself",
-                   "The update feed doesn’t say how the new version is signed, so Mostik can’t make sure macOS keeps its permissions. Download the .dmg from the release page and install it manually.")
+                ? ("Mostik\(v) нужно установить вручную",
+                   "Mostik не смог проверить подпись новой версии и не стал ставить её сам, чтобы macOS не забыла его разрешения. \(install)")
+                : ("Install Mostik\(v) manually",
+                   "Mostik couldn’t check how the new version is signed, so it won’t install it by itself and risk macOS forgetting its permissions. \(install)")
         case .installedUnknown:
             return russian
                 ? ("Эта копия Mostik не обновляется сама",
-                   "У этой сборки нет подписи, по которой macOS узнала бы новую версию, — после обновления разрешения пропали бы. Скачайте .dmg со страницы выпуска и установите вручную.")
+                   "У этой копии нет постоянной подписи, и после обновления macOS забыла бы разрешения Mostik. \(install) \(permissions) \(once)")
                 : ("This copy of Mostik doesn’t update itself",
-                   "This build has no signature macOS could match the new version against, so the permissions would be lost. Download the .dmg from the release page and install it manually.")
+                   "This copy has no stable signature, so after an update macOS would forget Mostik’s permissions. \(install) \(permissions) \(once)")
         }
     }
 }

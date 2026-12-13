@@ -20,6 +20,17 @@ Release или в ленте. Список запрещённых строк (`c
 Отчёт печатает, сколько отпечатков собрано и сколько файлов и слов просмотрено, — «чисто» без этих
 чисел ничего не доказывает.
 
+Что не считается утечкой (иначе проверка срабатывает на любую мелочь — разбор 2026-12-13):
+  • одно отдельное слово из имён, названий событий, услышанного и вариантов словаря: имя без
+    фамилии, «Отзыв», «Клод» ничего не раскрывают, раскрывает сочетание — полное имя, название
+    встречи, фраза. Адрес почты проверяется всегда. Однословный канон словаря (кодовое название)
+    проверяется, если в нём от 5 букв и это не английское слово (через дефис — по частям);
+  • оборот из служебных слов: во фразе-отпечатке нужно хотя бы два слова от 4 букв;
+  • сторонний код в образе: встроенный Python со своими пакетами (`Contents/Resources/python/`)
+    и байткод `__pycache__/*.pyc`, у которого рядом лежит исходник `.py` — проверяется исходник;
+    `_CodeSignature/CodeResources` — список имён и хешей файлов, его пишет codesign.
+    Пропущенное считается в отчёте; пути сборщика в них по-прежнему ищет `check-leaks.sh`.
+
 Разрешённые совпадения — в `.git/info/private-allow` (вне репозитория, по строке на термин или
 фразу): общеизвестные слова из словаря вроде названий программ. Фразы разрешаются целиком.
 Сами личные данные в вывод попадают только как совпавшая строка — вывод не публиковать.
@@ -105,21 +116,29 @@ class Fingerprints:
         self.words += len(tokens)
         for i in range(len(tokens) - self.n + 1):
             window = tokens[i : i + self.n]
-            # Счёт и ряды чисел есть в любом коде: отпечатком считаем фразу хотя бы с двумя словами.
-            if sum(1 for t in window if t.isalpha() and len(t) > 1) >= 2:
+            # Счёт, ряды чисел и обороты из служебных слов («ни на что не влияет») есть в любом тексте:
+            # отпечатком считаем фразу хотя бы с двумя словами от 4 букв.
+            if sum(1 for t in window if t.isalpha() and len(t) >= 4) >= 2:
                 self.phrases.add(digest(window))
 
     def add_short(self, text: str, origin: str) -> None:
-        """Услышанное слово, исправление, вариант словаря. Слишком коротко для отпечатка фразы,
-        поэтому ищем его целиком в кавычках — так примеры и попадают в тесты и комментарии."""
+        """Услышанное, исправление, вариант словаря. Слишком коротко для отпечатка фразы,
+        поэтому ищем его целиком в кавычках — так примеры и попадают в тесты и комментарии.
+        Одно слово не берём: «Станислав» или «Яндексе» в примере ничего не раскрывают."""
         tokens = words(text)
-        if not tokens or len(tokens) > 8 or (len(tokens) == 1 and ordinary(text)):
+        if len(tokens) < 2 or len(tokens) > 8:
             return
         self.shorts.setdefault(" ".join(tokens), origin)
 
-    def add_term(self, term: str, origin: str) -> None:
+    def add_term(self, term: str, origin: str, single: bool = False) -> None:
+        """`single` — одно слово тоже секрет (кодовое название из словаря). Иначе нужно сочетание:
+        имя с фамилией, название из двух слов; адрес почты — всегда."""
         tokens = words(term)
         if not tokens or len(tokens) > 6:
+            return
+        if len(tokens) == 1 and not single:
+            return
+        if "@" not in term and len(tokens) == 1 and (len(tokens[0]) < 5 or ordinary(term)):
             return
         key = " ".join(tokens)
         if len(key) < 3 or key.isdigit():
@@ -209,6 +228,10 @@ def ordinary(term: str) -> bool:
     for raw in WORD.findall(term):
         if re.search(r"\d", raw):
             return False
+        if "-" in raw and not re.search(r"[А-Яа-яЁё]", raw):
+            if not all(ordinary(part) for part in raw.split("-") if part):
+                return False
+            continue
         if re.fullmatch(r"[А-Яа-яЁё'’-]+", raw):
             if raw != raw.lower():
                 return False
@@ -247,7 +270,7 @@ def collect(home: Path, n: int, transcriber: Path | None = TRANSCRIBER_HOME) -> 
         if path.suffix in (".yaml", ".yml") and "glossary" in path.name:
             for term in glossary_terms(path):
                 if not ordinary(term):
-                    fp.add_term(term, "словарь")
+                    fp.add_term(term, "словарь", single=True)
             for alias in glossary_aliases(path):
                 fp.add_short(alias, "вариант словаря")
         if path.name in ("history.jsonl", "learning.json"):
@@ -271,7 +294,7 @@ def collect(home: Path, n: int, transcriber: Path | None = TRANSCRIBER_HOME) -> 
         fp.files += 1
         for term in glossary_terms(path):
             if not ordinary(term):
-                fp.add_term(term, "словарь transcriber")
+                fp.add_term(term, "словарь transcriber", single=True)
     return fp
 
 
@@ -291,6 +314,20 @@ def walk_named(node, key: str = ""):
             yield from walk_named(v, key)
 
 
+def upstream(path: Path, root: Path) -> bool:
+    """Чужое и производное в образе: список файлов от codesign, встроенный Python (python-build-standalone и пакеты из
+    `scripts/vendor-packages.txt`) и байткод, исходник которого лежит рядом и проверяется сам."""
+    parts = path.relative_to(root).parts
+    if parts[-2:] == ("_CodeSignature", "CodeResources"):
+        return True  # список имён и хешей файлов того же приложения, его пишет codesign
+    for i in range(len(parts) - 3):
+        if parts[i].endswith(".app") and parts[i + 1:i + 4] == ("Contents", "Resources", "python"):
+            return True
+    if path.suffix == ".pyc" and path.parent.name == "__pycache__":
+        return (path.parent.parent / (path.name.split(".", 1)[0] + ".py")).is_file()
+    return False
+
+
 class Scan:
     def __init__(self, fp: Fingerprints, allow: set[str]):
         self.fp = fp
@@ -301,6 +338,7 @@ class Scan:
         self.phrase_hits: list[tuple[str, str]] = []
         self.term_hits: Counter = Counter()
         self.term_where: dict[str, str] = {}
+        self.skipped = 0
 
     def text(self, where: str, text: str, binary: bool = False) -> None:
         for line in text.splitlines():
@@ -346,6 +384,9 @@ class Scan:
     def tree(self, root: Path) -> None:
         for path in sorted(root.rglob("*")):
             if path.is_symlink() or not path.is_file() or ".git" in path.relative_to(root).parts:
+                continue
+            if upstream(path, root):
+                self.skipped += 1
                 continue
             self.file(path, str(path.relative_to(root)))
 
@@ -422,7 +463,8 @@ def run(targets: list[str], home: Path, n: int, allow: set[str], min_words: int,
             else:
                 print(f"check-private-data: нет цели {target}", file=sys.stderr)
                 return 2
-    print(f"Просмотрено: файлов и коммитов {scan.files}, слов {scan.words}; разрешённых строк {len(allow)}")
+    print(f"Просмотрено: файлов и коммитов {scan.files}, слов {scan.words}; разрешённых строк {len(allow)}"
+          + (f"; пропущено стороннего кода и байткода с исходником: {scan.skipped}" if scan.skipped else ""))
     if scan.words == 0:
         print("check-private-data: в целях нет ни одного слова — проверено ничего", file=sys.stderr)
         return 2
@@ -465,9 +507,22 @@ def self_test() -> int:
         (home / "history.jsonl").write_text(json.dumps({
             "text": "служебное", "doubts": [{"heard": "шоблон длякейнота", "suggestion": "шаблон для Keynote"}]},
             ensure_ascii=False) + "\n", encoding="utf-8")
+        (home / "people").mkdir()
+        (home / "people" / "stanislav-kukushkin.md").write_text("# Станислав Кукушкин\n", encoding="utf-8")
+        (home / "calendar.json").write_text(json.dumps({"events": [{"title": "Отзыв"}]}, ensure_ascii=False), encoding="utf-8")
         leak, clean, binary, pair = root / "leak", root / "clean", root / "binary", root / "pair"
-        for folder in (leak, clean, binary, pair):
+        person, word, image = root / "person", root / "word", root / "image"
+        for folder in (leak, clean, binary, pair, person, word, image):
             folder.mkdir()
+        (person / "a.md").write_text("Спасибо, Станислав Кукушкин.\n", encoding="utf-8")
+        (word / "a.py").write_text('names = {"станислав": ("стас",)}  # отзыв автора\n', encoding="utf-8")
+        res = image / "Mostik.app" / "Contents" / "Resources"
+        (res / "python" / "lib").mkdir(parents=True)
+        (res / "python" / "lib" / "x.py").write_text("# перенести запуск пилота на вторую неделю\n", encoding="utf-8")
+        (res / "engine" / "__pycache__").mkdir(parents=True)
+        (res / "engine" / "m.py").write_text("x = 1\n", encoding="utf-8")
+        (res / "engine" / "__pycache__" / "m.cpython-314.pyc").write_bytes(
+            b"\x00" + "перенести запуск пилота на вторую неделю".encode())
         (pair / "test.py").write_text('pairs = [("шоблон длякейнота", "x")]  # плагин для почты\n', encoding="utf-8")
         (leak / "test.py").write_text('assert fix("перенести запуск пилота на вторую неделю") == 1\n', encoding="utf-8")
         (clean / "test.py").write_text('assert fix("поправь тест и покажи дифф") == 1\n', encoding="utf-8")
@@ -478,6 +533,9 @@ def self_test() -> int:
             "термин в двоичном файле": run([str(binary)], home, 5, set(), 5, None) == 1,
             "услышанное из истории в кавычках": run([str(pair)], home, 5, set(), 5, None) == 1,
             "разрешённый термин": run([str(binary)], home, 5, {"кракозябрикс"}, 5, None) == 0,
+            "полное имя": run([str(person)], home, 5, set(), 5, None) == 1,
+            "одно имя и однословное событие — не утечка": run([str(word)], home, 5, set(), 5, None) == 0,
+            "встроенный Python и байткод с исходником пропущены": run([str(image)], home, 5, set(), 5, None) == 0,
             "нет данных": run([str(clean)], root / "missing", 5, set(), 5, None) == 2,
             "нет цели": run([str(root / "nothing")], home, 5, set(), 5, None) == 2,
         }

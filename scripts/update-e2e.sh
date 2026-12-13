@@ -212,7 +212,7 @@ grep -c 'H"0000000000000000000000000000000000000000"' "$E2E/other-dr.xml" >/dev/
 serve "$E2E/other-dr.xml" "$DMG011"
 r="$(probe)"; echo "$r"
 sleep 5
-if [ "$(version_of "$INSTALLED")" = 0.1.0 ] && [[ "$r" == "error app.mostik.update"* ]] && ! fetched Mostik-0.1.1; then pass "другое требование подписи — отказ с объяснением, .dmg не скачивался"; else bad "другое требование: $r, версия $(version_of "$INSTALLED"), запросы: $(tr '\n' ' ' < "$E2E/requests.log")"; fi
+if [ "$(version_of "$INSTALLED")" = 0.1.0 ] && [[ "$r" == "blocked "* ]] && ! fetched Mostik-0.1.1; then pass "другое требование подписи — отказ с объяснением, .dmg не скачивался"; else bad "другое требование: $r, версия $(version_of "$INSTALLED"), запросы: $(tr '\n' ' ' < "$E2E/requests.log")"; fi
 
 step "4. Честное обновление 0.1.0 → 0.1.1"
 install_010

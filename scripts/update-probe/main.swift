@@ -71,8 +71,13 @@ final class AutoDriver: NSObject, SPUUserDriver {
 
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
-let delegate = ProbeDelegate(hostBundleURL: hostURL, russian: true, onBlocked: { title, body in
-    print("onBlocked: \(title) — \(body)")
+// Отказ стража: объяснение приходит сюда, а своё окно ошибки Sparkle показать не должен (отмена 4007).
+// Ждём 3 с: если за это время сработает showUpdaterError, итог будет «error …» и шаг провалится.
+let delegate = ProbeDelegate(hostBundleURL: hostURL, russian: true, onBlocked: { title, body, download in
+    print("onBlocked: \(title)")
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+        finish("blocked \(title) | \(body) | \(download?.absoluteString ?? "без ссылки")")
+    }
 })
 let driver = AutoDriver()
 let updater = SPUUpdater(hostBundle: host, applicationBundle: host, userDriver: driver,
