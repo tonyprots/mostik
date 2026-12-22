@@ -89,6 +89,7 @@ def test_run_meeting_names_labels_from_timeline(tmp_path, monkeypatch):
     assert [t.get("label") for t in data["turns"]] == ["Собеседник 1", None, "Собеседник 2"]
     assert data["speaker_names"] == {"Собеседник 1": "Пётр Иванов", "Собеседник 2": "Мария"}
     assert data["speaker_timeline"]["Собеседник 1"]["source"] == "zoom"
+    assert data["speaker_name_sources"] == {"Собеседник 1": "zoom", "Собеседник 2": "zoom"}
     assert "Пётр Иванов" in (out / "transcript.md").read_text(encoding="utf-8")
 
 

@@ -154,9 +154,12 @@ public struct MeetingDone: Codable, Equatable, Sendable {
     public var transcriptJson: String
     public var speakers: Int
     public var seconds: Double
+    /// id команды `meeting`: событие сопоставляется с заданием по нему, а не по порядку очереди.
+    /// Старый движок его не присылает.
+    public var id: Int?
 
     enum CodingKeys: String, CodingKey {
-        case transcriptMd = "transcript_md", transcriptJson = "transcript_json", speakers, seconds
+        case transcriptMd = "transcript_md", transcriptJson = "transcript_json", speakers, seconds, id
     }
 }
 

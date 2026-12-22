@@ -187,6 +187,11 @@ func runGestureDoctorTests() {
     good.microphone = .authorized; good.accessibility = true; good.postEvents = true; good.systemAudio = true
     good.engine = .ready; good.missingModels = []; good.diarizationAvailable = true; good.freeBytes = 50_000_000_000
     good.fnUsage = 1  // fn занята, но клавиша записи — правый ⌥
+    // Без «Записи экрана» — «не проверено» с кнопкой: она по желанию, но без неё нет имён Телемоста и рамки Zoom (VKS-5).
+    let noScreen = Doctor.evaluate(good, russian: true).first { $0.kind == .screenCapture }
+    equal(noScreen?.status, .unknown); equal(noScreen?.fix, .openScreenCapture)
+    check(noScreen?.detail.contains("Телемоста") == true, "не «только для слайдов»")
+    good.screenCapture = true
     let fine = Doctor.evaluate(good, russian: false)
     equal(Doctor.worst(fine), .ok, "всё в порядке")
     good.keyGrabbers = ["Punto Switcher"]

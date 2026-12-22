@@ -1,9 +1,12 @@
 """Папка встречи как контракт (M10): `manifest.json`, `meeting.md`, `transcript.json`, `notes.md`.
 
 Описание для людей и агентов — `docs/meeting-folder.md`, схемы — `docs/schemas/`.
-Этот модуль — единственное место, где движок пишет `manifest.json` и
-`meeting.md`; приложение (Swift) дописывает в манифест свои поля тем же
-правилом слияния: читаем, меняем свои ключи, пишем атомарно.
+Этот модуль — единственное место, где пишется `manifest.json` (ARCH-2: движок —
+единственный писатель), и место, где движок пишет `meeting.md`. Приложение (Swift)
+свои поля в манифест не пишет: оно дописывает патч в журнал `.manifest-outbox.jsonl`
+и шлёт команду `manifest_patch`; журнал разбирает `update_manifest` под замком
+(`manifest_outbox.py`). Чтение (`read_manifest`) накладывает ещё не разобранные
+патчи журнала, так что MCP, CLI и список встреч видят их сразу.
 
 Правила, на которые опираются чужие модули (MCP, CLI, хуки):
 
@@ -22,21 +25,32 @@
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as _dt
 import fcntl
 import hashlib
 import json
+import logging
 import os
 import threading
 import re
+import time
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from . import manifest_outbox
+
 SCHEMA = "mostik.meeting"
-VERSION = 1
+# 2 — статус расшифровки `cancelled` вместо `failed` + `code: cancelled` (миграция при чтении).
+VERSION = 2
 TRANSCRIPT_SCHEMA = "mostik.transcript"
 
 MANIFEST = "manifest.json"
+# ARCH-2: межпроцессный замок чтения-слияния-записи манифеста. То же имя у приложения
+# (`MeetingFolder.lockName`): flock на этом файле держат оба процесса. Файл служебный и скрытый —
+# сканеры встреч, архив и экспорт его не берут.
+MANIFEST_LOCK_FILE = ".manifest.lock"
+MANIFEST_LOCK_WAIT = 2.0  # секунды; дольше чужой процесс манифест не держит — пишем без замка
 MEETING_MD = "meeting.md"
 NOTES_MD = "notes.md"
 TRANSCRIPT_JSON = "transcript.json"
@@ -45,8 +59,10 @@ SUMMARY_MD = "summary.md"
 NOTES_JSON = "notes.json"
 
 RECORDING_STATES = ("recording", "complete", "recovered", "incomplete")
-TRANSCRIPT_STATES = ("pending", "processing", "done", "failed", "missing")
-AUDIO_RE = re.compile(r"^(mic|system)(\.\d+)?\.wav$")
+TRANSCRIPT_STATES = ("pending", "processing", "done", "failed", "cancelled", "missing")
+CANCELLED = "cancelled"
+# REC-8: после расшифровки дорожки могут лежать как `.flac` или `.caf` (`audio_store`).
+AUDIO_RE = re.compile(r"^(mic|system)(\.\d+)?\.(wav|flac|caf)$")
 SENSITIVE_LINE = re.compile(r"^sensitive:\s*(true|false|yes|no|on|off)\s*$", re.I | re.M)
 DECISION_RE = re.compile(
     r"^\s*(решил[иа]?|решено|договорил[ии]сь|согласовал[иа]?|утвердил[иа]?|приняли решение|"
@@ -97,8 +113,23 @@ def read_json(path: Path) -> Any:
         return None
 
 
-# MIGRATIONS[n] переводит манифест версии n в n+1. Пока шагов нет: версия 1 — первая (выпуск 0.1.0).
-MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {}
+def _cancelled_status(data: dict[str, Any]) -> dict[str, Any]:
+    """1 → 2: отменённая расшифровка была `failed` + `code: cancelled`, теперь — свой статус `cancelled`.
+
+    Версия 1 при отмене повтора оставляла прежнюю расшифровку, и список показывал встречу готовой.
+    Если `transcript.json` в папке был (`files.transcript_json`), встреча так и остаётся `done`:
+    обновление не прячет текст, который человек видел. Иначе — `cancelled`.
+    """
+    transcript = data.get("transcript")
+    if isinstance(transcript, dict) and transcript.get("status") == "failed" and transcript.get("code") == CANCELLED:
+        files = data.get("files") if isinstance(data.get("files"), dict) else {}
+        status = "done" if files.get("transcript_json") else CANCELLED
+        data = {**data, "transcript": {**transcript, "status": status, "code": None, "error": None}}
+    return data
+
+
+# MIGRATIONS[n] переводит манифест версии n в n+1. Версия 1 — первая (выпуск 0.1.0).
+MIGRATIONS: dict[int, Callable[[dict[str, Any]], dict[str, Any]]] = {1: _cancelled_status}
 
 
 def upgrade_manifest(data: dict[str, Any]) -> dict[str, Any]:
@@ -121,11 +152,49 @@ def upgrade_manifest(data: dict[str, Any]) -> dict[str, Any]:
 
 
 _MANIFEST_LOCK = threading.RLock()
+_TRANSCRIPT_LOCKS: dict[str, threading.RLock] = {}
+_TRANSCRIPT_LOCKS_GUARD = threading.Lock()
+
+
+def transcript_lock(folder: Path) -> threading.RLock:
+    """Замок чтения-правки-записи `transcript.json` одной встречи между потоками движка.
+
+    Финал расшифровки, `meeting_retitled` и правка говорящих пишут один файл из разных потоков:
+    без замка правка, прочитавшая старый документ, записала бы его поверх новой расшифровки.
+    Порядок: этот замок, потом замок манифеста — не наоборот.
+    """
+    key = os.path.abspath(os.fspath(folder))
+    with _TRANSCRIPT_LOCKS_GUARD:
+        return _TRANSCRIPT_LOCKS.setdefault(key, threading.RLock())
+
+
+def _read_manifest_file(folder: Path) -> dict[str, Any] | None:
+    """Только `manifest.json`, без ждущих патчей журнала (для записи)."""
+    data = read_json(manifest_path(folder))
+    return upgrade_manifest(data) if isinstance(data, dict) else None
 
 
 def read_manifest(folder: Path) -> dict[str, Any] | None:
-    data = read_json(manifest_path(folder))
-    return upgrade_manifest(data) if isinstance(data, dict) else None
+    """Манифест для чтения: файл плюс ещё не разобранные патчи журнала приложения (ARCH-2).
+
+    Манифеста нет, а журнал есть (приложение записало встречу, пока движок не работал) — базовый
+    манифест с патчами. Манифест битый — None, как раньше: журнал поверх него не накладываем.
+    """
+    folder = Path(folder)
+    # Журнал читается ДО файла: строку, которую движок разберёт между двумя чтениями, новый файл уже
+    # содержит (и её id в `outbox_applied` — фильтр снимет повтор). В обратном порядке читатель мог
+    # получить старый файл и уже пустой журнал и не увидеть, например, «Только на этом Mac».
+    journal = manifest_outbox.read_entries(folder)
+    current = _read_manifest_file(folder)
+    if not journal:
+        return current
+    if current is None and _has_unreadable_manifest(folder):
+        return None
+    start = current if current is not None else base_manifest(folder)
+    entries = manifest_outbox.pending(folder, start, entries=journal)
+    if not entries:
+        return current
+    return manifest_outbox.overlay(start, entries, deep_merge)
 
 
 def write_json_atomic(path: Path, data: Any) -> None:
@@ -172,16 +241,108 @@ def base_manifest(folder: Path) -> dict[str, Any]:
     }
 
 
-def update_manifest(folder: Path, patch: dict[str, Any]) -> dict[str, Any]:
-    """Прочитать (или создать), слить `patch`, записать атомарно. Возвращает итог."""
+@contextlib.contextmanager
+def manifest_file_lock(folder: Path, *, wait: float | None = None):
+    """flock на `<папка>/.manifest.lock` (ARCH-2): приложение и движок не теряют патчи друг друга.
+
+    Замок рекомендательный, ожидание ограничено `wait` (по умолчанию `MANIFEST_LOCK_WAIT`): зависший
+    чужой процесс не должен останавливать расшифровку. Не дождались или файл замка не открыть — пишем
+    без замка и оставляем предупреждение в логе. Отдаёт True, если замок взят.
+    """
+    wait = MANIFEST_LOCK_WAIT if wait is None else wait
+    fd = None
+    try:
+        fd = os.open(Path(folder) / MANIFEST_LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
+    except OSError as error:
+        logging.getLogger(__name__).warning("manifest lock unavailable (%s); writing without lock", error.strerror)
+    locked = False
+    if fd is not None:
+        deadline = time.monotonic() + max(0.0, wait)
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                locked = True
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    logging.getLogger(__name__).warning(
+                        "manifest lock busy for %.1fs; writing without lock", wait)
+                    break
+                time.sleep(0.02)
+            except OSError as error:
+                logging.getLogger(__name__).warning("manifest lock failed (%s); writing without lock", error.strerror)
+                break
+    try:
+        yield locked
+    finally:
+        if fd is not None:
+            if locked:
+                with contextlib.suppress(OSError):
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+
+
+def update_manifest(folder: Path, patch: dict[str, Any], *, replace: Iterable[str] = (),
+                    patch_id: str | None = None) -> dict[str, Any]:
+    """Прочитать (или создать), применить ждущие патчи журнала приложения, слить `patch`, записать атомарно.
+
+    `replace` — ключи верхнего уровня `patch`, которые заменяются целиком. `patch_id` — id патча
+    приложения (`manifest_patch`): если он уже применён или ждёт в журнале, `patch` второй раз не
+    накладывается. Возвращает итог.
+    """
     folder = Path(folder)
-    with _MANIFEST_LOCK:  # чтение-слияние-запись целиком: потоки движка не теряют патчи друг друга
-        return _update_manifest(folder, patch)
+    # Чтение-слияние-запись целиком: RLock — между потоками движка, flock — с журналом приложения (ARCH-2).
+    with _MANIFEST_LOCK, manifest_file_lock(folder):
+        return _update_manifest(folder, patch, replace=replace, patch_id=patch_id)
 
 
-def _update_manifest(folder: Path, patch: dict[str, Any]) -> dict[str, Any]:
-    current = read_manifest(folder) or base_manifest(folder)
-    merged = deep_merge(current, patch)
+def flush_outbox(folder: Path) -> dict[str, Any] | None:
+    """Разобрать журнал приложения, если он есть. Возвращает манифест, None — журнала нет или манифест битый."""
+    folder = Path(folder)
+    if not manifest_outbox.has_outbox(folder):
+        return None
+    with _MANIFEST_LOCK, manifest_file_lock(folder):
+        current = _read_manifest_file(folder)
+        if current is None and _has_unreadable_manifest(folder):
+            _update_manifest(folder, {})  # битый не чиним: копия .bad, журнал ждёт, пока человек разберётся
+            return None
+        if not manifest_outbox.pending(folder, current):
+            # Всё уже применено (упали между записью манифеста и вычёркиванием) — только убрать строки.
+            manifest_outbox.drop_applied(folder, manifest_outbox.applied_ids(current))
+            return current
+        return _update_manifest(folder, {})
+
+
+def _update_manifest(folder: Path, patch: dict[str, Any], *, replace: Iterable[str] = (),
+                     patch_id: str | None = None) -> dict[str, Any]:
+    current = _read_manifest_file(folder)
+    if current is None and _has_unreadable_manifest(folder):
+        # Как MeetingFolder.update в приложении: поверх битого не пишем — базовый стёр бы название
+        # и пометку «Только на этом Mac». Копия — manifest.json.bad, результат — пустой словарь.
+        try:
+            raw = manifest_path(folder).read_bytes()
+            bad = manifest_path(folder).with_name(manifest_path(folder).name + ".bad")
+            if bad.is_file() and bad.read_bytes() == raw:
+                return {}
+            tmp = bad.with_name(f".{bad.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+            tmp.write_bytes(raw)
+            tmp.replace(bad)
+        except OSError:
+            pass
+        return {}
+    current = current or base_manifest(folder)
+    entries = manifest_outbox.pending(folder, current)
+    applied = [entry["id"] for entry in entries]
+    merged = manifest_outbox.overlay(current, entries, deep_merge)
+    already = patch_id is not None and (patch_id in applied or patch_id in manifest_outbox.applied_ids(current))
+    if not already:
+        if patch_id is None:
+            patch = _keep_manual_title(merged, patch)
+        merged = manifest_outbox.apply_patch(merged, patch, replace, deep_merge)
+        if patch_id is not None:
+            applied.append(patch_id)
+    merged = _keep_previous_on_cancel(folder, current, merged)
+    merged = manifest_outbox.remember_applied(merged, applied)
     merged["schema"] = SCHEMA
     merged["version"] = max(VERSION, int(merged.get("version") or VERSION))
     merged["id"] = folder.name
@@ -189,7 +350,32 @@ def _update_manifest(folder: Path, patch: dict[str, Any]) -> dict[str, Any]:
     merged.setdefault("audio", {})["files"] = audio_files(folder)
     merged["updated_at"] = now_iso()
     write_json_atomic(manifest_path(folder), merged)
+    if entries:
+        # Манифест с id уже на диске: упадём здесь — следующий разбор эти строки пропустит.
+        manifest_outbox.drop_applied(folder, applied)
     return merged
+
+
+def _keep_manual_title(current: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    """Патч самого движка не перебивает название, введённое человеком (`title_source: manual`).
+
+    Приложение кладёт переименование в журнал, а движок мог прочитать манифест до этой строки
+    (`after_transcript`, тема из сводки) — под замком записи журнал уже наложен, и решение
+    принимается здесь. Явная смена на ручной источник (миграция `user`) проходит.
+    """
+    if not title_is_manual(current) or not ({"title", "title_source"} & patch.keys()):
+        return patch
+    if patch.get("title_source") in MANUAL_TITLE_SOURCES:
+        return patch
+    return {key: value for key, value in patch.items() if key not in ("title", "title_source")}
+
+
+def _has_unreadable_manifest(folder: Path) -> bool:
+    """Файл манифеста есть и не пустой, но словарём не читается (обрезан, правили руками)."""
+    try:
+        return manifest_path(folder).stat().st_size > 0
+    except OSError:
+        return False
 
 
 def present_files(folder: Path) -> dict[str, str]:
@@ -455,8 +641,10 @@ def _digest(text: str) -> str:
 def write_meeting_md(folder: Path, manifest: dict[str, Any] | None = None) -> Path:
     """Перегенерировать `meeting.md`; правку человека сохранить рядом, его `sensitive: true` — уважать."""
     folder = Path(folder)
-    manifest = manifest or read_manifest(folder) or base_manifest(folder)
     path = folder / MEETING_MD
+    if not manifest and read_manifest(folder) is None and _has_unreadable_manifest(folder):
+        return path  # манифест битый: не перегенерировать шапку без пометки «Только на этом Mac»
+    manifest = manifest or read_manifest(folder) or base_manifest(folder)
     if path.is_file():
         old = path.read_text(encoding="utf-8")
         generated = (manifest.get("generated") or {}).get("meeting_md_sha1")
@@ -542,25 +730,145 @@ def speaker_count(transcript: dict[str, Any] | list[Any]) -> int:
     })
 
 
+# Названия, введённые человеком: `manual` пишет окно встречи, `user` — прежнее имя того же значения.
+MANUAL_TITLE_SOURCES = ("manual", "user")
+
+
+def title_is_manual(manifest: dict[str, Any] | None) -> bool:
+    return bool(manifest) and (manifest or {}).get("title_source") in MANUAL_TITLE_SOURCES
+
+
+def calendar_overrides(folder: Path, title: str | None, attendees: Any) -> tuple[str | None, Any]:
+    """Название и участники из команды `meeting` против манифеста на момент расшифровки.
+
+    Команда уходит в очередь при остановке записи, а человек мог успеть переименовать встречу,
+    снять событие («Не эта встреча»), не ответить на «Это …?» или выбрать другое событие. Манифест
+    в этих случаях главнее; в обычной встрече (событие найдено и не тронуто) всё как в команде.
+    """
+    manifest = read_manifest(Path(folder)) or {}
+    calendar = manifest.get("calendar") if isinstance(manifest.get("calendar"), dict) else None
+    detached = bool(manifest.get("calendar_detached")) or isinstance(manifest.get("calendar_suggestion"), dict)
+    if detached and not calendar:
+        title, attendees = None, []
+    elif calendar and calendar.get("match") == "manual":
+        title = calendar.get("title") or title
+        attendees = manifest.get("attendees") or []
+    elif calendar and not title and not attendees:
+        # Продолжение записи (REC-6 после падения, «Продолжить»): событие решено при первом старте и лежит
+        # в манифесте, а команда пришла без него.
+        title = calendar.get("title") or None
+        attendees = manifest.get("attendees") or []
+    if title_is_manual(manifest) and manifest.get("title"):
+        title = manifest["title"]
+    return title, attendees
+
+
+def _calendar_people(manifest: dict[str, Any]) -> list[str] | None:
+    """Участники события по манифесту, если событие решено человеком: снято — [], выбрано — его люди.
+
+    None — событие не трогали, участники в расшифровке остаются как есть.
+    """
+    calendar = manifest.get("calendar") if isinstance(manifest.get("calendar"), dict) else None
+    if not calendar and (manifest.get("calendar_detached") or isinstance(manifest.get("calendar_suggestion"), dict)):
+        return []
+    if calendar and calendar.get("match") == "manual":
+        people = []
+        for item in manifest.get("attendees") or []:
+            name = " ".join(str((item.get("name") if isinstance(item, dict) else item) or "").split())
+            if name and name not in people:
+                people.append(name)
+        return people
+    return None
+
+
+def _sync_calendar_people(document: dict[str, Any], manifest: dict[str, Any]) -> bool:
+    """Снятое или заменённое событие: участники расшифровки и имена, подставленные по календарю.
+
+    Имена с источником `calendar` (догадка по приглашённым, M2) снимаются, если такого человека в событии
+    больше нет: метка снова «Собеседник N». Имена из ВКС и введённые человеком не трогаем. True — изменилось.
+    """
+    from . import meeting_speakers
+
+    people = _calendar_people(manifest)
+    if people is None:
+        return False
+    changed = False
+    if list(document.get("attendees") or []) != people:
+        document["attendees"] = people
+        changed = True
+    names = dict(document.get("speaker_names") or {})
+    sources = dict(document.get("speaker_name_sources") or {})
+    stale = [label for label, source in sources.items() if source == "calendar" and names.get(label) not in people]
+    for label in stale:
+        names.pop(label, None)
+        sources.pop(label, None)
+    if stale:
+        document["speaker_names"] = names
+        document["speaker_name_sources"] = sources
+        for label in stale:
+            meeting_speakers._redisplay(document, label)
+        changed = True
+    return changed
+
+
+def sync_title(folder: Path) -> dict[str, Any]:
+    """Название поменяли в окне встречи: `transcript.json`, `transcript.md` и `meeting.md` — по манифесту.
+
+    Индекс «Спросить» и поиск берут название из `transcript.json` и перечитывают его по mtime, MCP и архив —
+    из манифеста. Встреча без расшифровки получает только `meeting.md`, если он уже есть.
+    """
+    from . import meeting_speakers
+
+    folder = Path(folder)
+    with transcript_lock(folder):
+        return _sync_title(folder, meeting_speakers)
+
+
+def _sync_title(folder: Path, meeting_speakers: Any) -> dict[str, Any]:
+    manifest = read_manifest(folder)
+    if manifest is None:
+        return {"title": None, "title_source": None}
+    title = manifest.get("title") or None
+    document = read_json(folder / TRANSCRIPT_JSON)
+    if isinstance(document, dict) and isinstance(document.get("turns"), list):
+        changed = _sync_calendar_people(document, manifest)
+        if document.get("title") != title:
+            document["title"] = title
+            changed = True
+        if changed:
+            meeting_speakers.save(folder, document)
+        else:
+            write_meeting_md(folder)
+    elif (folder / MEETING_MD).is_file():
+        write_meeting_md(folder)
+    return {"title": title, "title_source": manifest.get("title_source")}
+
+
 def after_transcript(folder: Path, payload: dict[str, Any], transcript: dict[str, Any]) -> dict[str, Any]:
     """Расшифровка готова: манифест, `notes.md` (пометки), `meeting.md`."""
     folder = Path(folder)
     patch: dict[str, Any] = {
         # `code` пишется всегда: `diarization_unavailable` — расшифровано без разделения по голосам,
         # повтор с fluidaudiocli код снимает.
+        # `previous` — снимок прошлой расшифровки на время повтора; новая готова — он больше не нужен.
         "transcript": {"status": "done", "error": None, "finished_at": now_iso(), "speaker_count": speaker_count(transcript),
-                       "code": (transcript.get("diarization") or {}).get("code")},
+                       "code": (transcript.get("diarization") or {}).get("code"), "previous": None},
         "duration_seconds": transcript.get("duration_seconds"),
         "language": transcript.get("language"),
     }
     title = transcript.get("title")
-    if title:
+    current = read_manifest(folder) or {}
+    # Событие сняли, пока шла расшифровка (название и участники уже прочитаны `calendar_overrides`):
+    # от события в манифест ничего не возвращаем, расшифровку поправит `sync_title` ниже.
+    people = _calendar_people(current)
+    # Название, введённое человеком в окне встречи, не перебивает ни событие, ни очередь расшифровки.
+    if title and not title_is_manual(current) and people != []:
         patch["title"] = title
-        patch["title_source"] = (read_manifest(folder) or {}).get("title_source") or "calendar"
+        patch["title_source"] = current.get("title_source") or "calendar"
         if patch["title_source"] == "default":
             patch["title_source"] = "calendar"
     attendees = payload.get("attendees")
-    if attendees:
+    if attendees and people is None:
         patch["attendees"] = [
             {"name": item.get("name"), "self": bool(item.get("self"))} if isinstance(item, dict)
             else {"name": str(item), "self": False}
@@ -575,7 +883,12 @@ def after_transcript(folder: Path, payload: dict[str, Any], transcript: dict[str
     language = "en" if manifest.get("language") == "en" else "ru"
     ensure_notes_md(folder, manifest.get("title") or default_title(manifest, language),
                     agenda=payload.get("agenda") or [], marks=transcript.get("marks") or [], language=language)
-    write_meeting_md(folder)
+    # Переименовали или сняли событие, пока шла расшифровка: `meeting_retitled` тогда не нашёл
+    # `transcript.json`, поэтому расшифровка сверяется с манифестом здесь.
+    if (title_is_manual(manifest) and (manifest.get("title") or None) != title) or people is not None:
+        sync_title(folder)
+    else:
+        write_meeting_md(folder)
     return read_manifest(folder) or manifest
 
 
@@ -586,11 +899,77 @@ def transcript_failed(folder: Path, error: str, code: str | None = None) -> None
                                             "finished_at": now_iso()}})
 
 
+def transcript_cancelled(folder: Path) -> None:
+    """Расшифровку отменили (ARCH-4, решение 6): свой статус, а не сбой.
+
+    Ничего не удаляется: звук на месте, файлы прошлой расшифровки (если это был повтор) не тронуты —
+    `transcript.json` и `transcript.md` пишутся только в самом конце прогона, после последней
+    точки отмены. Снимок прошлого блока `transcript.previous` остаётся: по нему приложение
+    возвращает прежнюю расшифровку. Восстановление брошенных встреч `cancelled` не подхватывает.
+    """
+    update_manifest(folder, {"transcript": {"status": CANCELLED, "error": None, "code": None,
+                                            "cancelled_at": now_iso(), "finished_at": now_iso()}})
+
+
+def has_previous_transcript(folder: Path, manifest: dict[str, Any] | None = None) -> bool:
+    """После отмены можно вернуть прежнюю расшифровку: статус `cancelled`, а `transcript.json` на месте.
+
+    Сам файл — главный признак: движок пишет его только в самом конце удачного прогона, после последней
+    точки отмены, значит у отменённой встречи он всегда от прошлой готовой расшифровки. Снимок
+    `transcript.previous` нужен для полей блока; его может не быть (отмена из очереди в старой сборке,
+    миграция) — тогда блок собирается из `transcript.json` (`previous_snapshot`).
+    """
+    manifest = read_manifest(folder) if manifest is None else manifest
+    transcript = (manifest or {}).get("transcript")
+    return (isinstance(transcript, dict) and transcript.get("status") == CANCELLED
+            and (Path(folder) / TRANSCRIPT_JSON).is_file())
+
+
+def previous_snapshot(folder: Path, block: dict[str, Any] | None) -> dict[str, Any]:
+    """Блок «прежняя готовая расшифровка» для `transcript.previous` (решение 6).
+
+    Блок уже `done` — он сам. Иначе (повтор после «Продолжить запись», где статус стал `pending`;
+    отмена без снимка) — поля из блока плюс то, что известно по `transcript.json`.
+    """
+    block = {key: value for key, value in (block or {}).items() if key not in ("previous", "cancelled_at")}
+    if block.get("status") == "done":
+        return block
+    transcript = read_json(Path(folder) / TRANSCRIPT_JSON)
+    transcript = transcript if isinstance(transcript, dict) else {}
+    diarization = transcript.get("diarization") if isinstance(transcript.get("diarization"), dict) else {}
+    block.pop("started_at", None)
+    return {**block, "status": "done", "error": None, "code": diarization.get("code"),
+            "speaker_count": speaker_count(transcript) or block.get("speaker_count") or 0}
+
+
+def _keep_previous_on_cancel(folder: Path, before: dict[str, Any] | None, merged: dict[str, Any]) -> dict[str, Any]:
+    """Отмена любым путём (идущий прогон, снятие из очереди, патч приложения) не теряет прежнюю расшифровку.
+
+    Если итог — `cancelled`, снимка `previous` нет, а `transcript.json` лежит, снимок делается здесь,
+    из блока до этой записи. Так отмена повтора, который ещё ждал в очереди (до `transcript_started`),
+    оставляет кнопку «Вернуть прежнюю расшифровку».
+    """
+    block = merged.get("transcript")
+    if not isinstance(block, dict) or block.get("status") != CANCELLED or isinstance(block.get("previous"), dict):
+        return merged
+    if not (Path(folder) / TRANSCRIPT_JSON).is_file():
+        return merged
+    prior = (before or {}).get("transcript")
+    prior = prior if isinstance(prior, dict) else block
+    return {**merged, "transcript": {**block, "previous": previous_snapshot(folder, prior)}}
+
+
 def transcript_started(folder: Path) -> dict[str, Any]:
     current = read_manifest(folder) or {}
-    attempts = int((current.get("transcript") or {}).get("attempts") or 0) + 1
-    return update_manifest(folder, {"transcript": {"status": "processing", "attempts": attempts, "code": None,
-                                                   "started_at": now_iso()}})
+    block = current.get("transcript") if isinstance(current.get("transcript"), dict) else {}
+    attempts = int(block.get("attempts") or 0) + 1
+    patch: dict[str, Any] = {"status": "processing", "attempts": attempts, "code": None, "started_at": now_iso()}
+    if not isinstance(block.get("previous"), dict) and (Path(folder) / TRANSCRIPT_JSON).is_file():
+        # Повтор при лежащей расшифровке (готовая встреча или «Продолжить запись», где статус уже `pending`):
+        # запомнить прежнюю, чтобы отмена могла её вернуть (решение 6). Снимок уже есть (повтор после
+        # отмены) — остаётся прежним, слияние его не трогает.
+        patch["previous"] = previous_snapshot(folder, block)
+    return update_manifest(folder, {"transcript": patch})
 
 
 def after_ai(folder: Path) -> None:
@@ -611,10 +990,15 @@ def after_ai(folder: Path) -> None:
 def looks_like_meeting(folder: Path) -> bool:
     if not folder.is_dir() or folder.name.startswith("."):
         return False
-    return bool(audio_files(folder)) or (folder / TRANSCRIPT_JSON).is_file() or (folder / MANIFEST).is_file()
+    return (bool(audio_files(folder)) or (folder / TRANSCRIPT_JSON).is_file() or (folder / MANIFEST).is_file()
+            or manifest_outbox.has_outbox(folder))
 
 
 def wav_seconds(path: Path) -> float:
+    if path.suffix.lower() != ".wav":
+        from . import audio_store
+
+        return audio_store.seconds(path)
     try:
         size = path.stat().st_size
     except OSError:
@@ -629,7 +1013,12 @@ def migrate_folder(folder: Path) -> bool:
     if not looks_like_meeting(folder):
         return False
     changed = False
-    manifest = read_manifest(folder)
+    # Патчи, которые приложение записало, пока движок не работал (ARCH-2), — до разбора папки.
+    if flush_outbox(folder) is not None:
+        changed = True
+    manifest = _read_manifest_file(folder)
+    if manifest is None and _has_unreadable_manifest(folder):
+        return False  # битый манифест не чиним базовым (update_manifest): решает человек, копия — .bad
     transcript_info = (manifest or {}).get("transcript")
     missing_count = not isinstance(transcript_info, dict) or not isinstance(transcript_info.get("speaker_count"), int)
     has_notes = (folder / NOTES_MD).is_file()

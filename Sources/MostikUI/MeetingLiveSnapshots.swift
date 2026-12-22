@@ -43,6 +43,23 @@ extension Snapshots {
             write(MainWindowView(model: memory, entry: nil, meeting: "m4"), "main-meetings-voice-memory" + suffix, dir,
                   width: 1080, height: 700, dark: dark)
 
+            // Решение 6: расшифровку отменили посреди повтора — «Вернуть прежнюю» и «Расшифровать снова».
+            let cancelled = demoModel()
+            cancelled.selectedTab = .meetings
+            if let index = cancelled.meetings.firstIndex(where: { $0.id == "m4" }) {
+                cancelled.meetings[index].state = .failed(EngineErrorText.short(code: MeetingCancel.code, message: ""))
+                cancelled.meetings[index].failureCode = MeetingCancel.code
+                cancelled.meetings[index].hasPreviousTranscript = true
+            }
+            write(MainWindowView(model: cancelled, entry: nil, meeting: "m4"), "main-meetings-cancelled" + suffix, dir,
+                  width: 1080, height: 700, dark: dark)
+
+            // Решение 6: отменённая диктовка — «Вставить», «Копировать», «Восстановить в историю».
+            let dictation = demoModel()
+            dictation.history[0].outcome = HistoryEntry.cancelledOutcome
+            write(MainWindowView(model: dictation, entry: dictation.history[0].id, meeting: nil), "main-history-cancelled" + suffix, dir,
+                  width: 1080, height: 700, dark: dark)
+
             // W16, W17, W18: готовая встреча — «Продолжить запись», фильтр по говорящему, «Слушать с…», итог правки.
             let repair = demoModel()
             repair.selectedTab = .meetings

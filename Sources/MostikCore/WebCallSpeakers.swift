@@ -139,16 +139,18 @@ public enum WebCallSpeakers {
 
     /// Классы Meet в Chrome — по дереву с реального звонка (открытый проект seashell, MIT).
     /// Классы Meet генерируются сборкой и меняются с обновлениями: сломается — снять дерево заново.
+    /// Классы и подписи — из реестра селекторов (`CallSelectors`, VKS-3).
     enum MeetClass {
-        static let tile = "oZRSLe"
-        static let nameSlot = ["XEazBc", "adnwBd"]
-        static let signal = ["DYfzY", "cYKTje"]
+        /// Плитка участника: любой из классов (обычно один).
+        static let tile = CallSelectors.current.values(CallSelectors.meetTile)
+        static let nameSlot = CallSelectors.current.values(CallSelectors.meetNameSlot)
+        static let signal = CallSelectors.current.values(CallSelectors.meetSignal)
         /// Один из них у значка — человек говорит.
-        static let speaking = ["Oaajhc", "HX2H7", "wEsLMd", "OgVli"]
+        static let speaking = CallSelectors.current.values(CallSelectors.meetSpeaking)
     }
 
-    static let meetSelfMarkers = ["(you)", "(вы)"]
-    static let meetPeopleLabels = ["participants", "участники"]
+    static let meetSelfMarkers = CallSelectors.current.values(CallSelectors.meetSelf)
+    static let meetPeopleLabels = CallSelectors.current.values(CallSelectors.meetPeopleList)
 
     static func meet(_ root: Node) -> ZoomSpeakers.Snapshot {
         let nodes = root.all
@@ -156,10 +158,11 @@ public enum WebCallSpeakers {
         let isSpeaking: (Node) -> Bool = { node in isSignal(node) && MeetClass.speaking.contains(where: node.has) }
         var tiles: [ZoomSpeakers.Tile] = []
         var boundSpeaking = 0
-        for tile in nodes where tile.role == "AXGroup" && tile.has(MeetClass.tile) {
+        let isTile: (Node) -> Bool = { node in MeetClass.tile.contains(where: node.has) }
+        for tile in nodes where tile.role == "AXGroup" && isTile(tile) {
             let contents = tile.all
             // Плитка внутри плитки — это контейнер раскладки, не участник.
-            guard contents.filter({ $0.has(MeetClass.tile) }).count == 1 else { continue }
+            guard contents.filter(isTile).count == 1 else { continue }
             let slots = contents.filter { $0.role == "AXGroup" && MeetClass.nameSlot.allSatisfy($0.has) }
             guard slots.count == 1, let name = single(slots[0].texts) else { continue }
             let signals = contents.filter(isSignal)
@@ -193,14 +196,14 @@ public enum WebCallSpeakers {
     /// Признак говорящего в веб-клиенте Телемоста — обводка плитки, класс `rootStroke_<хеш>`
     /// (разведка Vexa через Playwright, github.com/Vexa-ai/vexa/pull/1735). Через Accessibility
     /// пока не проверено: дерево страницы на звонке ещё не снято. Имя — ближайший текст плитки.
-    static let telemostSpeakingPrefix = "rootStroke"
+    static let telemostSpeakingPrefixes = CallSelectors.current.values(CallSelectors.telemostSpeakingPrefix)
     /// На сколько уровней вверх от обводки искать подпись с именем.
     static let telemostNameDepth = 4
 
     static func telemost(_ root: Node) -> ZoomSpeakers.Snapshot {
         var tiles: [ZoomSpeakers.Tile] = []
         func walk(_ node: Node, _ path: [Node]) {
-            if node.hasPrefix(telemostSpeakingPrefix) {
+            if telemostSpeakingPrefixes.contains(where: node.hasPrefix) {
                 // Обводка — рамка поверх плитки: имя ищем в ней самой и выше, у ближайшего предка с текстом.
                 for ancestor in ([node] + path.reversed()).prefix(telemostNameDepth + 1) {
                     let texts = ancestor.texts

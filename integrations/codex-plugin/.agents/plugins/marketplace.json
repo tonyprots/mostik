@@ -1,0 +1,20 @@
+{
+  "name": "mostik",
+  "interface": {
+    "displayName": "Mostik"
+  },
+  "plugins": [
+    {
+      "name": "mostik",
+      "source": {
+        "source": "local",
+        "path": "./mostik"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

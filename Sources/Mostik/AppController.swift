@@ -66,6 +66,9 @@ final class AppController {
     private var speakerObserver: CallSpeakerObserver?
     /// Событие календаря, которое шло при начале записи встречи.
     private var meetingEvent: CalendarEvent?
+    /// Событие записи решено (снято, выбрано человеком, исправлено по коду звонка или висит вопрос
+    /// «Это …?»): при остановке событие по времени заново не подбирается.
+    private var meetingCalendarSettled = false
 
     /// Текущая диктовка.
     private struct Session {
@@ -148,30 +151,12 @@ final class AppController {
     /// «Локально» нажато до первого согласия (M4): запись начнёт `acknowledgeConsent` — с тем же флагом.
     private var pendingMeetingSensitive = false
     private var pendingRoomMeeting = false
-    /// Встреча, отправленная движку. Параметры храним, чтобы повторить после перезапуска движка.
-    private struct MeetingJob {
-        var command: Int
-        let meeting: String
-        let mic: URL
-        let system: URL
-        let outDir: URL
-        let language: String
-        let marks: [MeetingMarkPayload]
-        let title: String?
-        let attendees: [String]
-        /// Сколько раз задание ушло живому процессу (`MeetingRetryPolicy`).
-        var attempts = 1
-        /// false — повтор после нехватки памяти: без модели голосов (R3a).
-        var diarize = true
-    }
-    /// Упавшие встречи этой сессии: задание целиком (с пометками) — для повтора.
-    private var failedJobs: [String: MeetingJob] = [:]
+    /// Очередь расшифровки встреч (ARCH-6) — `MostikCore/MeetingPipeline.swift`.
+    private var meetingPipeline: MeetingPipeline!
     /// Запись, в которой вход так и не дал звука (`SilentInputWatch.warn`).
     private var silentSession: String?
     /// В этой записи пришлось выключить шумоподавление: с ним вход отдавал нули.
     private var droppedVoiceProcessing = false
-    /// Встречи, ждущие расшифровки, по порядку отправки.
-    private var meetingQueue: [MeetingJob] = []
     private var lastAccessibility = false
     /// Голосовая правка выделенного (D5) — `VoiceEditController.swift`.
     private var voiceEdit: VoiceEditController!
@@ -197,6 +182,8 @@ final class AppController {
     private var meetingLive: MeetingLiveController!
     /// Вопросы, подсказки и кадры окна звонка по ходу встречи (M19, M9, W26) — `MeetingAssistController.swift`.
     private var meetingAssist: MeetingAssistController!
+    /// Лента предложений и тихие подсказки (G3+).
+    private var proposals: ProposalsController!
     /// Голосовые команды-намерения: ⌃⌘K, карточка, черновики (D6) — `VoiceIntentController.swift`.
     private var voiceIntents: VoiceIntentController!
     /// Перезапуски движка по одному; события старого поколения не трогают новое (П8).
@@ -232,6 +219,7 @@ final class AppController {
         self.engine = EngineClient(config: Self.engineConfig(settings: settings, paths: paths))
         model.settings = settings
         EngineClient.cloudGrants = CloudGrants(settings: settings)  // приватность: поле consent облачных команд
+        EngineClient.seedSettings(settings)  // ARCH-3: снимок настроек для первого hello процесса движка
         model.currentProject = settings.codeProjectPath
         machine.doubleTapEnabled = settings.handsFreeDoubleTap
         windows.model = model
@@ -286,9 +274,11 @@ final class AppController {
                 self.upkeep.diarizationAvailable = diarization["available"]?.boolValue
             }
         }
+        meetingPipeline = MeetingPipeline(engine: { [unowned self] in self.engine })
+        wireMeetingPipeline()
         upkeep = UpkeepController(
             model: model, paths: paths, engine: { [unowned self] in self.engine },
-            isBusy: { [unowned self] in self.machine.currentSession != nil || self.voiceEdit.isActive || !self.meetingQueue.isEmpty },
+            isBusy: { [unowned self] in self.machine.currentSession != nil || self.voiceEdit.isActive || !self.meetingPipeline.isEmpty },
             hotkey: { [weak self] event in self?.hotkey(event) },
             restartEngine: { [weak self] in self?.restartEngine() },
             relaunch: { [weak self] in self?.relaunch() },
@@ -324,9 +314,14 @@ final class AppController {
         meetingLive.stopMeeting = { [weak self] in self?.stopMeeting() }
         meetingLive.continueMeeting = { [weak self] item in self?.startMeeting(continuing: item) }
         meetingLive.isRecording = { [weak self] in self?.meetingRecorder != nil }
+        meetingLive.meetingQueued = { [weak self] in self?.meetingPipeline.contains($0) ?? false }
+        meetingLive.hookRunning = { [weak self] in self?.meetingFolders.hookRunning($0) ?? false }
+        meetingLive.hooksFinished = { [weak self] folder in await self?.meetingFolders.hooksFinished(folder) }
         meetingLive.recordingClock = { [weak self] in self?.meetingClock?.elapsed(at: Date().timeIntervalSince1970) ?? 0 }
         meetingLive.showMainWindow = { [weak self] in self?.windows.showMain() }
         meetingAssist = MeetingAssistController(model: model, engine: { [unowned self] in self.engine })
+        proposals = ProposalsController(model: model, paths: paths, engine: { [unowned self] in self.engine })
+        proposals.notice = { [weak self] title, detail in self?.delivery.notice(title, detail) }
         recorder.voiceProcessing = settings.meetingLive.dictationVoiceProcessing
         recorder.setMicDevice(settings.micDeviceUID)
         voiceIntents = VoiceIntentController(model: model, engine: { [unowned self] in self.engine })
@@ -335,6 +330,7 @@ final class AppController {
         wireDelivery()
         wireIntents()
         trackFrontApp()
+        observeSleepForMeetings()
     }
 
     /// Конфигурация движка: журнал движка и отчёты о сбоях — в `~/Library/Logs/Mostik/` (П8, пункт 6).
@@ -354,6 +350,8 @@ final class AppController {
         StorageHygiene.cleanStaleTemp(in: FileManager.default.temporaryDirectory)
         CrashReporter.install()
         AppLog.shared.event("app", "start \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
+        MeetingFolder.lockLog = { AppLog.shared.error("meeting", $0) }  // ARCH-2: запись манифеста без замка — в лог
+        EngineClient.installManifestWriter(current: { [weak self] in self?.engine }) { AppLog.shared.event("meeting", $0) }  // ARCH-2
         // Запуск из .dmg или транслоцированной копии — предложить перенос в «Программы».
         Task { @MainActor in AppMover.offerIfNeeded() }
         // Проверка обновлений всегда включена (решение автора); перезапуск после установки ждёт конца записи.
@@ -402,6 +400,28 @@ final class AppController {
             DispatchQueue.main.async { self?.meetingAppChanged(app) }
         }
         meetingDetector?.start()
+        meetingFolders.callBundle = { [weak self] in self?.meetingDetector?.currentCallBundleID }
+        // Надёжность записи: два звонка сразу, «Продолжить запись?» после падения (REC-6), событие календаря после старта (VKS-2).
+        meetingFolders.callCount = { [weak self] in self?.meetingDetector?.currentCallCount ?? 0 }
+        meetingFolders.callActiveNow = { [weak self] in
+            self?.meetingDetector?.currentCallBundleID != nil || self?.meetingDetector?.currentMeetingApp() != nil
+        }
+        meetingFolders.continueMeeting = { [weak self] item in self?.startMeeting(continuing: item) }
+        // Название строки списка меняет сам `MeetingFolderController` по манифесту: введённое человеком
+        // и взятое из сводки событие не перебивает.
+        meetingFolders.onCalendarEventChanged = { [weak self] event, settled in
+            guard let self, self.meetingRecorder != nil else { return }
+            self.meetingEvent = event
+            if settled { self.meetingCalendarSettled = true }
+        }
+        meetingFolders.titleChanged = { [weak self] folder in
+            guard let self else { return }
+            Task { [engine = self.engine] in
+                do { _ = try await engine.meetingRetitled(folder: folder) } catch {
+                    AppLog.shared.error("meeting", "meeting title sync failed: \(LogLine.diagnostic(error.localizedDescription))")
+                }
+            }
+        }
 
         startEngine()
 
@@ -527,9 +547,7 @@ final class AppController {
         fresh.expectStart()
         engine = fresh
         // Перезапуск — наш, а не вина встречи в очереди: её повтор после падения остаётся при ней.
-        for index in meetingQueue.indices {
-            meetingQueue[index].attempts = MeetingRetryPolicy.afterPlannedRestart(attempts: meetingQueue[index].attempts)
-        }
+        meetingPipeline.engineRestartPlanned()
         model.engineStatus = .loading(L10n.isRussian ? "Перезапуск распознавания…" : "Restarting recognition…")
         AppLog.shared.event("engine", "restart requested")
         Task { [weak self] in
@@ -546,7 +564,7 @@ final class AppController {
         case .starting:
             model.engineStatus = .starting
         case .running:
-            resendMeetings()
+            meetingPipeline.engineRunning()
             Task { await handshake() }
         case .restarting(let attempt, let delay):
             engineCrashes += 1
@@ -559,7 +577,7 @@ final class AppController {
         case .failed(let message):
             AppLog.shared.event("engine", "failed: \(LogLine.diagnostic(message))")
             model.engineStatus = .failed(message)
-            failMeetings(message)
+            meetingPipeline.failAll(message)
             upkeep.engineFailed()
         }
     }
@@ -655,7 +673,7 @@ final class AppController {
             AppLog.shared.event("engine", "handshake failed")
             model.engineStatus = .failed(message)
             guard retry else { return }
-            failMeetings(message)
+            meetingPipeline.failAll(message)
             upkeep.engineFailed()
         }
     }
@@ -684,43 +702,11 @@ final class AppController {
                 }
                 return
             }
-            guard let first = meetingQueue.first else { return }
-            // Фаза и короткое имя модели — без дорожек, полных имён моделей и счётчиков окон.
-            let share = task == "meeting" && total > 0 ? min(max(Double(done) / Double(total), 0), 1) : nil
-            updateMeeting(first.meeting) {
-                $0.state = .processing(MeetingProgressText.label(phase: stage, model: detail))
-                $0.progress = share
-            }
+            meetingPipeline.progress(task: task, stage: stage, done: done, total: total, detail: detail)
         case .meetingDone(let done):
-            guard !meetingQueue.isEmpty else { return }
-            let item = meetingQueue.removeFirst()
-            let transcript = URL(fileURLWithPath: done.transcriptMd)
-            let summary = MeetingFolder.summary(item.outDir)
-            let unsplit = summary?.diarizationUnavailable == true
-            let voicesFailed = summary?.diarizationFailed == true
-            updateMeeting(item.meeting) {
-                $0.state = .done
-                $0.transcriptPath = transcript
-                $0.speakers = summary?.speakerCount ?? done.speakers
-                $0.diarizationUnavailable = unsplit
-                $0.diarizationFailed = voicesFailed
-            }
-            // Продолжение или повтор расшифровки меняет содержимое той же папки.
-            transcriptReads[item.meeting] = nil
-            model.meetingTranscripts[item.meeting] = nil
-            if shownMeetingID == item.meeting { loadTranscriptIfNeeded(item.meeting) }
-            meetingFolders.transcriptDone(meeting: item.meeting, folder: item.outDir)
-            meetingLive.transcriptDone(meeting: item.meeting, folder: item.outDir)
+            meetingPipeline.meetingDone(done)
         case .error(let id, _, let code, let message):
-            if let id, let index = meetingQueue.firstIndex(where: { $0.command == id }) {
-                let item = meetingQueue.remove(at: index)
-                // Пометки и название упавшего задания нужны повтору («Повторить расшифровку», «без голосов»).
-                failedJobs[item.meeting] = item
-                updateMeeting(item.meeting) {
-                    $0.state = .failed(EngineErrorText.short(code: code, message: message))
-                    $0.failureCode = code
-                }
-            } else {
+            if !meetingPipeline.engineError(id: id, code: code, message: message) {
                 // Не NSLog: системный журнал уезжает в sysdiagnose, а сообщение движка приходит сырым.
                 AppLog.shared.error("engine", "error \(code): \(LogLine.diagnostic(message))")
             }
@@ -861,6 +847,7 @@ final class AppController {
             case .startRecording(let id): beginRecording(id)
             case .stopRecording(let id): endRecording(id)
             case .discardRecording(let id): discardRecording(id)
+            case .cancelRecording(let id): cancelRecording(id)
             case .insertResult(let id): Task { await insert(id) }
             case .showError(let message): showError(message)
             case .abandonTranscription(let id): abandonTranscription(id)
@@ -927,7 +914,7 @@ final class AppController {
         }
         delivery.recordingBegan()
         hotkeys.isRecording = true
-        upkeep.recordingStarted()
+        upkeep.recordingStarted(meetingRecording: meetingRecorder != nil)
         hudHideTask?.cancel()
         model.partialText = ""
         model.micTrouble = nil
@@ -1274,6 +1261,38 @@ final class AppController {
         if session?.id == id { session = nil }
         model.partialText = ""
         model.hud = .hidden
+    }
+
+    /// Решение 6: отмена идущей записи (Esc, «Отмена», ⌥+буква) не теряет распознанное — черновик уходит
+    /// в историю «отменено» (звук — по настройке «Хранить звук диктовок»), откуда его можно вставить или вернуть.
+    /// Черновика нет, `start` ещё не ушёл или в фокусе поле пароля — запись выбрасывается, как раньше.
+    private func cancelRecording(_ id: String) {
+        let draft = model.partialText
+        guard let current = session, current.id == id, current.started,
+              !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              SecureDictation.stopRefusal(secureInput: SecureInput.enabled,
+                                          field: FocusedField.snapshot(readValue: false)) == nil else {
+            discardRecording(id)
+            return
+        }
+        stopRecordingUI()
+        let stop = recorder.endAsync()
+        startGate?.close()
+        startGate = nil
+        planTask?.cancel()
+        engine.cancel(session: id)
+        polishExtras.cancelStream(session: id)
+        session = nil
+        model.partialText = ""
+        let entry = HistoryEntry(id: id, text: draft, language: current.language, outcome: HistoryEntry.cancelledOutcome, verifier: "off")
+        delivery.notice(L10n.isRussian ? "Отменено" : "Cancelled",
+                        L10n.isRussian ? "Текст сохранён в истории" : "Text kept in history", session: id)
+        history.recordCancelled(entry, after: stop, keepAudio: model.settings.keepAudio) { [weak self] saved, _ in
+            guard let self, let saved, !self.model.history.contains(where: { $0.id == id }) else { return }
+            let index = self.model.history.firstIndex { $0.createdAt < saved.createdAt } ?? self.model.history.endIndex
+            self.model.history.insert(saved, at: index)
+        }
+        AppLog.shared.event("dictation", "cancelled while recording: draft kept")
     }
 
     /// Esc во время расшифровки (H2): машина уже свободна, движок досчитывает. Сразу пишем
@@ -1662,6 +1681,7 @@ final class AppController {
             }
         }
         EngineClient.cloudGrants = CloudGrants(settings: new)
+        EngineClient.seedSettings(new)
         EngineClient.ownerName = new.myName.trimmingCharacters(in: .whitespacesAndNewlines)
         model.settings = new
         // Шаг 2, п. 10: JSON — один раз после паузы в 400 мс, а не на каждую клавишу.
@@ -1742,6 +1762,7 @@ final class AppController {
 
     private func powerChanged(_ state: PowerState) {
         updateWarm()
+        meetingLive.powerChanged(state)  // GAP-5: пауза живой расшифровки
         Task { _ = try? await engine.power(state) }
     }
 
@@ -2060,6 +2081,8 @@ final class AppController {
     /// `sensitive` — «Локально» из карточки: встреча сразу «Только на этом Mac».
     private func startMeeting(continuing previous: AppModel.MeetingItem? = nil, sensitive: Bool = false, inRoom: Bool = false) {
         guard meetingRecorder == nil, meetingAudioChange == nil, meetingQuitReply == nil else { return }
+        // Текст согласия зависит от того, открыт ли доступ облачному агенту: перечитать до показа.
+        agentTools.refresh()
         // Перед первой записью — предупреждение о согласии участников (M4); запись начнёт onAcknowledgeConsent.
         guard model.settings.consentAcknowledged else {
             pendingMeetingSensitive = sensitive
@@ -2086,6 +2109,9 @@ final class AppController {
             }
         }
         let rec = MeetingRecorder(folder: folder, inRoom: room)
+        // REC-5: звонок известен — системная дорожка пишет только его процессы (запасной путь — весь звук).
+        rec.callBundleID = room ? nil : meetingDetector?.currentCallBundleID
+        rec.concurrentCalls = room ? 0 : meetingDetector?.currentCallCount ?? 0
         let voiceProcessingMode = model.settings.meetingLive.meetingVoiceProcessing
         rec.micDeviceUID = model.settings.micDeviceUID
         let continuation = previous.map { _ in MeetingLiveController.continuation(folder) }
@@ -2114,7 +2140,7 @@ final class AppController {
         }
         recordingMeeting = (previous?.id ?? folder.lastPathComponent, folder)
         runMeetingAudioChange(.starting, work: {
-            rec.voiceProcessing = VoiceProcessingPolicy.meeting(mode: voiceProcessingMode, outputIsSpeakers: AudioRoute.outputIsSpeakers())
+            rec.voiceProcessingMode = voiceProcessingMode  // REC-4: решает и следит за выводом сама запись
             try rec.start(continuing: segments, offset: offset)
         }) { [self] error in
             if let error {
@@ -2136,14 +2162,49 @@ final class AppController {
         meetingStartedAt = previous?.startedAt ?? started
         // Продолжение: часы встречи идут с конца прежней записи.
         meetingClock = MeetingClock(startedAt: started.timeIntervalSince1970 - offset)
-        meetingEvent = previous == nil && model.settings.calendarEnabled ? calendar.current(at: started) : nil
+        // VKS-2: событие — по коду звонка, затем по названию, затем по времени; способ — в манифест.
+        // Событие с чужим кодом того же сервиса не выбирается (`CalendarMatch.conflicts`); событие, уже
+        // записанное сегодня, по одному времени не ставится, а предлагается вопросом (`CalendarRepeat`).
+        var calendarState = CalendarRematch.State.none
+        var callIDs: Set<CalendarMatch.CallID> = []
+        var priors: [CalendarRepeat.Prior] = []
+        meetingEvent = nil
+        // Продолжение: решённое в манифесте событие при остановке не подбирается заново, название и участников
+        // движок возьмёт из манифеста; без события в манифесте — как раньше, по времени при остановке.
+        meetingCalendarSettled = previous != nil && CalendarRepeat.continuationSettled(MeetingFolder.readManifest(folder))
+        if previous == nil, model.settings.calendarEnabled {
+            let call = rec.inRoom ? CalendarMatch.Call() : CallIdentityProbe.current(bundle: meetingDetector?.currentCallBundleID)
+            callIDs = CalendarMatch.callIDs(call)
+            // Нужны и тогда, когда событие найдётся позже, при повторе сопоставления; читаются только
+            // манифесты папок за последние часы. Совпавший код звонка их не требует.
+            let events = calendar.meetings(around: started, days: 1)
+            if CalendarMatch.report(events, at: started, call: call).found?.method != .callID {
+                priors = CalendarRepeat.priors(root: paths.meetings, currentID: folder.lastPathComponent, started: started)
+            }
+            let selection = CalendarRepeat.select(events, at: started, call: call, priors: priors,
+                                                  currentID: folder.lastPathComponent, started: started)
+            if let line = selection.report.logLine { AppLog.shared.event("meeting", line) }
+            calendarState = selection.state
+            switch calendarState {
+            case let .attached(event, method):
+                meetingEvent = event
+                AppLog.shared.event("meeting", "calendar event matched by \(method.rawValue)")
+            case .suggested:
+                meetingCalendarSettled = true
+            case .none:
+                break
+            }
+        }
         model.meetingMarks = previous == nil ? [] : MeetingMarksFile.load(from: folder).map {
             AppModel.MeetingMark(at: $0.at, text: $0.text)
         }
         model.meetingPaused = false
         model.meetingSuggestion = nil
-        meetingFolders.recordingStarted(folder: folder, recorder: rec, event: meetingEvent, started: started,
-                                        sensitive: sensitive)
+        // REC-9: диктовка посреди встречи приглушила вывод — звук звонка возвращаем сразу.
+        upkeep.meetingStarted()
+        meetingFolders.recordingStarted(folder: folder, recorder: rec, calendar: calendarState, started: started,
+                                        sensitive: sensitive, callIDs: callIDs, priors: priors,
+                                        rematch: previous == nil && model.settings.calendarEnabled)
         if previous == nil, !model.nextMeetingSpellings.isEmpty {
             MeetingFolder.update(folder, ["pinned_spellings": model.nextMeetingSpellings])
             if MeetingFolder.readManifest(folder)?["pinned_spellings"] as? [String: String] == model.nextMeetingSpellings {
@@ -2172,8 +2233,16 @@ final class AppController {
             settings.myName = name
             self.applySettings(settings)
         }
+        // Окно для имён выбирается от звонка детектора, а не от того, кто держит микрофон (`CallObservation`).
+        observer.detectedCall = { [weak detector = meetingDetector] in detector?.currentCallBundleID }
         // Кадры окна звонка — для имён на плашках Телемоста и рамки говорящего; в «только тексте» — нет.
         observer.framesAllowed = { [weak self] in self.map { !$0.model.meetingLive.textOnly } ?? false }
+        nameFacts = SpeakerNameStatus.Memory()
+        nameStatusSince = ProcessInfo.processInfo.systemUptime
+        observer.onNameFacts = { [weak self] source, names, captions in
+            self?.nameFacts.report(source: source, namesSeen: names, captionsSeen: captions)
+            self?.refreshNameStatus()
+        }
         if !rec.inRoom {
             let session = model.meetingLive.transcript.session
             observer.onCaption = { [weak self] caption in
@@ -2197,11 +2266,37 @@ final class AppController {
             MainActor.assumeIsolated {
                 guard let self, let clock = self.meetingClock else { return }
                 self.model.meetingElapsed = clock.elapsed(at: Date().timeIntervalSince1970)
+                // Разрешения и звонок меняются по ходу встречи — строку источника имён сверяем раз в 5 с.
+                self.nameStatusTicks += 1
+                if self.nameStatusTicks % 5 == 0 { self.refreshNameStatus() }
             }
         }
+        refreshNameStatus()
+    }
+
+    /// Что сообщил наблюдатель говорящих об источнике имён за этот звонок (VKS-5).
+    private var nameFacts = SpeakerNameStatus.Memory()
+    /// Начало записи по монотонным часам: первые секунды «окно не читается» не говорим.
+    private var nameStatusSince: Double = 0
+    private var nameStatusTicks = 0
+
+    /// Строка «источник имён» в плашке записи: только на звонке, в комнате её нет.
+    private func refreshNameStatus() {
+        nameFacts.callApp(meetingFolders.callApp)
+        let facts = nameFacts.facts(elapsed: ProcessInfo.processInfo.systemUptime - nameStatusSince,
+                                    accessibility: AXIsProcessTrusted(),
+                                    screenRecording: Permissions.screenCaptureGranted,
+                                    framesAllowed: !model.meetingLive.textOnly)
+        guard let rec = meetingRecorder, !rec.inRoom, let facts else {
+            if model.meetingExtras.nameStatus != nil { model.meetingExtras.nameStatus = nil }
+            return
+        }
+        let line = SpeakerNameStatus.line(facts)
+        if model.meetingExtras.nameStatus != line { model.meetingExtras.nameStatus = line }
     }
 
     private func meetingStartFailed(_ error: Error) {
+        meetingFolders.resumeStartFailed()  // REC-6: не начавшееся продолжение упавшей записи
         showMeetingRecordingError((L10n.isRussian ? "Встреча не записывается: " : "Meeting recording failed: ") + error.localizedDescription)
     }
 
@@ -2213,6 +2308,9 @@ final class AppController {
     private func stopMeeting() {
         guard let rec = meetingRecorder else { return }
         meetingRecorder = nil
+        meetingPausedBySleep = false
+        wakeResume?.cancel()
+        wakeResume = nil
         meetingTimer?.invalidate()
         meetingTimer = nil
         meetingFolders.stopWatchingTracks()
@@ -2222,10 +2320,18 @@ final class AppController {
         // До сброса часов: последний отрезок ленты закрывается концом записи.
         speakerObserver?.stop()
         speakerObserver = nil
-        // Встречу начали заранее — событие могло начаться уже по ходу записи.
-        let event = meetingEvent ?? (model.settings.calendarEnabled ? calendar.current(at: now) : nil)
+        nameFacts = SpeakerNameStatus.Memory()
+        model.meetingExtras.nameStatus = nil
+        // Встречу начали заранее — событие могло начаться уже по ходу записи. Решённое (снято, выбрано,
+        // висит вопрос «Это …?») заново не подбираем; событие с чужим кодом звонка не берём.
+        let ids = meetingFolders.currentCallIDs
+        let event = meetingEvent ?? (model.settings.calendarEnabled && !meetingCalendarSettled
+            ? CalendarLogic.current(in: calendar.meetings(around: now, days: 1).filter { !CalendarMatch.conflicts($0, callIDs: ids) },
+                                    at: now)
+            : nil)
         meetingClock = nil
         meetingEvent = nil
+        meetingCalendarSettled = false
         model.meetingMarks = []
         model.meetingPaused = false
         // Встречу знаем сами: строку списка за время записи мог заменить скан папок (S12).
@@ -2242,23 +2348,12 @@ final class AppController {
     private func queueRecordedMeeting(_ rec: MeetingRecorder, item: (id: String, folder: URL), event: CalendarEvent?,
                                       marks: [MeetingMarkPayload], now: Date, duration: Double) {
         meetingFolders.recordingStopped(folder: item.folder, ended: now, duration: duration)
-        updateMeeting(item.id) {
-            $0.duration = duration
-            $0.state = .processing(L10n.isRussian ? "В очереди" : "Queued")
-            $0.progress = nil
-        }
-        let language = model.settings.language
+        updateMeeting(item.id) { $0.duration = duration }
         // Участники без владельца календаря: движок подставит имя, только если такой участник один (M2).
         let title = event?.title.isEmpty == false ? event?.title : nil
-        let attendees = event?.others ?? []
-        let live = engine.isRunning
-        let command = engine.meeting(mic: rec.micURL, system: rec.systemURL, outDir: item.folder,
-                                     language: language, speakers: nil, marks: marks, title: title, attendees: attendees)
-        meetingQueue.append(MeetingJob(command: command, meeting: item.id, mic: rec.micURL, system: rec.systemURL,
-                                       outDir: item.folder, language: language, marks: marks, title: title,
-                                       attendees: attendees, attempts: MeetingRetryPolicy.initialAttempts(engineLive: live)))
-        // Движок окончательно не запустился — команда никуда не ушла, не держим «В очереди» вечно.
-        if case .failed(let message) = model.engineStatus, !engine.isRunning { failMeetings(message) }
+        meetingPipeline.enqueueRecorded(meeting: item.id, mic: rec.micURL, system: rec.systemURL, outDir: item.folder,
+                                        language: model.settings.language, marks: marks, title: title,
+                                        attendees: event?.others ?? [])
     }
 
     private func runMeetingAudioChange(_ stage: AppModel.MeetingTransition, work: @escaping @Sendable () throws -> Void,
@@ -2320,78 +2415,62 @@ final class AppController {
         finishMeetingAudioChange(operation)
     }
 
-    /// Движок упал посреди расшифровки: процесс новый, его очередь встреч пуста — шлём заново.
-    /// Один повтор: встреча, которая сама роняет движок, не должна гонять его по кругу.
-    /// Задание, отданное, пока процесса не было, уходит здесь впервые и повтора не тратит (S7).
-    private func resendMeetings() {
-        guard !meetingQueue.isEmpty else { return }
-        var kept: [MeetingJob] = []
-        for var job in meetingQueue {
-            guard MeetingRetryPolicy.mayResend(attempts: job.attempts) else {
-                updateMeeting(job.meeting) { $0.state = .failed(L10n.isRussian ? "Расшифровка прервалась из-за сбоя" : "Transcription stopped after a crash") }
-                continue
-            }
-            job.attempts += 1
-            job.command = engine.meeting(mic: job.mic, system: job.system, outDir: job.outDir,
-                                         language: job.language, speakers: nil, marks: job.marks,
-                                         title: job.title, attendees: job.attendees, diarize: job.diarize)
-            kept.append(job)
-        }
-        meetingQueue = kept
-    }
-
     /// Брошенная встреча (M12): приложение упало посреди записи или до конца расшифровки — в очередь заново.
     private func enqueueMeeting(folder: URL, title: String?) {
-        let id = folder.lastPathComponent
-        guard !meetingQueue.contains(where: { $0.meeting == id }), recordingMeeting?.id != id else { return }
-        let mic = folder.appendingPathComponent("mic.wav")
-        let system = folder.appendingPathComponent("system.wav")
-        let language = model.settings.language
-        let marks = MeetingMarksFile.load(from: folder)  // пометки брошенной записи — с диска
-        let live = engine.isRunning
-        let command = engine.meeting(mic: mic, system: system, outDir: folder, language: language, speakers: nil,
-                                     marks: marks, title: title, attendees: [])
-        meetingQueue.append(MeetingJob(command: command, meeting: id, mic: mic, system: system, outDir: folder,
-                                       language: language, marks: marks, title: title, attendees: [],
-                                       attempts: MeetingRetryPolicy.initialAttempts(engineLive: live)))
-        updateMeeting(id) { $0.state = .processing(L10n.isRussian ? "Дорасшифровка" : "Resuming"); $0.progress = nil }
+        meetingPipeline.recover(folder: folder, title: title, language: model.settings.language,
+                                recordingID: recordingMeeting?.id)
     }
 
     /// Повтор после нехватки памяти на модели голосов (R3a): та же встреча, собеседники одним голосом.
-    /// Пометки и название — из упавшего задания этой сессии; после перезапуска пометки — из `marks.json`.
     private func retryMeetingWithoutVoices(_ id: String) { retryMeeting(id, diarize: false) }
 
     /// Повтор упавшей расшифровки (кнопка «Повторить расшифровку») или без голосов после нехватки памяти.
     private func retryMeeting(_ id: String, diarize: Bool) {
-        guard !meetingQueue.contains(where: { $0.meeting == id }),
-              let item = model.meetings.first(where: { $0.id == id }) else { return }
-        let failed = failedJobs.removeValue(forKey: id)
-        let mic = failed?.mic ?? item.folder.appendingPathComponent("mic.wav")
-        let system = failed?.system ?? item.folder.appendingPathComponent("system.wav")
-        let language = failed?.language ?? model.settings.language
-        let marks = failed?.marks ?? MeetingMarksFile.load(from: item.folder)
-        let title = failed?.title ?? item.title
-        let attendees = failed?.attendees ?? []
-        let live = engine.isRunning
-        let command = engine.meeting(mic: mic, system: system, outDir: item.folder, language: language, speakers: nil,
-                                     marks: marks, title: title, attendees: attendees, diarize: diarize)
-        var job = MeetingJob(command: command, meeting: id, mic: mic, system: system, outDir: item.folder,
-                             language: language, marks: marks, title: title, attendees: attendees,
-                             attempts: MeetingRetryPolicy.initialAttempts(engineLive: live))
-        job.diarize = diarize
-        meetingQueue.append(job)
-        updateMeeting(id) {
-            $0.state = .processing(diarize ? (L10n.isRussian ? "В очереди" : "Queued")
-                                           : (L10n.isRussian ? "В очереди, без разделения по голосам" : "Queued, without splitting by voice"))
-            $0.failureCode = nil
-            $0.progress = nil
-        }
-        if case .failed(let message) = model.engineStatus, !engine.isRunning { failMeetings(message) }
+        guard !meetingPipeline.contains(id), let item = model.meetings.first(where: { $0.id == id }) else { return }
+        meetingPipeline.retry(id, folder: item.folder, title: item.title, language: model.settings.language, diarize: diarize)
     }
 
-    private func failMeetings(_ message: String) {
-        for job in meetingQueue { updateMeeting(job.meeting) { $0.state = .failed(message) } }
-        meetingQueue.removeAll()
+    /// ARCH-4: отмена расшифровки — `MeetingPipeline.cancel`.
+    private func cancelMeetingTranscription(_ id: String) { meetingPipeline.cancel(id) }
+
+    /// Решение 6: после отмены повтора — вернуть прежнюю расшифровку (файлы её не трогались, меняется манифест).
+    private func restorePreviousTranscript(_ id: String) {
+        guard !meetingPipeline.contains(id), let item = model.meetings.first(where: { $0.id == id }),
+              MeetingCancel.restorePrevious(item.folder) else { return }
+        let summary = MeetingFolder.summary(item.folder)
+        updateMeeting(id) { row in
+            row.failureCode = nil
+            row.apply(.done(transcript: item.folder.appendingPathComponent("transcript.md"), speakers: summary?.speakerCount ?? row.speakers,
+                            diarizationUnavailable: summary?.diarizationUnavailable == true,
+                            diarizationFailed: summary?.diarizationFailed == true))
+        }
+        transcriptReads[id] = nil
+        model.meetingTranscripts[id] = nil
+        if shownMeetingID == id { loadTranscriptIfNeeded(id) }
+        AppLog.shared.event("meeting", "previous transcript restored")
+    }
+
+    /// Очередь встреч правит строки списка и сообщает о готовой расшифровке (ARCH-6).
+    private func wireMeetingPipeline() {
+        meetingPipeline.update = { [weak self] id, change in self?.updateMeeting(id) { $0.apply(change) } }
+        meetingPipeline.cancellableChanged = { [weak self] cancellable in
+            guard let self, self.model.cancellableMeetings != cancellable else { return }
+            self.model.cancellableMeetings = cancellable
+        }
+        meetingPipeline.engineFailure = { [weak self] in
+            guard let self, case .failed(let message) = self.model.engineStatus else { return nil }
+            return message
+        }
+        meetingPipeline.log = { AppLog.shared.event("meeting", $0) }
+        meetingPipeline.transcriptDone = { [weak self] meeting, folder in
+            guard let self else { return }
+            // Продолжение или повтор расшифровки меняет содержимое той же папки.
+            self.transcriptReads[meeting] = nil
+            self.model.meetingTranscripts[meeting] = nil
+            if self.shownMeetingID == meeting { self.loadTranscriptIfNeeded(meeting) }
+            self.meetingFolders.transcriptDone(meeting: meeting, folder: folder)
+            self.meetingLive.transcriptDone(meeting: meeting, folder: folder)
+        }
     }
 
     private func updateMeeting(_ id: String, _ change: (inout AppModel.MeetingItem) -> Void) {
@@ -2428,7 +2507,7 @@ final class AppController {
                 guard self.meetingScanGeneration == generation else { return }
                 // Встречи, начатые за время чтения, не теряем; идущую запись и встречи в очереди расшифровки
                 // скан не перетирает: на диске они выглядят «не расшифрованными» (S12).
-                let queued = Set(self.meetingQueue.map(\.meeting))
+                let queued = Set(self.meetingPipeline.queuedMeetings)
                 let recording = self.recordingMeeting?.id
                 self.model.meetings = MeetingListMerge.merge(scanned: items, current: self.model.meetings, id: \.id) {
                     $0.id == recording || queued.contains($0.id) || states[$0.id] != $0.state
@@ -2438,36 +2517,20 @@ final class AppController {
     }
 
     nonisolated private static func scanMeetings(root: URL) -> [AppModel.MeetingItem] {
-        let fm = FileManager.default
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd-HHmmss"
-        guard let folders = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey],
-                                                         options: .skipsHiddenFiles) else { return [] }
-        var items: [AppModel.MeetingItem] = []
-        for folder in folders where (try? folder.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
-            let started = formatter.date(from: folder.lastPathComponent) ?? MeetingFolder.folderDate(folder.lastPathComponent)
-                ?? (try? folder.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? Date()
-            let mic = folder.appendingPathComponent("mic.wav")
-            let transcript = folder.appendingPathComponent("transcript.md")
-            let done = fm.fileExists(atPath: transcript.path)
-            // Название из манифеста (M10): событие календаря или правка пользователя.
-            let manifest = MeetingFolder.summary(folder)
-            // Звук мог уйти в Корзину после сводки — тогда длительность из манифеста, а не «1 мин».
-            let duration = WAVInfo.duration(of: mic) ?? manifest?.durationSeconds ?? 0
-            // Сбой на модели голосов (R3a) переживает перезапуск: код лежит в манифесте.
-            let memory = !done && manifest?.transcript == "failed" && manifest?.transcriptCode == EngineErrorText.diarizationMemory
+        MeetingLibraryScan.scan(root: root, wavDuration: WAVInfo.duration(of:)).map { entry in
             var item = AppModel.MeetingItem(
-                id: folder.lastPathComponent, title: manifest?.title ?? meetingTitle(started), startedAt: started, duration: duration,
-                state: done ? .done : .failed(memory ? EngineErrorText.short(code: EngineErrorText.diarizationMemory, message: "")
-                                                     : (L10n.isRussian ? "Не расшифрована" : "Not transcribed")),
-                folder: folder, transcriptPath: done ? transcript : nil, speakers: manifest?.speakerCount ?? 0)
-            if memory { item.failureCode = EngineErrorText.diarizationMemory }
-            item.diarizationUnavailable = done && manifest?.diarizationUnavailable == true
-            item.diarizationFailed = done && manifest?.diarizationFailed == true
-            items.append(item)
+                id: entry.id, title: entry.manifestTitle ?? meetingTitle(entry.startedAt), startedAt: entry.startedAt,
+                duration: entry.duration,
+                state: entry.done ? .done : .failed(entry.cancelled ? EngineErrorText.short(code: MeetingCancel.code, message: "")
+                                                    : entry.memoryFailure ? EngineErrorText.short(code: EngineErrorText.diarizationMemory, message: "")
+                                                                         : (L10n.isRussian ? "Не расшифрована" : "Not transcribed")),
+                folder: entry.folder, transcriptPath: entry.done ? entry.transcript : nil, speakers: entry.speakers)
+            if entry.memoryFailure { item.failureCode = EngineErrorText.diarizationMemory }
+            if entry.cancelled { item.failureCode = MeetingCancel.code; item.hasPreviousTranscript = entry.hasPreviousTranscript }
+            item.diarizationUnavailable = entry.diarizationUnavailable
+            item.diarizationFailed = entry.diarizationFailed
+            return item
         }
-        return items
     }
 
     private func loadTranscriptIfNeeded(_ id: String) {
@@ -2489,42 +2552,16 @@ final class AppController {
         }
     }
 
-    nonisolated private static func meetingTitle(_ date: Date) -> String {
+    nonisolated static func meetingTitle(_ date: Date) -> String {
         let f = DateFormatter()
         f.locale = L10n.locale
         f.dateFormat = L10n.isRussian ? "d MMMM, HH:mm" : "MMM d, HH:mm"
         return (L10n.isRussian ? "Встреча · " : "Meeting · ") + f.string(from: date)
     }
 
-    /// `transcript.json` движка: `{segments: [...]}` или массив; поля speaker/start/text.
+    /// `transcript.json` движка — разбор в `MeetingTranscriptFile` (MostikCore).
     nonisolated static func parseTranscript(json url: URL) -> [AppModel.TranscriptLine] {
-        guard let data = try? Data(contentsOf: url),
-              let value = try? JSONSerialization.jsonObject(with: data) else { return [] }
-        let segments: [[String: Any]]
-        var rawMarks: [[String: Any]] = []
-        if let dict = value as? [String: Any] {
-            // Движок пишет реплики в `turns` (meeting.py); `segments`/`lines` — старые варианты.
-            segments = (dict["turns"] as? [[String: Any]]) ?? (dict["segments"] as? [[String: Any]])
-                ?? (dict["lines"] as? [[String: Any]]) ?? []
-            rawMarks = dict["marks"] as? [[String: Any]] ?? []
-        } else {
-            segments = value as? [[String: Any]] ?? []
-        }
-        func seconds(_ value: Any?) -> Double { (value as? Double) ?? (value as? NSNumber)?.doubleValue ?? 0 }
-        var lines: [(speaker: String, start: Double, text: String)] = segments.compactMap { seg in
-            guard let text = seg["text"] as? String else { return nil }
-            return (seg["speaker"] as? String ?? "", seconds(seg["start"]), text)
-        }
-        // Пометки (M1) — строкой «📌» перед первой репликой, которая начинается не раньше пометки.
-        let marks = rawMarks.compactMap { m -> (Double, String)? in
-            guard let text = m["text"] as? String, !text.isEmpty else { return nil }
-            return (seconds(m["at"]), text)
-        }.sorted { $0.0 < $1.0 }
-        for (at, text) in marks {
-            let index = lines.firstIndex { $0.speaker != "📌" && $0.start >= at } ?? lines.count
-            lines.insert(("📌", at, text), at: index)
-        }
-        return lines.enumerated().map { index, line in
+        MeetingTranscriptFile.lines(json: url).enumerated().map { index, line in
             AppModel.TranscriptLine(id: index, speaker: line.speaker, start: line.start, text: line.text)
         }
     }
@@ -2554,6 +2591,60 @@ final class AppController {
     }
 
     // MARK: «Записать голос» из меню строки меню
+
+    // MARK: сон Мака во время записи встречи
+
+    /// Встречу на паузу поставил сон, а не человек: после пробуждения снимаем её сами.
+    private var meetingPausedBySleep = false
+    /// Отложенное снятие паузы после пробуждения: новый сон до его срока его отменяет.
+    private var wakeResume: DispatchWorkItem?
+
+    /// Закрыли крышку посреди встречи: запись — на паузу (часы встречи, пометки и лента говорящих
+    /// не уезжают на время сна, дорожки стоят одинаково), сторож не считает сон поломкой.
+    private func observeSleepForMeetings() {
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.systemWillSleep() }
+        }
+        center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.systemDidWake() }
+        }
+    }
+
+    private func systemWillSleep() {
+        meetingFolders.systemWillSleep()
+        if let pending = wakeResume {
+            // Снова засыпаем, не дождавшись снятия паузы прошлого сна: пауза остаётся «от сна».
+            pending.cancel()
+            wakeResume = nil
+            meetingPausedBySleep = true
+            return
+        }
+        guard meetingRecorder != nil, let clock = meetingClock, !clock.isPaused else { return }
+        toggleMeetingPause()
+        meetingPausedBySleep = true
+        AppLog.shared.event("meeting", "paused for sleep")
+    }
+
+    private func systemDidWake() {
+        meetingFolders.systemDidWake()
+        guard meetingPausedBySleep else { return }
+        // Устройствам — время вернуться (тот же смысл, что `WarmMicPolicy.settleDelay`, с запасом).
+        let resume = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.wakeResume = nil
+                guard self.meetingPausedBySleep else { return }
+                self.meetingPausedBySleep = false
+                guard self.meetingRecorder != nil, self.meetingClock?.isPaused == true else { return }
+                self.toggleMeetingPause()
+                AppLog.shared.event("meeting", "resumed after wake")
+            }
+        }
+        wakeResume?.cancel()
+        wakeResume = resume
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: resume)
+    }
 
     /// Кто впереди, кроме нас: меню `.window` делает Mostik активным, поэтому запоминаем заранее.
     private func trackFrontApp() {
@@ -2620,6 +2711,9 @@ final class AppController {
         model.onRetranscribe = { [weak self] entry in MenuBarPanel.dismiss(); self?.retranscribe(entry) }
         model.onDeleteEntry = { [weak self] entry in self?.deleteEntry(entry) }
         model.onCopy = { [weak self] text in self?.paster.write(text) }
+        // Решение 6: отменённая диктовка — «Вставить» туда, где был курсор, и «Восстановить в историю».
+        model.onPasteEntry = { [weak self] entry in Task { await self?.delivery.pasteEntry(entry) } }
+        model.onRestoreEntry = { [weak self] entry in self?.replaceEntry(entry.restoredFromCancel()) }
         model.onInsertFast = { [weak self] in
             guard let self, let id = self.session?.processingID, self.model.hud == .transcribing else { return }
             self.engine.skipVerifier(session: id)
@@ -2712,6 +2806,8 @@ final class AppController {
         }
         model.onRetryMeetingWithoutVoices = { [weak self] id in self?.retryMeetingWithoutVoices(id) }
         model.onRetryMeeting = { [weak self] id in self?.retryMeeting(id, diarize: true) }
+        model.onCancelMeetingTranscription = { [weak self] id in self?.cancelMeetingTranscription(id) }
+        model.onRestorePreviousTranscript = { [weak self] id in self?.restorePreviousTranscript(id) }
         model.onDismissMeetingSuggestion = { [weak self] in
             self?.meetingFolders.dismissCall()
         }

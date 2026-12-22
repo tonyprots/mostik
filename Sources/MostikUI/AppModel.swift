@@ -52,6 +52,10 @@ public final class AppModel: ObservableObject {
         public var diarizationFailed = false
         /// Доля расшифровки 0…1, пока она идёт; nil — доля неизвестна (в очереди, дорасшифровка).
         public var progress: Double? = nil
+        /// Расшифровку отменили посреди повтора, прежняя цела: кнопка «Вернуть прежнюю расшифровку» (решение 6).
+        public var hasPreviousTranscript = false
+        /// Расшифровку отменил человек (`failureCode` = `MeetingCancel.code`).
+        public var transcriptionCancelled: Bool { failureCode == MeetingCancel.code }
 
         public init(id: String, title: String, startedAt: Date, duration: TimeInterval, state: MeetingState,
                     folder: URL, transcriptPath: URL? = nil, speakers: Int = 0) {
@@ -224,7 +228,10 @@ public final class AppModel: ObservableObject {
     /// Встреча, которую открыть на нужной реплике (подсказка встречи, меню, архив).
     @Published public var meetingFocus: MeetingFocus? = nil
     @Published public var lookupScope: MeetingLookupScope?
-    public var onLookup: (String, MeetingLookupScope) async throws -> MeetingLookupReply = { _, _ in
+    /// Вопрос из видимого поля «Спросить»: лист открывается уже с ним и сразу спрашивает.
+    @Published public var lookupDraft: String?
+    /// Запрос из листа: текст, где искать и нужен ли ответ модели (`false` — поиск фразы по архиву, ⌘K).
+    public var onLookup: (String, MeetingLookupScope, Bool) async throws -> MeetingLookupReply = { _, _, _ in
         MeetingLookupReply(status: "unavailable")
     }
     public var onSaveMeetingAnswer: (String, String, UUID) async throws -> Void = { _, _, _ in
@@ -279,10 +286,14 @@ public final class AppModel: ObservableObject {
     public let polishExtras = PolishExtrasModel()
     /// Встреча по ходу записи и ремонт после (W10, W15–W20, W24, A1).
     public let meetingLive = MeetingLiveModel()
+    /// REC-8: формат хранения звука встреч и «Сжать старые записи».
+    public let audioStorage = MeetingAudioStorageModel()
     /// П7: вопросы по ходу встречи, подсказки, кадры окна звонка (M19, M9, W26).
     public let meetingAssist = MeetingAssistModel()
     /// Голосовые команды-намерения: ⌃⌘K и карточка над HUD (D6).
     public let voiceIntent = VoiceIntentModel()
+    /// Лента предложений: найденное после встречи, брифы и предложения агента (G3+).
+    public let proposals = ProposalsModel()
 
     // MARK: этап A — источники словаря (S1–S5)
 
@@ -383,6 +394,10 @@ public final class AppModel: ObservableObject {
     /// Удалить диктовку вместе со звуком (из «…» в карточке).
     public var onDeleteEntry: (HistoryEntry) -> Void = { _ in }
     public var onCopy: (String) -> Void = { _ in }
+    /// Вставить текст записи туда, где стоит курсор (отменённая диктовка, решение 6).
+    public var onPasteEntry: (HistoryEntry) -> Void = { _ in }
+    /// Вернуть отменённую диктовку в обычную историю (решение 6).
+    public var onRestoreEntry: (HistoryEntry) -> Void = { _ in }
     public var onRemember: (_ heard: String, _ canonical: String) -> Void = { _, _ in }
     public var onRememberPractice: (_ heard: String, _ canonical: String) async throws -> Void = { _, _ in throw CancellationError() }
     /// Слово под вопросом в записи: принять написание — текст записи правится, слово в словарь (C3, C4).
@@ -402,6 +417,13 @@ public final class AppModel: ObservableObject {
     public var onRetryMeetingWithoutVoices: (String) -> Void = { _ in }
     /// Повторить расшифровку встречи после сбоя: готовая дорожка не пересчитывается.
     public var onRetryMeeting: (String) -> Void = { _ in }
+    /// Отменить идущую или ждущую расшифровку встречи (ARCH-4); повторить можно «Повторить расшифровку».
+    public var onCancelMeetingTranscription: (String) -> Void = { _ in }
+    /// «Вернуть прежнюю расшифровку» после отмены повтора (решение 6).
+    public var onRestorePreviousTranscript: (String) -> Void = { _ in }
+    /// Встречи, которые можно отменить сейчас (`MeetingCancel.cancellable`): кнопка не обещает отмену
+    /// там, где задания ещё нет или отмена уже идёт.
+    @Published public var cancellableMeetings: Set<String> = []
     public var onQuit: () -> Void = {}
     public var onCheckForUpdates: () -> Void = {}
     /// «Записать голос» / «Остановить запись»: меню закрывает и фокус возвращает controller.

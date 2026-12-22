@@ -145,6 +145,7 @@ func runAuditCoreTests() {
         let folder = root.appendingPathComponent("2026-11-14-120000", isDirectory: true)
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         MeetingFolder.update(folder, ["title": "Планёрка", "sensitive": true, "transcript": ["status": "done"]])
+        check(EngineManifest.flush(folder), "ARCH-2: манифест пишет движок")
         let url = MeetingFolder.manifestURL(folder)
         let full = (try? Data(contentsOf: url)) ?? Data()
         let cut = full.dropLast(5)
@@ -153,6 +154,8 @@ func runAuditCoreTests() {
         let result = MeetingFolder.update(folder, ["summary": ["status": "done"]])
         check(result.isEmpty, "запись не выполнена")
         equal(try? Data(contentsOf: url), Data(cut), "файл не тронут")
+        _ = EngineManifest.flush(folder)  // движок поверх битого не пишет, кладёт копию и ждёт
+        equal(try? Data(contentsOf: url), Data(cut), "и движком тоже")
         equal(try? Data(contentsOf: folder.appendingPathComponent("manifest.json.bad")), Data(cut), "копия .bad")
         // Починили файл руками — пометка и название на месте.
         try? full.write(to: url)
@@ -347,7 +350,8 @@ func runAuditCoreTests() {
         equal(late.update(now: 200, eventEnd: 100, callActive: false), .none, "и дальше по событию не останавливаем")
         equal(late.deadline, nil)
         _ = late.update(now: 210, eventEnd: 100, callActive: true)
-        equal(late.update(now: 220, eventEnd: 100, callActive: false), .stop, "закрытый звонок останавливает по-прежнему")
+        equal(late.update(now: 220, eventEnd: 100, callActive: false), .none, "VKS-7: первый опрос без звонка — ещё не конец")
+        equal(late.update(now: 230, eventEnd: 100, callActive: false), .stop, "закрытый звонок останавливает по-прежнему")
         var normal = MeetingAutoStop()
         equal(normal.update(now: 10, eventEnd: 100, callActive: false), .none)
         equal(normal.update(now: 101, eventEnd: 100, callActive: false), .started(deadline: 161), "обычная запись — отсчёт")

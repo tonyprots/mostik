@@ -1,0 +1,12 @@
+{
+  "name": "mostik",
+  "owner": {"name": "Mostik"},
+  "description": "Local marketplace shipped inside Mostik.app: the plugin loads in place and updates with the app.",
+  "plugins": [
+    {
+      "name": "mostik",
+      "source": "./mostik",
+      "description": "Meeting brief and debrief from Mostik: the /mostik skill, the read-only meetings MCP server and the session-start hint."
+    }
+  ]
+}

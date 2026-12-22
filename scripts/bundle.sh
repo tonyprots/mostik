@@ -35,12 +35,25 @@ fi
 if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
   cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 fi
+# Реестр селекторов окон ВКС (VKS-3, docs/call-selectors.md): подписи и DOM-классы Zoom, Meet, Teams, Slack —
+# данные, а не код. Без файла приложение берёт встроенную копию; битый файл в бандл не кладём.
+python3 -I -c 'import json, sys; d = json.load(open(sys.argv[1])); assert d["schema_version"] and d["version"] and d["clients"]' \
+  "$ROOT/Resources/call-selectors.json" \
+  || { echo "bundle.sh: Resources/call-selectors.json не разбирается" >&2; exit 1; }
+cp "$ROOT/Resources/call-selectors.json" "$APP/Contents/Resources/call-selectors.json"
 
 # CLI для агентов (G1) и файлы скилла и хука (G4): обёртка находит движок как ../engine.
 mkdir -p "$APP/Contents/Resources/bin"
 cp "$ROOT/bin/mostik" "$APP/Contents/Resources/bin/mostik"
 chmod +x "$APP/Contents/Resources/bin/mostik"
 rsync -a --delete --exclude '.DS_Store' "$ROOT/integrations/" "$APP/Contents/Resources/integrations/"
+# Плагин Codex (integrations/codex-plugin): Codex копирует его в свой кэш, поэтому форма проверяется уже на копии в бандле.
+python3 -I "$ROOT/scripts/check-codex-plugin.py" "$APP/Contents/Resources/integrations/codex-plugin" \
+  || { echo "bundle.sh: плагин Codex не прошёл проверку" >&2; exit 1; }
+# Пакет .mcpb для Claude Desktop (решение 9, волна 5): MCP только на чтение, список инструментов — из движка.
+# Строка «Claude Desktop» в Настройках открывает его в Claude Desktop. Не подписан — см. docs/agents-claude.md.
+python3 -I "$ROOT/scripts/build-mcpb.py" --out "$APP/Contents/Resources/integrations/claude-desktop/Mostik.mcpb" \
+  || { echo "bundle.sh: не собрался Mostik.mcpb" >&2; exit 1; }
 
 # Движок без тестов и стенда, только отслеживаемые git файлы (Р2, низкие): игнорируемое рабочего
 # дерева не едет. С ним — копия кода transcriber, engine/vendor_transcriber (П10 С11): соседний

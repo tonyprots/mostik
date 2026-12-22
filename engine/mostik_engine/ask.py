@@ -333,7 +333,9 @@ class AskService:
         return self.index.status()["roots"] != self._resolved_roots()
 
     def lookup(self, command: dict) -> None:
-        """Из окна приложения. Общий поиск всегда локальный. У вопроса ровно одна встреча."""
+        """Из окна приложения. Без `answer` и встречи — поиск фразы по всем встречам, всегда локально
+        (⌘K «Найти реплику»). С `answer: true` — вопрос по архиву (`archive_answer`), с `meeting` —
+        вопрос по одной встрече. Облачная модель в обоих вопросах — только с `cloud_ask` и `consent`."""
         command_id = command.get("id")
         query = str(command.get("query") or "").strip()
         if not query or len(query) > 2000:
@@ -351,15 +353,18 @@ class AskService:
         def job() -> None:
             # Первый запрос после завершения или исправления встречи должен видеть актуальную расшифровку.
             self.index.refresh_transcripts(root, transcript.parent if transcript is not None else None)
+            if transcript is None and command.get("answer") is True:
+                # Вопрос по всему архиву: поиск и, если есть разрешённая модель, ответ со ссылками.
+                self.engine.reply(command_id, **archive_answer(query, command, self.index, root,
+                                                               self.engine.polishers))
+                return
             retriever = ix.LexicalRetriever(self.index, transcript=transcript, phrase=transcript is None, root=root)
             if transcript is None:
                 hits = retriever.search(query, scope="meetings", k=25)
                 self.engine.reply(command_id, status="found" if hits else "not_found",
                                   citations=[citation(hit, n) for n, hit in enumerate(hits, 1)])
                 return
-            backend_name = command.get("backend", "off")
-            if backend_name not in {"off", "mlx", "claude"}:
-                raise ValueError("неизвестная модель")
+            backend_name = meeting_backend(command)
             privacy.check_meeting(transcript.parent, backend_name)
             result = answer(query, retriever=retriever, scope="meetings",
                             backend=self.engine.polishers.get(backend_name), consent=command.get("consent") is True,
@@ -377,6 +382,44 @@ class AskService:
 
         threading.Thread(target=crash_report.answered(self.engine, command_id, job),
                          name="mostik-meeting-lookup", daemon=True).start()
+
+
+def archive_backend(command: dict) -> str:
+    """Модель для вопроса по архиву. Облако — только с двумя отметками приложения: пользователь
+    включил «облачный ИИ для вопросов» (`cloud_ask`) и действует согласие на облако для встреч
+    (`consent`, его же проверяет `privacy.refusal`). Иначе облачный выбор понижается до «без модели»."""
+    name = command.get("backend", "off")
+    if name not in {"off", "mlx", "claude"}:
+        raise ValueError("неизвестная модель")
+    if privacy.is_cloud(name) and not (command.get("cloud_ask") is True and command.get("consent") is True):
+        return "off"
+    return name
+
+
+def meeting_backend(command: dict) -> str:
+    """Модель для вопроса по одной встрече. Облако — только если пользователь включил «облачный ИИ
+    для вопросов» (`cloud_ask`); согласие `consent` дальше проверяют `privacy.check_meeting` и `answer`.
+    Без `cloud_ask` облачный выбор понижается до «без модели» — то же правило, что у приложения."""
+    name = command.get("backend", "off")
+    if name not in {"off", "mlx", "claude"}:
+        raise ValueError("неизвестная модель")
+    if privacy.is_cloud(name) and command.get("cloud_ask") is not True:
+        return "off"
+    return name
+
+
+def archive_answer(query: str, command: dict, index: ix.AskIndex, root: Path, polishers: Any) -> dict[str, Any]:
+    """Ответ по всему архиву встреч (поле «Спросить» в окне): сначала поиск, потом модель.
+
+    Нет модели или согласия — ответа модели нет, найденные реплики возвращаются как есть
+    (честный режим «найдено, проверьте сами»). Облачной модели «чувствительные» встречи не уходят."""
+    name = archive_backend(command)
+    retriever = ix.LexicalRetriever(index, root=root)
+    backend = polishers.get(name) if name != "off" and hasattr(polishers, "get") else None
+    result = answer(query, retriever=retriever, scope="meetings", backend=backend,
+                    consent=command.get("consent") is True or name != "claude", cloud=privacy.is_cloud(name))
+    result["backend"] = name
+    return result
 
 
 _LOCK = threading.Lock()

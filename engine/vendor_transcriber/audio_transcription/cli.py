@@ -319,6 +319,22 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--max-speakers",
+        type=int,
+        help=(
+            "Правка Mostik: не больше стольких голосов (FluidAudio --max-speakers); "
+            "мягче --expected-speakers, если пришли не все"
+        ),
+    )
+    parser.add_argument(
+        "--diarization-embeddings",
+        type=Path,
+        help=(
+            "Правка Mostik: куда записать векторы голосов прогона FluidAudio "
+            "(центры голосов и окна), чтобы не считать их второй раз"
+        ),
+    )
+    parser.add_argument(
         "--fluidaudio-bin",
         type=Path,
         help="Путь к своей сборке fluidaudiocli вместо поставочной",
@@ -948,6 +964,8 @@ def _validate(args: argparse.Namespace) -> None:
         raise ValueError("--diarization-chunk-seconds должен быть положительным")
     if args.expected_speakers is not None and not args.diarize:
         raise ValueError("--expected-speakers требует --diarize")
+    if args.max_speakers is not None and (not args.diarize or args.max_speakers < 1):
+        raise ValueError("--max-speakers требует --diarize и положительное число")
     if args.speaker_names and not args.diarize:
         raise ValueError("--speaker-names требует --diarize: без него говорящих не различить")
     if args.diarize and (platform.system() != "Darwin" or platform.machine() != "arm64"):
@@ -1333,11 +1351,13 @@ def _transcribe(
                     "threshold": diarization_threshold,
                     "chunk_seconds": args.diarization_chunk_seconds,
                     "expected_speakers": args.expected_speakers,
+                    "max_speakers": args.max_speakers,
                 },
             )
+            # Правка Mostik: векторы голосов есть только у живого прогона, не у кэша.
             diarization = (
                 None
-                if args.no_cache
+                if args.no_cache or args.diarization_embeddings
                 else load_diarization(args.cache_dir, diarization_key)
             )
             if diarization is None:
@@ -1357,6 +1377,12 @@ def _transcribe(
                         ),
                         "offline": args.offline,
                         "num_speakers": args.expected_speakers,
+                        "max_speakers": args.max_speakers,
+                        "embeddings_path": (
+                            str(args.diarization_embeddings.expanduser().resolve())
+                            if args.diarization_embeddings
+                            else None
+                        ),
                     },
                     stall_timeout_seconds=args.backend_stall_timeout,
                     on_progress=report.windows("Диаризация"),

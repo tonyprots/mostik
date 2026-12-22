@@ -27,6 +27,7 @@ public final class DoctorModel: ObservableObject {
         case .accessibility: return L("Универсальный доступ", "Accessibility")
         case .postEvents: return L("Право вставлять текст", "Permission to paste")
         case .systemAudio: return L("Звук собеседников", "Other side’s audio")
+        case .screenCapture: return L("Запись экрана: имена на встречах", "Screen Recording: names in meetings")
         case .hotkey: return L("Клавиша записи", "Record key")
         case .engine: return L("Движок", "Engine")
         case .models: return L("Модели", "Models")
@@ -45,7 +46,8 @@ public final class DoctorModel: ObservableObject {
         case .restartEngine: return L("Перезапустить", "Restart")
         case .openPolish: return L("К причёсыванию", "Polish settings")
         case .requestAccessibility: return L("Исправить", "Fix")
-        case .openMicrophone, .openSystemAudio, .openKeyboard, .openStorage, .openLoginItems: return L("Открыть настройки", "Open Settings")
+        case .openMicrophone, .openSystemAudio, .openKeyboard, .openStorage, .openLoginItems, .openScreenCapture:
+            return L("Открыть настройки", "Open Settings")
         case .showLogs: return L("Показать в Finder", "Show in Finder")
         case .downloadModels, .downloadDiarization: return L("Скачать", "Download")
         }

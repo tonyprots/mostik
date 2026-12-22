@@ -80,7 +80,7 @@ do {
     equal(m.handle(.togglePressed(at: 20)), [.stopRecording(session: "s1")])
     equal(m.handle(.failure("движок упал")), [.showError("движок упал")])
     equal(m.handle(.holdBegan(at: 30)), [.startRecording(session: "s1")], "после ошибки можно снова диктовать")
-    equal(m.handle(.cancel), [.discardRecording(session: "s1")])
+    equal(m.handle(.cancel), [.cancelRecording(session: "s1")])
     equal(m.handle(.failure("x")), [], "ошибка в покое ничего не делает")
 }
 
@@ -122,7 +122,7 @@ do {
     // Esc в режиме без рук отменяет запись.
     m.handle(.holdBegan(at: 40)); m.handle(.holdEnded(at: 40.1))
     m.handle(.holdBegan(at: 40.3)); m.handle(.holdEnded(at: 40.4))
-    equal(m.handle(.cancel), [.discardRecording(session: "h9")], "отмена без рук")
+    equal(m.handle(.cancel), [.cancelRecording(session: "h9")], "отмена без рук")
     check(!m.isHandsFree)
     equal(m.state, .idle)
 
@@ -525,6 +525,9 @@ runDeliveryTests()
 runMeetingFolderTests()
 runAuditAppTests()
 runManifestSchemaTests()  // манифест приложения против docs/schemas — ManifestSchemaTests.swift
+runManifestOutboxTests()  // ARCH-2: манифест пишет только движок; решение 6: cancelled — ManifestOutboxTests.swift
+runManifestOutboxReviewTests()  // правки по ревью: прежняя расшифровка, миграция, порядок чтения, старый движок
+runCancelledDictationTests()  // решение 6: отменённая диктовка остаётся в истории — CancelledDictationTests.swift
 runLaunchAtLoginTests()
 runSharedEnvironmentTests()  // списки окружения против docs/engine-environment.json — SharedEnvironmentTests.swift
 
@@ -535,6 +538,10 @@ runPolishExtrasTests()
 
 // CLI, MCP, скилл и хук для агентов (G1, G2, G4) — AgentIntegrationTests.swift.
 runAgentIntegrationTests()
+runClaudePluginTests()  // MCP-4: плагин Claude Code из ресурсов приложения — ClaudePluginTests.swift
+runClaudePluginSetupTests()  // Волна 5: плагин — основной путь, переход с прежней установки, .mcpb — ClaudePluginSetupTests.swift
+runAgentPluginRunnerTests()  // Волна 5: выполнение перехода на временной папке — ClaudePluginSetupTests.swift
+runCodexPluginTests()  // Волна 5: плагин Codex, переход и снятие блока MCP из config.toml — CodexPluginTests.swift
 
 // Обучение на правках и язык диктовки (L1, L5) — EditLearningTests.swift.
 runEditLearningTests()
@@ -542,6 +549,7 @@ runEditLearningTests()
 // Говорящие встречи: уверенность меток и голосовая память (M14, M15) — MeetingSpeakersTests.swift.
 runMeetingSpeakersTests()
 runSpeakerNamesTests()
+runSpeakerNameOriginTests()  // VKS-4: откуда имя и кандидаты speaker_hints — SpeakerNameOriginTests.swift
 runVoiceMemorySettingsTests()
 runMenuBarPanelTests()
 runMeetingMenuTests()  // запись встречи в строке меню вместо окошка внизу экрана — MeetingMenuTests.swift
@@ -647,9 +655,17 @@ runWebCallSpeakersTests()  // говорящие в Meet и Телемосте �
 runTelemostDesktopTests()  // десктопный Телемост: Qt-дерево и qt.log — TelemostDesktopTests.swift
 runNamePlatesTests()  // плашки с именами и рамка говорящего по кадру — NamePlatesTests.swift
 runCallCaptionsTests()  // субтитры ВКС с именами — CallCaptionsTests.swift
+runCallSelectorsTests()  // реестр селекторов ВКС, выбор окна, канарейка — CallSelectorsTests.swift
 
 runExternalCalendarTests()  // внешний календарь-команда — ExternalCalendarTests.swift
-runCalendarICSTests()  // iCalendar и повторы для CalDAV — CalendarICSTests.swift
+runCalendarICSTests()
+runMeetingLevelWatchTests()  // REC-3: звук каждой дорожки на всей встрече — CallsWave2Tests.swift
+runCallAudioScopeTests()  // REC-5: tap на процессы звонка и запасной глобальный
+runWatchdogRearmTests()  // REC-5: после перехода на глобальный tap — полный срок до «нет разрешения»
+runProbableCallTests()  // VKS-8: звонок вне списка ВКС, сервис во вкладке
+runCalendarMatchTests()  // VKS-2: событие календаря по коду звонка, названию, времени
+runTelemostCurrentMeetingTests()  // VKS-2: номер встречи Телемоста — только подключённой
+runSpeakerNameStatusTests()  // VKS-5: строка «источник имён»  // iCalendar и повторы для CalDAV — CalendarICSTests.swift
 runCalDAVTests()  // Яндекс Календарь по CalDAV, поддельный транспорт — CalDAVTests.swift
 runGoogleCalendarTests()  // Google: вход, токены, календари, события — GoogleCalendarTests.swift
 runCalendarAccountsTests()  // выбор источников календаря — CalendarAccountsTests.swift
@@ -661,6 +677,25 @@ runLinkedFileTests()  // И5 — AuditLifeTests.swift
 runQuarantineDecisionTests()  // Н2 — AuditLifeTests.swift
 runCalendarCommandPinTests()  // Н6 — AuditLifeTests.swift
 runCallPageOriginTests()  // Н9 — AuditLifeTests.swift
+runArchHygieneTests()  // ARCH-2…ARCH-9 — ArchHygieneTests.swift
+MainActor.assumeIsolated { runMeetingPipelineTests() }  // ARCH-6: очередь встреч в MostikCore — MeetingPipelineTests.swift
+runRecordingRemindersTests()  // GAP-4: два часа записи и 15 минут тишины — RecordingRobustnessTests.swift
+runDiskSpacePolicyTests()  // GAP-4: место на диске
+runWriteQueueBudgetTests()  // GAP-4: предел очереди записи дорожки
+runFreeSpaceReadTests()  // GAP-4: свободное место — без кэша значений ресурсов
+runAutoStopReleaseTests()  // VKS-7: автостоп после 10 с без микрофона
+runMeetingResumeTests()  // REC-6: «Продолжить запись?» после падения
+runDictationDuckingTests()  // REC-9: диктовка посреди встречи не приглушает звонок
+runTrackSyncLogTests()  // REC-2: sync.jsonl
+runTrackSyncMapTests()  // REC-2: «Прослушать» реплику «Я» с её места в mic.wav
+runQualityHistoryTests()  // REC-3: качество продолженной встречи
+runAlertLogTests()  // REC-3: тревоги в манифест сразу
+runCallConcurrencyTests()  // два звонка сразу — глобальный tap
+runCalendarRematchTests()  // VKS-2: событие календаря после старта
+runLiveTranscriptPolicyTests()  // GAP-5: пауза по питанию, умолчание на 8 ГБ, черновик — PoliciesW5Tests.swift
+runAudioStoragePolicyTests()  // REC-8: хранение звука встреч — PoliciesW5Tests.swift
+runAgentUXTests()  // G3+: «Спросить», лента предложений, тихие подсказки
+runCalendarCorrectionTests()  // чужое событие календаря: защита, исправление, повтор — CalendarCorrectionTests.swift
 
 print("MostikCoreTests: \(passed) passed, \(failures) failed")
 exit(failures == 0 ? 0 : 1)

@@ -531,10 +531,15 @@ def _event_people(event: dict[str, Any], selves: set[str]) -> list[str]:
     return result
 
 
-def related_meetings(items: list[Meeting], event: dict[str, Any], selves: set[str]) -> list[Meeting]:
+def related_meetings(items: list[Meeting], event: dict[str, Any], selves: set[str], *,
+                     match_people: bool = True) -> list[Meeting]:
+    """Прошлые встречи к событию: та же серия или название, а при `match_people` — и общий состав.
+
+    `match_people=False` — когда имена участников события агенту не показываются: подбор по составу
+    выдал бы, кто приглашён (встреча «с Ольгой» в брифе = Ольга в приглашении)."""
     start = _parse(event.get("start")) or _now()
     series = series_id(event.get("id"))
-    people = {person_key(name) for name in _event_people(event, selves)}
+    people = {person_key(name) for name in _event_people(event, selves)} if match_people else set()
     title = _title_key(event.get("title") or "")
     result = []
     for meeting in items:
@@ -548,18 +553,20 @@ def related_meetings(items: list[Meeting], event: dict[str, Any], selves: set[st
 
 
 def brief(event: dict[str, Any], *, root: Path | None = None, now: _dt.datetime | None = None,
-          language: str = "ru") -> dict[str, Any]:
+          language: str = "ru", match_people: bool = True) -> dict[str, Any]:
     """Бриф к событию: на чём остановились, открытые обещания, о чём договорились. До трёх пунктов.
 
     Только локальный архив и календарь; чувствительные встречи не участвуют.
+    `match_people=False` — ни прошлые встречи, ни обещания не подбираются по участникам события
+    (имена скрыты от агента, и выбор по ним их бы выдал): только серия, название и ваши обещания.
     """
     en = language == "en"
     items = archive(root)
     selves = self_names(records(root, include_sensitive=True))
     today = _now(now).date()
-    related = related_meetings(items, event, selves)
+    related = related_meetings(items, event, selves, match_people=match_people)
     people = _event_people(event, selves)
-    keys = {person_key(name) for name in people}
+    keys = {person_key(name) for name in people} if match_people else set()
     series = series_id(event.get("id"))
     points: list[dict[str, Any]] = []
     followups: list[dict[str, Any]] = []

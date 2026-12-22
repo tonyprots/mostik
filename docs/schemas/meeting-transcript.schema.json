@@ -32,8 +32,36 @@
     "participants": {"type": "array", "items": {"type": "string"}},
     "tracks": {"type": "object"},
     "echo_dropped": {"type": "integer"},
+    "echo_cancel": {"type": "object", "description": "REC-4: вычитание эха собеседников из микрофона по системной дорожке до распознавания. applied: false — эха не найдено (наушники) или шаг не выполнен, микрофон распознан сырым.", "required": ["version", "applied"], "properties": {
+      "version": {"type": "integer"},
+      "applied": {"type": "boolean"},
+      "reason": {"enum": ["no_echo", "no_echo_only_speech", "low_erle", "unreadable", "failed"]},
+      "delay_ms": {"type": "number", "description": "Задержка «колонки → микрофон» по GCC-PHAT на шкале системной дорожки (самого длинного участка, если их несколько)."},
+      "delay_segments": {"type": "integer", "minimum": 2, "description": "Участков с разной задержкой (вывод сменился посреди встречи, продолжение записи); поля нет, если участок один."},
+      "windows": {"type": "integer", "minimum": 0, "description": "Окна 4 с, где звучала системная дорожка."},
+      "confident_windows": {"type": "integer", "minimum": 0, "description": "Из них с уверенным пиком задержки."},
+      "erle_db": {"type": "number", "description": "Насколько ослаблен микрофон там, где в нём только эхо."},
+      "explained_seconds": {"type": "number", "minimum": 0, "description": "Сколько секунд микрофона объясняется системной дорожкой (маска для split_echo)."},
+      "seconds": {"type": "number", "minimum": 0}}},
+    "track_sync": {"type": "object", "description": "REC-2: выравнивание дорожек по sync.jsonl — реплики микрофона перенесены на шкалу системной дорожки, если applied.", "properties": {
+      "applied": {"type": "boolean"},
+      "reason": {"enum": ["not_enough_marks", "negligible"]},
+      "drift_ppm": {"type": "number", "description": "Уход часов системной дорожки относительно микрофона, миллионные доли."},
+      "offset_seconds": {"type": "number"},
+      "pairs": {"type": "integer", "minimum": 0},
+      "span_seconds": {"type": "number", "minimum": 0},
+      "sessions": {"type": "array", "description": "Прямая каждой записи встречи (старт и продолжения) с её началом на шкале микрофона; applied: false — у записи мало пар, её реплики не сдвинуты. По ним приложение возвращает время реплики «Я» на шкалу mic.wav для «Прослушать».", "items": {
+        "type": "object", "required": ["mic_from"], "properties": {
+          "mic_from": {"type": "number", "minimum": 0},
+          "applied": {"type": "boolean"},
+          "drift_ppm": {"type": "number"},
+          "offset_seconds": {"type": "number"},
+          "pairs": {"type": "integer", "minimum": 0},
+          "span_seconds": {"type": "number", "minimum": 0}}}}}},
     "speaker_review": {"type": "integer", "description": "M15: сколько реплик системной дорожки с уверенностью метки ниже 0,6 — на проверку."},
+    "speaker_review_voice": {"type": "boolean", "description": "ASR-2: учтён ли голос реплик в уверенности (векторы основного прогона или запасного прогона FluidAudio). false — только отрезки диаризации: слитые в одну метку голоса очередь проверки не поднимет. Нет поля — диаризации не было."},
     "speaker_names": {"type": "object", "additionalProperties": {"type": "string"}, "description": "M14: имена меток диаризации, {«Собеседник N»: имя}. Правится из окна встречи."},
+    "speaker_name_sources": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Откуда имя у метки: calendar, лента ВКС (zoom, telemost, …), captions:…, …:count+calendar — догадка; manual — назвал человек в окне встречи; owner_voice — «Я» на очной встрече по отпечатку голоса владельца."},
     "voices": {
       "type": "object",
       "description": "M14: голосовая память, только если включена. Векторов здесь нет — они в <MOSTIK_HOME>/voices/ (docs/voice-memory.md).",
@@ -56,6 +84,7 @@
         "rejected": {"type": "array", "items": {"type": "object"}}
       }
     },
+    "owner_voice": {"type": "object", "description": "ASR-5: очная встреча, включено «Узнавать мой голос по диктовкам» — какая метка совпала с голосом владельца и с какой оценкой (docs/voice-memory.md)."},
     "turns": {
       "type": "array",
       "items": {
@@ -72,9 +101,13 @@
           "speaker_confidence": {"type": "number", "description": "M15: уверенность метки 0…1, формула — docs/voice-memory.md."},
           "review": {"type": "boolean", "description": "M15: уверенность ниже 0,6 — метку стоит проверить."},
           "reviewed": {"type": "boolean", "description": "Метку проверил человек."},
+          "review_reason": {"enum": ["coverage", "voice", "two_voices", "timeline"], "description": "ASR-2, ASR-7: почему реплика на проверке — отрезки диаризации, голос ближе к чужой метке, два голоса в одной метке, лента окна звонка спорит с меткой."},
+          "label_diarization": {"type": "string", "description": "ASR-7: метка диаризации до переноса короткой реплики по ленте окна звонка."},
+          "speaker_turn_source": {"enum": ["timeline"], "description": "ASR-7: метку реплики поставила лента окна звонка, а не диаризация."},
+          "speaker_name_source": {"type": "string", "description": "ASR-5: owner_voice — «Я» на очной встрече по отпечатку голоса владельца."},
           "speaker_alternatives": {
             "type": "array",
-            "items": {"type": "object", "required": ["label", "share"], "properties": {"label": {"type": "string"}, "share": {"type": "number"}}}
+            "items": {"type": "object", "required": ["label", "share"], "properties": {"label": {"type": "string"}, "share": {"type": "number"}, "source": {"type": "string"}}}
           }
         }
       }

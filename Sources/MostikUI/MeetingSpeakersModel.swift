@@ -35,6 +35,8 @@ public final class MeetingSpeakersModel: ObservableObject {
     public var onSetTurnName: (_ meeting: String, _ turn: Int, _ name: String) -> Void = { _, _, _ in }
     /// Включить после согласия / выключить.
     public var onSetEnabled: (Bool) -> Void = { _ in }
+    /// ASR-5: «Узнавать мой голос по диктовкам» вкл/выкл (выключение стирает отпечаток).
+    public var onSetOwnerVoice: (Bool) -> Void = { _ in }
     public var onRenamePerson: (_ id: String, _ name: String) -> Void = { _, _ in }
     /// nil — забыть всех.
     public var onForget: (_ id: String?) -> Void = { _ in }

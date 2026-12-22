@@ -54,6 +54,35 @@ func runMeetingLiveTests() {
         check(!VoiceProcessingPolicy.meeting(mode: "speakers", outputIsSpeakers: false), "в наушниках эха нет")
         check(VoiceProcessingPolicy.meeting(mode: "always", outputIsSpeakers: false))
     }
+    // REC-4: политика «С колонками» следует за сменой вывода посреди встречи.
+    do {
+        var route = VoiceProcessingRoute(mode: VoiceProcessingPolicy.speakers, outputIsSpeakers: true)
+        check(route.enabled && route.followsOutput, "старт на колонках — обработка включена")
+        equal(route.outputChanged(outputIsSpeakers: true), nil, "вывод тот же — движок не трогаем")
+        equal(route.outputChanged(outputIsSpeakers: false), false, "надел наушники — обработку снять")
+        check(!route.enabled)
+        equal(route.outputChanged(outputIsSpeakers: false), nil, "повторный сигнал без смены — ничего")
+        equal(route.outputChanged(outputIsSpeakers: true), true, "снял наушники — снова колонки")
+        equal(route.switches, 2)
+    }
+    do {
+        var route = VoiceProcessingRoute(mode: VoiceProcessingPolicy.speakers, outputIsSpeakers: false)
+        check(!route.enabled, "старт в наушниках — без обработки")
+        for index in 0..<VoiceProcessingRoute.maxSwitches {
+            check(route.outputChanged(outputIsSpeakers: index % 2 == 0) != nil, "переключение \(index)")
+        }
+        let frozen = route.enabled
+        equal(route.outputChanged(outputIsSpeakers: !frozen), nil, "вывод мечется — после предела дорожку не рвём")
+        equal(route.enabled, frozen)
+    }
+    for mode in [VoiceProcessingPolicy.off, VoiceProcessingPolicy.always] {
+        var route = VoiceProcessingRoute(mode: mode, outputIsSpeakers: true)
+        let start = route.enabled
+        check(!route.followsOutput, "режим \(mode) от вывода не зависит")
+        equal(route.outputChanged(outputIsSpeakers: false), nil)
+        equal(route.outputChanged(outputIsSpeakers: true), nil)
+        equal(route.enabled, start)
+    }
 
     // MARK: W15 — отрезки «только текст»
     do {
@@ -153,6 +182,13 @@ func runMeetingLiveTests() {
     do {
         check(ConsentWarning.text(custom: "  ", russian: true).hasPrefix("Коллеги"), "пустой свой текст — стандартный")
         equal(ConsentWarning.text(custom: " Пишу. ", russian: true), "Пишу.")
+        // Разбор 2026-12-21 (GAP-1): при облачной сводке или подключённом агенте — без «никуда не отправляются».
+        check(ConsentWarning.standard(russian: true).contains("никуда не отправляются"))
+        check(!ConsentWarning.standard(russian: true, sharedWithAI: true).contains("никуда"), "облако — без ложного обещания")
+        check(ConsentWarning.standard(russian: false, sharedWithAI: true).contains("cloud AI assistant"))
+        equal(ConsentWarning.text(custom: " Пишу. ", russian: true, sharedWithAI: true), "Пишу.", "свой текст не трогаем")
+        check(ConsentWarning.sharedWithAI(MostikSettings(), agentConnected: true))
+        check(!ConsentWarning.sharedWithAI(MostikSettings(), agentConnected: false), "по умолчанию облака нет")
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "Europe/Moscow")!
         let start = cal.date(from: DateComponents(year: 2026, month: 10, day: 12, hour: 15, minute: 30))!

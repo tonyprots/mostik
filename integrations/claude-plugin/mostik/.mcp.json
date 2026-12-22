@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "mostik": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/../../../bin/mostik",
+      "args": [
+        "mcp",
+        "--proposals",
+        "--allow-notes",
+        "${user_config.allow_notes}"
+      ]
+    }
+  }
+}

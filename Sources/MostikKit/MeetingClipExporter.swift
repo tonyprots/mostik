@@ -28,7 +28,8 @@ public enum MeetingClipExporter {
         let audioURL = clips.appendingPathComponent(stem + ".m4a")
         var audio: URL? = audioURL
         do {
-            let samples = try mix(folder: folder, segments: segments, start: plan.start, end: plan.end)
+            let samples = try mix(folder: folder, segments: segments, start: plan.start, end: plan.end,
+                                  micMap: TrackSyncMap.load(folder: folder))
             try writeAAC(samples, to: audioURL)
         } catch Failure.noAudio {
             audio = nil
@@ -58,7 +59,9 @@ public enum MeetingClipExporter {
     }
 
     /// Обе дорожки на отрезке [start, end), сложенные с потолком: Float −1…1.
-    static func mix(folder: URL, segments: [MeetingSegment], start: Double, end: Double) throws -> [Float] {
+    /// `micMap` — время расшифровки на шкале системной дорожки (REC-2): микрофон читается по своей шкале.
+    static func mix(folder: URL, segments: [MeetingSegment], start: Double, end: Double,
+                    micMap: TrackSyncMap? = nil) throws -> [Float] {
         let count = Int((end - start) * Double(rate))
         guard count > 0 else { throw Failure.noAudio }
         var out = [Float](repeating: 0, count: count)
@@ -66,18 +69,24 @@ public enum MeetingClipExporter {
         for track in MeetingWatchdog.Track.allCases {
             var segs = segments.filter { $0.track == track }
             if segs.isEmpty { segs = [MeetingSegment(track: track, file: MeetingSegment.fileName(track, index: 1), offset: 0)] }
+            // REC-8: сегмент по основе имени — WAV, FLAC или Opus/CAF.
             var lengths: [String: Double] = [:]
+            var files: [String: URL] = [:]
             for seg in segs {
-                let size = (try? FileManager.default.attributesOfItem(atPath: folder.appendingPathComponent(seg.file).path)[.size] as? Int) ?? 0
-                if size > header { lengths[seg.file] = Double((size - header) / 2) / Double(rate) }
+                guard let url = MeetingAudioName.resolve(folder, seg.file),
+                      let frames = MeetingAudioReader.frames(url), frames > 0 else { continue }
+                files[seg.file] = url
+                lengths[seg.file] = Double(frames) / Double(rate)
             }
-            for piece in MeetingClipPlan.pieces(segments: segs, lengths: lengths, start: start, end: end) {
-                guard let handle = try? FileHandle(forReadingFrom: folder.appendingPathComponent(piece.file)) else { continue }
-                defer { try? handle.close() }
-                let first = Int(piece.fileOffset * Double(rate))
+            let map = track == .mic ? micMap : nil
+            let from = map?.micTime(start) ?? start
+            let to = map?.micTime(end) ?? end
+            for piece in MeetingClipPlan.pieces(segments: segs, lengths: lengths, start: from, end: to) {
+                guard let url = files[piece.file] else { continue }
+                let first = Int64(piece.fileOffset * Double(rate))
                 let frames = Int(piece.length * Double(rate))
-                try handle.seek(toOffset: UInt64(header + first * 2))
-                guard let data = try handle.read(upToCount: frames * 2), !data.isEmpty else { continue }
+                let data = MeetingAudioReader.pcm16(url, from: first, count: frames)
+                guard !data.isEmpty else { continue }
                 found = true
                 let target = Int(piece.clipOffset * Double(rate))
                 data.withUnsafeBytes { raw in

@@ -52,6 +52,8 @@ MAX_SAMPLES = 10
 PENDING_DAYS = 30  # П10 С8: нерешённые отпечатки третьих лиц не живут дольше месяца
 ME = "Я"
 SEPARATOR = " + "
+# Порог диаризации встречи (transcriber, FluidAudio): запасной прогон памяти идёт с тем же.
+MAIN_THRESHOLD = 0.7
 
 Spans = dict[str, list[tuple[float, float]]]
 
@@ -237,11 +239,12 @@ class FluidAudioEmbedder:
             try:
                 output = Path(scratch) / "fluid.json"
                 # Р3 Н-4: без сети — бинарник не скачает модели сам, даже если набор испортится.
+                # ASR-3: запасной путь, когда векторов основного прогона нет (дорожка из прошлой
+                # попытки). Порог тот же, что у диаризации встречи (0,7), число голосов не навязываем:
+                # иначе свой прогон делил бы голоса иначе, чем метки расшифровки.
                 command = fluid_offline.no_network_prefix() + [
-                    str(binary), "process", str(audio), "--mode", "offline", "--output", str(output),
-                    "--compute-units", "cpu-only"]
-                if spans:
-                    command += ["--num-speakers", str(len(spans))]
+                    str(binary), "process", str(audio), "--mode", "offline", "--threshold", str(MAIN_THRESHOLD),
+                    "--output", str(output), "--compute-units", "cpu-only"]
                 # Р4-1: системные утилиты — полным путём, не из PATH.
                 prefix = (["/usr/bin/nice", "-n", "10"] if os.path.exists("/usr/bin/nice") else []) + (
                     ["/usr/sbin/taskpolicy", "-b"] if os.path.exists("/usr/sbin/taskpolicy") else [])

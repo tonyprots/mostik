@@ -7,7 +7,8 @@ import MostikKit
 /// и дописывает смены в `speaker-timeline.jsonl` папки встречи (`docs/speaker-names-research.md`).
 /// Имена меткам диаризации ставит движок после расшифровки (`speaker_timeline.py`).
 ///
-/// Источник — приложение, которое держит микрофон: Zoom (подписи плиток), десктопный Телемост
+/// Источник — окно звонка, выбранное `CallObservation.Order`: звонок детектора, затем другие ВКС и браузеры
+/// со звуком, микрофон — только при равенстве (вебинар без микрофона, Telegram рядом с Meet). Читаются Zoom (подписи плиток), десктопный Телемост
 /// (нативное Qt-окно: счётчик участников, свой микрофон, название — `TelemostDesktop`, плюс журнал
 /// `qt.log`) и Meet или Телемост во вкладке Chromium-браузера (DOM-классы страницы, `WebCallSpeakers`).
 /// Safari, Firefox и прочие ВКС пока не читаются.
@@ -17,7 +18,7 @@ import MostikKit
 @MainActor
 final class CallSpeakerObserver {
     private static let interval: TimeInterval = 0.25
-    /// Раз в столько тиков заново узнаём, кто держит микрофон: запрос к Core Audio дороже обхода.
+    /// Раз в столько тиков заново выбираем окно звонка: запрос к Core Audio дороже обхода.
     private static let retargetTicks = 8
     /// Обход дерева ограничен: окно галереи Zoom — сотни элементов, глубже 8 плиток не бывает.
     nonisolated static let maxDepth = 8
@@ -80,6 +81,37 @@ final class CallSpeakerObserver {
     /// Своё имя узнано на этой встрече — контроллер впишет его в Настройки, если поле пустое.
     var onLearnedName: (String) -> Void = { _ in }
     var onCaption: (LiveTranscript.Caption) -> Void = { _ in }
+    /// Источник имён сменился или впервые пришли имена / субтитры (VKS-5): что читаем и что уже прочитали.
+    /// Источник nil — окна звонка, которое Mostik умеет читать, нет.
+    var onNameFacts: (_ source: SpeakerNameStatus.Source?, _ namesSeen: Bool, _ captionsSeen: Bool) -> Void = { _, _, _ in }
+    private var namesSeen = false
+    private var captionsSeen = false
+    /// Bundle id звонка от детектора (`MeetingDetector.currentCallBundleID`); зовётся из фоновой очереди.
+    /// nil — тот же выбор делается по процессам Core Audio (`CallObservation.detected`).
+    var detectedCall: @Sendable () -> String? = { nil }
+    /// Порядок кандидатов с памятью о слушателях; трогается только в `queue`.
+    private final class OrderBox: @unchecked Sendable { var order = CallObservation.Order() }
+    private let orderBox = OrderBox()
+    /// Канарейка селекторов (VKS-3): что и сколько нашли, — в манифест `call_canary`.
+    private var canary = CallCanary()
+    private var canaryWrittenAt: Double?
+    private static let canaryEvery: Double = 300
+
+    nonisolated static func nameSource(_ target: Target?) -> SpeakerNameStatus.Source? {
+        switch target {
+        case nil: return nil
+        case .zoom: return .zoom
+        case .telemostDesktop: return .telemostDesktop
+        case .web(_, .meet, _): return .meet
+        case .web(_, .telemost, _): return .telemostWeb
+        case .captions(_, .teams): return .teams
+        case .captions(_, .slack): return .slack
+        case .captions(_, .zoom): return .zoom
+        case .captions(_, .meet): return .meet
+        }
+    }
+
+    private func reportNameFacts() { onNameFacts(Self.nameSource(target), namesSeen, captionsSeen) }
     /// Можно ли смотреть на кадры окна звонка (не режим «только текст»). Разрешение «Запись экрана»
     /// проверяет `CallFrameSpeakers` сам. По умолчанию — нет.
     var framesAllowed: () -> Bool = { false }
@@ -123,6 +155,26 @@ final class CallSpeakerObserver {
         try? captionHandle?.close()
         captionHandle = nil
         frames.reset()
+        writeCanary(at: elapsed())
+    }
+
+    /// Канарейка — в манифест: при смене окна, раз в 5 минут и в конце записи. В своей очереди:
+    /// манифест пишется под замком, ждать его главному потоку незачем.
+    private func writeCanary(at: Double?) {
+        canaryWrittenAt = at ?? canaryWrittenAt
+        let folder = folder
+        let canary = canary
+        queue.async { canary.write(to: folder) }
+    }
+
+    /// Версия приложения звонка (у браузера — браузера) и его bundle id — для канарейки.
+    nonisolated static func clientInfo(pid: pid_t) -> (bundleID: String?, version: String?) {
+        let app = NSRunningApplication(processIdentifier: pid)
+        let info = app?.bundleURL.flatMap { Bundle(url: $0)?.infoDictionary }
+        let short = info?["CFBundleShortVersionString"] as? String
+        let build = info?["CFBundleVersion"] as? String
+        let version = short.map { short in build.map { $0 == short ? short : "\(short) (\($0))" } ?? short } ?? build
+        return (app?.bundleIdentifier, version)
     }
 
     private func tick() {
@@ -137,13 +189,18 @@ final class CallSpeakerObserver {
         if ticks % Self.retargetTicks == 0 {
             // Core Audio и окна браузера — в своей очереди: чтение окна может ждать до 0,2 с.
             busy = true
+            let detectedCall = detectedCall
+            let box = orderBox
             queue.async { [weak self] in
-                let next = Self.target(for: MeetingDetector.currentMeetingBundleID())
+                let ranked = box.order.rank(MeetingDetector.observationCandidates(), detected: detectedCall(),
+                                            at: ProcessInfo.processInfo.systemUptime)
+                let next = ranked.lazy.compactMap { Self.target(for: $0) }.first
+                let client = next.map { Self.clientInfo(pid: $0.pid) }
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         guard let self else { return }
                         self.busy = false
-                        if self.timer != nil { self.retarget(to: next) }
+                        if self.timer != nil { self.retarget(to: next, client: client, at: at) }
                     }
                 }
             }
@@ -177,29 +234,45 @@ final class CallSpeakerObserver {
                     }
                     var snapshot = snapshot
                     if case .telemostDesktop = target { self.fillFromTelemostLog(&snapshot) }
+                    // Канарейка считает плитки по дереву, до кадра: плашки с кадра скрыли бы сломанные селекторы.
+                    let axTiles = snapshot.tiles.count, axActive = snapshot.tiles.contains(where: \.active)
+                    var frameTiles = 0, frameActive = false
                     if usesFrames {
                         self.lastCount = snapshot.count
-                        snapshot = NamePlates.merge(snapshot, frame: self.frames.tiles)
+                        let frame = self.frames.tiles
+                        frameTiles = frame.count
+                        frameActive = frame.contains(where: \.active)
+                        snapshot = NamePlates.merge(snapshot, frame: frame)
                     }
                     if raw { self.logRaw(descriptions, at: at) }
+                    self.canary.snapshot(source: target.source, tiles: axTiles, active: axActive, frameTiles: frameTiles,
+                                         frameActive: frameActive, captions: captions != nil, at: at)
                     self.observe(snapshot, source: target.source, at: at, learnsName: origin != .unknown)
                     self.observeCaptions(captions, source: target.source, at: at)
+                    if let written = self.canaryWrittenAt, at - written >= Self.canaryEvery { self.writeCanary(at: at) }
                 }
             }
         }
     }
 
     private func observeCaptions(_ captions: [CallCaptions.Caption]?, source: String, at: Double) {
+        if let captions, !captions.isEmpty, !captionsSeen {
+            captionsSeen = true
+            reportNameFacts()
+        }
         guard captions != nil || captionTrackers[source] != nil else { return }
         var tracker = captionTrackers[source] ?? CaptionTracker(source: source)
         let lines = tracker.observe(captions, at: at)
         captionTrackers[source] = tracker
+        canary.captionEvents(source: source, count: lines.count)
         lines.forEach(appendCaption)
     }
 
     private func finishCaptions(_ source: String) {
         guard var tracker = captionTrackers[source] else { return }
-        tracker.finish().forEach(appendCaption)
+        let lines = tracker.finish()
+        canary.captionEvents(source: source, count: lines.count)
+        lines.forEach(appendCaption)
         captionTrackers[source] = tracker
     }
 
@@ -230,10 +303,15 @@ final class CallSpeakerObserver {
         }
     }
 
-    /// Окно для снимка, если его надо искать по заголовку (браузер); иначе — окно приложения с микрофоном.
-    nonisolated static func frameWindow(_ target: Target) -> (pid: pid_t, title: String)? {
-        if case .web(let pid, _, let window?) = target { return (pid, window) }
-        return nil
+    /// Окно для кадров — всегда окно самой цели: у браузера по заголовку вкладки, у Zoom и десктопного
+    /// Телемоста — самое большое окно процесса цели. Не окно приложения с микрофоном: его может держать
+    /// Telegram рядом с Zoom-вебинаром.
+    nonisolated static func frameWindow(_ target: Target) -> CallObservation.FrameWindow? {
+        switch target {
+        case .zoom(let pid), .telemostDesktop(let pid): return .init(pid: pid, title: nil)
+        case .web(let pid, _, let window?): return .init(pid: pid, title: window)
+        case .web, .captions: return nil
+        }
     }
 
     /// Окно звонка свёрнуто или дерево не отдалось — число участников и название берём из журнала.
@@ -259,6 +337,10 @@ final class CallSpeakerObserver {
     /// `learnsName: false` — страница браузера, адрес которой не удалось сверить: своё имя с неё
     /// в Настройки и в память не идёт.
     private func observe(_ snapshot: ZoomSpeakers.Snapshot, source: String, at: Double, learnsName: Bool = true) {
+        if !namesSeen, snapshot.tiles.contains(where: { !$0.isSelf && !$0.name.isEmpty }) {
+            namesSeen = true
+            reportNameFacts()
+        }
         var writer = writer(for: source)
         let line = writer.observe(snapshot, at: at)
         writers[source] = writer
@@ -271,17 +353,22 @@ final class CallSpeakerObserver {
         }
     }
 
-    /// Кто держит микрофон → что читать. Приложение сменилось — прежний источник закрывается тишиной.
-    private func retarget(to next: Target?) {
+    /// Выбранное окно звонка → что читать. Приложение сменилось — прежний источник закрывается тишиной.
+    private func retarget(to next: Target?, client: (bundleID: String?, version: String?)?, at: Double) {
         guard next != target else { return }
+        if let next, let client { canary.attach(source: next.source, bundleID: client.bundleID, version: client.version) }
         if let old = target, let at = elapsed() { observe(ZoomSpeakers.Snapshot(tiles: []), source: old.source, at: at) }
         if let old = target { finishCaptions(old.source) }
         frames.reset()  // плашки прежнего окна к новому не относятся
         lastCount = nil
         target = next
+        namesSeen = false
+        captionsSeen = false
+        reportNameFacts()
+        if next != nil { writeCanary(at: at) }
     }
 
-    /// Bundle id процесса с микрофоном → цель. У браузера микрофон держит вспомогательный процесс
+    /// Bundle id процесса звонка → цель. У браузера звук держит вспомогательный процесс
     /// (`com.google.Chrome.helper`), окно — у основного: берём запущенное приложение с самым длинным
     /// совпадающим префиксом. Окно браузера — то, чей заголовок похож на звонок.
     nonisolated static func target(for bundle: String?) -> Target? {
@@ -420,7 +507,7 @@ final class CallSpeakerObserver {
             let (element, depth) = queue.removeFirst()
             seen += 1
             if let description = AX.string(element, kAXDescriptionAttribute) {
-                if description == CallCaptions.zoomContainer {
+                if CallCaptions.zoomContainers.contains(description) {
                     // Субтитры: строки внутри контейнера глубже обычного предела — читаем отдельно.
                     captions = CallCaptions.zoom(rows: zoomCaptionRows(element))
                     continue
@@ -530,7 +617,7 @@ final class CallSpeakerObserver {
             // Классы и подпись уже прочитаны там, где они бывают у панелей браузера, — второй раз не спрашиваем.
             guard depth < webMaxDepth, inPage || !skippedChrome(role: role, classes: result.classes, label: result.label)
             else { return result }
-            let captions = result.label == "Captions"
+            let captions = result.label.map { CallCaptions.meetContainers.contains($0) } == true
             let page = inPage || role == "AXWebArea"
             for child in AX.children(element) {
                 guard count < webMaxNodes else { break }

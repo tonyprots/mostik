@@ -8,7 +8,13 @@ import Foundation
 /// Настройки порции. Одно поле в `MostikSettings`, чтобы не толкаться с соседними фичами.
 public struct MeetingLiveSettings: Codable, Equatable, Sendable {
     /// W10: расшифровывать встречу кусками по ходу записи (локально, без проверки).
-    public var liveTranscript: Bool = true
+    /// GAP-5: выбор человека; nil — по железу (`LiveTranscriptDefault`: на 8 ГБ и меньше выключена).
+    public var liveTranscriptChoice: Bool? = nil
+    /// Действующее значение: выбор человека, иначе умолчание по памяти Mac.
+    public var liveTranscript: Bool {
+        get { liveTranscriptChoice ?? LiveTranscriptDefault.isOn() }
+        set { liveTranscriptChoice = newValue }
+    }
     /// W15: новая встреча сразу в режиме «только текст» — аудио убирается после расшифровки.
     public var textOnlyDefault: Bool = false
     /// W24: ⌃⌘M — начать или остановить запись встречи из любого приложения.
@@ -22,10 +28,19 @@ public struct MeetingLiveSettings: Codable, Equatable, Sendable {
 
     public init() {}
 
+    private enum LegacyKeys: String, CodingKey { case liveTranscript }
+
     public init(from decoder: Decoder) throws {
         let d = MeetingLiveSettings()
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        liveTranscript = try c.decodeIfPresent(Bool.self, forKey: .liveTranscript) ?? d.liveTranscript
+        // GAP-5: переключателя раньше не было, сохранённое `liveTranscript: true` — это умолчание, а не выбор;
+        // его не читаем, чтобы на Mac с 8 ГБ сработало новое умолчание. `false` могли выставить только руками.
+        if let choice = try c.decodeIfPresent(Bool.self, forKey: .liveTranscriptChoice) {
+            liveTranscriptChoice = choice
+        } else if let legacy = try? decoder.container(keyedBy: LegacyKeys.self).decodeIfPresent(Bool.self, forKey: .liveTranscript),
+                  legacy == false {
+            liveTranscriptChoice = false
+        }
         textOnlyDefault = try c.decodeIfPresent(Bool.self, forKey: .textOnlyDefault) ?? d.textOnlyDefault
         // Автостарт записи звонка убран (решение автора): сохранённый `autoStart` не читается
         // и при следующем сохранении из файла пропадает. Остаются предложение «Записать?» и ⌃⌘M.
@@ -56,6 +71,40 @@ public enum VoiceProcessingPolicy {
         case speakers: return outputIsSpeakers()
         default: return false
         }
+    }
+}
+
+/// REC-4: обработка голоса на микрофоне встречи следует за выводом звука. Политику
+/// «С колонками» раньше считали один раз при старте: надел наушники посреди звонка — голос
+/// продолжал портиться, снял — эхо шло без подавления. Теперь каждая смена вывода (устройство
+/// по умолчанию или источник встроенного выхода) даёт новое решение; переключение пересобирает
+/// движок микрофона, поэтому оно бывает, только если решение изменилось, и не чаще
+/// `maxSwitches` раз за запись — вывод, который мечется (AirPods переподключаются), не рвёт
+/// дорожку бесконечно. Режимы «Выкл» и «Всегда» от вывода не зависят.
+public struct VoiceProcessingRoute: Equatable, Sendable {
+    public static let maxSwitches = 6
+
+    public let mode: String
+    public private(set) var enabled: Bool
+    public private(set) var switches = 0
+
+    /// Решение при старте записи.
+    public init(mode: String, outputIsSpeakers: Bool) {
+        self.mode = mode
+        enabled = VoiceProcessingPolicy.meeting(mode: mode, outputIsSpeakers: outputIsSpeakers)
+    }
+
+    /// Следит ли политика за выводом вообще.
+    public var followsOutput: Bool { mode == VoiceProcessingPolicy.speakers }
+
+    /// Вывод сменился: новое значение обработки, если его надо применить; nil — ничего не делать.
+    public mutating func outputChanged(outputIsSpeakers: Bool) -> Bool? {
+        guard followsOutput, switches < Self.maxSwitches else { return nil }
+        let next = VoiceProcessingPolicy.meeting(mode: mode, outputIsSpeakers: outputIsSpeakers)
+        guard next != enabled else { return nil }
+        enabled = next
+        switches += 1
+        return next
     }
 }
 
@@ -330,15 +379,30 @@ public enum MeetingContinuation {
 // MARK: - W19, W20: предупреждение участникам
 
 public enum ConsentWarning {
-    public static func standard(russian: Bool) -> String {
-        russian
-            ? "Коллеги, я записываю эту встречу, чтобы ничего не упустить. Запись и расшифровка остаются у меня на компьютере и никуда не отправляются. Если вы против — скажите, я остановлю запись."
-            : "Heads-up: I’m recording this meeting so nothing gets lost. The recording and transcript stay on my computer and aren’t sent anywhere. If you’d rather not, say so and I’ll stop."
+    /// `sharedWithAI` — расшифровки может читать облачная модель: включена облачная сводка или
+    /// подключён агент (Claude Code, Codex). Тогда обещание «никуда не отправляются» было бы неправдой,
+    /// а отвечает за текст пользователь, который его разослал.
+    public static func standard(russian: Bool, sharedWithAI: Bool = false) -> String {
+        switch (russian, sharedWithAI) {
+        case (true, false):
+            return "Коллеги, я записываю эту встречу, чтобы ничего не упустить. Запись и расшифровка остаются у меня на компьютере и никуда не отправляются. Если вы против — скажите, я остановлю запись."
+        case (true, true):
+            return "Коллеги, я записываю эту встречу, чтобы ничего не упустить. Запись остаётся у меня на компьютере, а расшифровку может обрабатывать облачный ИИ-ассистент. Если вы против — скажите, я остановлю запись."
+        case (false, false):
+            return "Heads-up: I’m recording this meeting so nothing gets lost. The recording and transcript stay on my computer and aren’t sent anywhere. If you’d rather not, say so and I’ll stop."
+        case (false, true):
+            return "Heads-up: I’m recording this meeting so nothing gets lost. The recording stays on my computer, and a cloud AI assistant may process the transcript. If you’d rather not, say so and I’ll stop."
+        }
     }
 
-    public static func text(custom: String?, russian: Bool) -> String {
+    public static func text(custom: String?, russian: Bool, sharedWithAI: Bool = false) -> String {
         let trimmed = custom?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return trimmed.isEmpty ? standard(russian: russian) : trimmed
+        return trimmed.isEmpty ? standard(russian: russian, sharedWithAI: sharedWithAI) : trimmed
+    }
+
+    /// Уходят ли расшифровки облачной модели: облачная сводка с согласием или подключённый агент.
+    public static func sharedWithAI(_ settings: MostikSettings, agentConnected: Bool) -> Bool {
+        agentConnected || MeetingCloudPolicy.cloudAllowed(settings)
     }
 
     /// Черновик письма участникам события: `mailto:` открывает новое письмо и ничего не отправляет.

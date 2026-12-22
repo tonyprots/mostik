@@ -64,6 +64,9 @@ public final class MeetingRecorder: @unchecked Sendable {
     private var lastBufferAt: [MeetingWatchdog.Track: Double] = [:]
     /// Пик уровня с прошлого опроса — сторож по нему понимает, есть ли звук вообще.
     private var peaks: [MeetingWatchdog.Track: Float] = [:]
+    /// Нули, перегруз и RMS с прошлого опроса — для `MeetingLevelWatch` (REC-3). Паузу и залитые
+    /// тишиной разрывы не считаем: это не звук входа.
+    private var levelStats: [MeetingWatchdog.Track: TrackLevelStats] = [:]
 
     static let sampleRate: Double = 16_000
     static let targetFormat = AVAudioFormat(
@@ -75,10 +78,18 @@ public final class MeetingRecorder: @unchecked Sendable {
     /// остановки снова запускает уже остановленный движок и микрофон остаётся открытым.
     /// Рекурсивный: `engine.stop()` может прислать уведомление о смене конфигурации в том же потоке.
     private let controlLock = NSRecursiveLock()
+    /// Запрет сна по простою на время записи; снимается в `teardown`.
+    private var sleepActivity: NSObjectProtocol?
     private var running = false
     private var paused = false
     private var micWriter: MeetingWAVStream?
     private var systemWriter: MeetingWAVStream?
+    /// Отброшенное на полной очереди записи у уже закрытых сегментов, по имени файла (GAP-4).
+    private var closedDrops: [String: WriteQueueBudget] = [:]
+    /// Метки синхронизации дорожек (REC-2): начало сегмента каждой дорожки и `sync.jsonl`.
+    private var syncLog = TrackSyncLog(session: UUID().uuidString)
+    private var syncWriter: MeetingSyncWriter?
+    private var segmentOffset: [MeetingWatchdog.Track: Double] = [:]
     private var micLevel: Float = 0
     private var systemLevel: Float = 0
     private var lastLevelsReport = Date.distantPast
@@ -105,6 +116,94 @@ public final class MeetingRecorder: @unchecked Sendable {
     /// Микрофон из Настроек (`MostikSettings.micDeviceUID`); пусто — системный вход (R3b, `MicChoice`).
     public var micDeviceUID = ""
 
+    /// Bundle id процесса звонка, который держит микрофон (`MeetingDetector.currentMeetingBundleID`);
+    /// задаётся до `start()`. nil — звонок неизвестен, системная дорожка пишет весь звук Мака (REC-5).
+    public var callBundleID: String?
+    /// Режим системной дорожки: tap на процессы звонка или глобальный, и почему глобальный.
+    public var systemCapture: SystemCaptureFallback { lock.withLock { capture } }
+    private var capture = SystemCaptureFallback(mode: .global)
+    /// Семья процессов звонка и bundle id процессов, на которые встал tap.
+    public var systemCaptureProcesses: (family: String?, bundles: [String]) { lock.withLock { (captureFamily, captureBundles) } }
+    private var captureFamily: String?
+    private var captureBundles: [String] = []
+    /// Tap на процессы не собрался и дорожка ушла на глобальный — на главной очереди.
+    public var onSystemCaptureChanged: (() -> Void)?
+
+    /// Часы записи tap на процессы (без пауз) — секунда перехода на глобальный в манифест. Только под `lock`.
+    private var captureClock = MeetingClock(startedAt: 0)
+
+    /// Секунды записи tap на процессы к этому моменту. Только под `lock`.
+    private var captureElapsed: Double { captureClock.elapsed(at: Self.uptime) }
+
+    /// Звонок посреди записи перешёл в другое приложение (`SystemCaptureFallback.shouldSwitch(current:…)`):
+    /// семья процессов звонка сейчас против той, на которую стоит tap. nil — переключать не надо.
+    public func captureSwitchForCallChange(currentBundle: String?) -> (fallback: SystemCaptureFallback, elapsed: Double)? {
+        let current = currentBundle.flatMap { CallAudioScope.family(of: $0, knownPrefixes: MeetingDetector.knownPrefixes) }
+        return lock.withLock {
+            var next = capture
+            let elapsed = captureElapsed
+            guard next.shouldSwitch(current: current, captured: captureFamily, elapsed: elapsed) else { return nil }
+            return (next, elapsed)
+        }
+    }
+
+    /// Процессы звонка для tap прямо сейчас; пусто — глобальный tap. Пересборка в режиме процессов не нашла
+    /// ни одного (клиент закрылся, перезапустил звуковой процесс) — tap молча стал бы глобальным, а манифест
+    /// говорил бы «process»: отмечаем переход и сообщаем контроллеру.
+    private func callProcessObjects() -> [AudioObjectID] {
+        guard lock.withLock({ capture.mode == .process }), let family = lock.withLock({ captureFamily }) else { return [] }
+        let chosen = CallAudioScope.select(MeetingDetector.audioProcesses(), family: family, ownPID: getpid())
+        let gone: Bool = lock.withLock {
+            if !chosen.isEmpty { captureBundles = chosen.map(\.bundleID); return false }
+            guard capture.mode == .process else { return false }
+            capture.processesGone(at: captureElapsed)
+            return true
+        }
+        if gone {
+            NSLog("Mostik: no call processes on tap rebuild, system track is global now")
+            DispatchQueue.main.async { [weak self] in self?.onSystemCaptureChanged?() }
+        }
+        return chosen.map { AudioObjectID($0.object) }
+    }
+
+    /// Сколько звонков держат микрофон (`MeetingDetector.currentCallCount`); задаётся до `start()`.
+    /// Больше одного — системная дорожка сразу глобальная: чей звук писать, не угадываем.
+    public var concurrentCalls = 0
+
+    /// Посреди записи появился второй звонок: tap на процессы одного звонка — переход на глобальный.
+    /// nil — уже глобальный.
+    public func captureSwitchForMultipleCalls() -> (fallback: SystemCaptureFallback, elapsed: Double)? {
+        lock.withLock {
+            var next = capture
+            let elapsed = captureElapsed
+            guard next.multipleCalls(at: elapsed) else { return nil }
+            return (next, elapsed)
+        }
+    }
+
+    /// Выбрать режим системной дорожки перед стартом: приложение звонка известно, звонок один и его
+    /// процессы есть — tap на них, иначе глобальный (`CallAudioScope.startCapture`).
+    private func chooseCapture() {
+        let family = callBundleID.flatMap { CallAudioScope.family(of: $0, knownPrefixes: MeetingDetector.knownPrefixes) }
+        let found = family.map { CallAudioScope.select(MeetingDetector.audioProcesses(), family: $0, ownPID: getpid()) } ?? []
+        let calls = concurrentCalls
+        lock.withLock {
+            captureFamily = family
+            captureBundles = found.map(\.bundleID)
+            captureClock = MeetingClock(startedAt: Self.uptime)
+            if paused { captureClock.pause(at: Self.uptime) }
+            capture = CallAudioScope.startCapture(family: family, processesFound: !found.isEmpty, concurrentCalls: calls)
+        }
+    }
+
+    /// Tap на процессы звонка молчит, пока идёт звонок (`SystemCaptureFallback`): дальше пишем глобальным
+    /// tap новым сегментом — та же пересборка, что у сторожа. `offset` — секунды записи к этому моменту.
+    public func switchSystemToGlobal(_ fallback: SystemCaptureFallback, offset: Double) throws {
+        lock.withLock { capture = fallback }
+        NSLog("Mostik: call process tap stayed silent, switching system track to the global tap")
+        try restart(.system, offset: offset)
+    }
+
     public init(folder: URL, inRoom: Bool = false) {
         self.folder = folder
         self.inRoom = inRoom
@@ -115,7 +214,20 @@ public final class MeetingRecorder: @unchecked Sendable {
     }
 
     /// Шумо- и эхоподавление Apple (V6) для микрофона встречи; задаётся до `start()`.
+    /// При заданном `voiceProcessingMode` значение считает сама запись.
     public var voiceProcessing = false
+
+    /// REC-4: режим политики обработки голоса (`VoiceProcessingPolicy`). Задан — запись решает
+    /// при старте и пересобирает микрофон, когда сменился вывод звука (наушники ↔ колонки);
+    /// nil — как раньше, по `voiceProcessing` на всю запись.
+    public var voiceProcessingMode: String?
+    /// Решение политики по выводу; под `lock`.
+    private var voiceRoute: VoiceProcessingRoute?
+    private var routeListener: OutputRouteListener?
+    /// Поколение сигнала смены вывода — пачка сигналов даёт одно решение. Только на `micSignals`.
+    private var routeGeneration = 0
+    /// Сколько раз обработку голоса переключали посреди записи (для журнала и проверок).
+    public var voiceProcessingSwitches: Int { lock.withLock { voiceRoute?.switches ?? 0 } }
 
     public func start() throws {
         try start(continuing: [], offset: 0)
@@ -145,13 +257,34 @@ public final class MeetingRecorder: @unchecked Sendable {
             for stream in [mic, system].compactMap({ $0 }) {
                 stream.onFailure = { [weak self] in self?.reportWriteFailure($0) }
             }
+            let sync = MeetingSyncWriter(folder: folder)
             lock.lock()
             micWriter = mic
             systemWriter = system
             segmentList = previous + fresh.filter { tracks.contains($0.track) }
+            for segment in fresh { segmentOffset[segment.track] = segment.offset }
+            syncLog = TrackSyncLog(session: UUID().uuidString)
+            syncWriter = sync
             lock.unlock()
+            if let mode = voiceProcessingMode {
+                let route = VoiceProcessingRoute(mode: mode, outputIsSpeakers: AudioRoute.outputIsSpeakers())
+                voiceProcessing = route.enabled
+                lock.withLock { voiceRoute = route }
+                if route.followsOutput {
+                    let listener = OutputRouteListener(queue: micSignals) { [weak self] in self?.outputRouteChanged() }
+                    lock.withLock { routeListener = listener }
+                }
+            }
             try startMic()
-            if !inRoom { try startSystem() }
+            if !inRoom {
+                chooseCapture()
+                try startSystem()
+            }
+            // Мак не засыпает по простою, пока идёт запись (закрытую крышку это не отменяет —
+            // её обрабатывает приложение паузой на время сна).
+            let activity = ProcessInfo.processInfo.beginActivity(
+                options: [.idleSystemSleepDisabled, .userInitiated], reason: "Mostik is recording a meeting")
+            lock.withLock { sleepActivity = activity }
         } catch {
             teardown()
             throw error
@@ -166,20 +299,40 @@ public final class MeetingRecorder: @unchecked Sendable {
             lock.withLock {
                 guard paused != newValue else { return }
                 paused = newValue
-                if newValue { micGap.pause(at: Self.uptime); systemGap.pause(at: Self.uptime) }
-                else { micGap.resume(at: Self.uptime); systemGap.resume(at: Self.uptime) }
+                if newValue { micGap.pause(at: Self.uptime); systemGap.pause(at: Self.uptime); captureClock.pause(at: Self.uptime) }
+                else { micGap.resume(at: Self.uptime); systemGap.resume(at: Self.uptime); captureClock.resume(at: Self.uptime) }
             }
             if newValue { report(mic: 0, system: 0) }
         }
     }
 
     /// Сторож (M12): когда дорожки последний раз присылали буферы и пики уровня с прошлого опроса.
-    public func poll() -> (lastBuffer: [MeetingWatchdog.Track: Double], peaks: [MeetingWatchdog.Track: Float]) {
+    public func poll() -> (lastBuffer: [MeetingWatchdog.Track: Double], peaks: [MeetingWatchdog.Track: Float],
+                           stats: [MeetingWatchdog.Track: TrackLevelStats]) {
         lock.withLock {
-            let result = (lastBufferAt, peaks)
+            let result = (lastBufferAt, peaks, levelStats)
             peaks = [:]
+            levelStats = [:]
             return result
         }
+    }
+
+    /// `recording.write_drops`: что отброшено на полной очереди записи, по имени файла сегмента (GAP-4).
+    /// Ключ — файл, поэтому продолженная встреча и перезапуск дорожки дописывают, а не затирают.
+    public var writeDrops: [String: Any] {
+        lock.withLock {
+            var all = closedDrops
+            for writer in [micWriter, systemWriter].compactMap({ $0 }) { all[writer.url.lastPathComponent] = writer.drops }
+            return all.compactMapValues { $0.manifestValue(sampleRate: Int(Self.sampleRate)) }
+        }
+    }
+
+    /// Закрыть сегмент, запомнив его отбросы. Зовётся без `lock`.
+    private func closeWriter(_ writer: MeetingWAVStream?) {
+        guard let writer else { return }
+        let drops = writer.drops
+        if drops.droppedChunks > 0 { lock.withLock { closedDrops[writer.url.lastPathComponent] = drops } }
+        writer.close()
     }
 
     /// Перезапустить вставшую дорожку новым сегментом (M12). `offset` — секунды записи к этому моменту.
@@ -204,13 +357,15 @@ public final class MeetingRecorder: @unchecked Sendable {
             // Новый сегмент несёт своё смещение — разрыв прежнего в него не переносим.
             micGap = TrackGap(); micAudioEnd = 0
             segmentList.append(MeetingSegment(track: .mic, file: name, offset: offset))
+            segmentOffset[.mic] = offset
+            syncLog.reset(.mic)
             lock.unlock()
             if let observer { NotificationCenter.default.removeObserver(observer) }
             if let engine {
                 engine.inputNode.removeTap(onBus: 0)
                 engine.stop()
             }
-            old?.close()
+            closeWriter(old)
             try startMic()
         case .system:
             lock.lock()
@@ -220,9 +375,11 @@ public final class MeetingRecorder: @unchecked Sendable {
             systemWriter = writer
             systemGap = TrackGap(); systemAudioEnd = 0
             segmentList.append(MeetingSegment(track: .system, file: name, offset: offset))
+            segmentOffset[.system] = offset
+            syncLog.reset(.system)
             lock.unlock()
             if #available(macOS 14.2, *), let tap = tap as? SystemAudioTap { tap.stop() }
-            old?.close()
+            closeWriter(old)
             try startSystem()
         }
     }
@@ -245,6 +402,12 @@ public final class MeetingRecorder: @unchecked Sendable {
         let engine = self.engine
         let tap = systemTap
         let writers = [micWriter, systemWriter]
+        let sync = syncWriter
+        syncWriter = nil
+        let activity = sleepActivity
+        sleepActivity = nil
+        let listener = routeListener
+        routeListener = nil
         configObserver = nil
         self.engine = nil
         micConverter = nil
@@ -257,8 +420,11 @@ public final class MeetingRecorder: @unchecked Sendable {
         systemGap = TrackGap(); systemAudioEnd = 0
         lastBufferAt = [:]
         peaks = [:]
+        levelStats = [:]
         lock.unlock()
 
+        if let activity { ProcessInfo.processInfo.endActivity(activity) }
+        listener?.stop()
         if let observer { NotificationCenter.default.removeObserver(observer) }
         if let engine {
             engine.inputNode.removeTap(onBus: 0)
@@ -267,7 +433,8 @@ public final class MeetingRecorder: @unchecked Sendable {
         if #available(macOS 14.2, *), let tap = tap as? SystemAudioTap {
             tap.stop()
         }
-        writers.forEach { $0?.close() }
+        writers.forEach { closeWriter($0) }
+        sync?.close()
     }
 
     // MARK: - Микрофон
@@ -280,10 +447,13 @@ public final class MeetingRecorder: @unchecked Sendable {
         try installMicTap(on: engine)
         // Смена устройства (наушники, AirPods) останавливает движок и меняет
         // формат: пересоздаём конвертер и тап, запись продолжается в тот же файл.
+        // Сам движок трогаем только после `WarmMicPolicy.settleDelay` тишины: уведомление приходит,
+        // пока HAL пересобирает агрегат (AirPods уходят в HFP, когда звонок открывает микрофон),
+        // и мгновенный `stop` в этот момент роняет IO-поток CoreAudio — как в диктовке 2026-10-19.
         let observer = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
-        ) { [weak self] _ in
-            self?.reconfigureMic()
+        ) { [weak self, weak engine] _ in
+            self?.micInputChanged(engine)
         }
         lock.lock()
         configObserver = observer
@@ -307,21 +477,50 @@ public final class MeetingRecorder: @unchecked Sendable {
         lock.lock()
         micConverter = converter
         lock.unlock()
-        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, _ in
-            self?.handleMic(buffer)
+        input.installTap(onBus: 0, bufferSize: 4096, format: format) { [weak self] buffer, when in
+            self?.handleMic(buffer, hostTicks: when.isHostTimeValid ? when.hostTime : 0)
         }
     }
 
-    /// Живая проверка (`MostikMicCheck`): то же, что делает смена устройства посреди встречи.
+    /// Живая проверка (`MostikMicCheck`): то же, что делает смена устройства посреди встречи
+    /// (сразу, без паузы на успокоение — проверка меряет саму перенастройку).
     @_spi(Testing) public func simulateInputChange() { reconfigureMic() }
+    /// Живая проверка: сигнал смены конфигурации, как от уведомления движка (с паузой на успокоение).
+    @_spi(Testing) public func simulateConfigurationSignal() { micInputChanged(lock.withLock { engine }) }
+
+    /// Сигналы смены входа — пачкой: разрыв открывается сразу (тишина ляжет с момента, когда звук
+    /// пропал), а перенастройка — одна, после `settleDelay` тишины. Только на `micSignals`.
+    private let micSignals = DispatchQueue(label: "mostik.meeting.mic-settle", qos: .userInitiated)
+    private var micSettle = WarmMicPolicy.Settle()
+
+    private func micInputChanged(_ source: AVAudioEngine?) {
+        guard let source else { return }  // движка уже нет: дорожку пересоздали или запись остановлена
+        lock.lock()
+        if engine != nil, running, micAudioEnd > 0 { micGap.open(lastAudioEnd: micAudioEnd, paused: paused) }
+        lock.unlock()
+        micSignals.async { [weak self] in
+            guard let self else { return }
+            let generation = self.micSettle.signal(formatChanged: true)
+            self.micSignals.asyncAfter(deadline: .now() + WarmMicPolicy.settleDelay) { [weak self] in
+                guard let self, self.micSettle.fire(generation) != nil else { return }
+                self.reconfigureMic(expected: source)
+            }
+        }
+    }
     /// Живая проверка: false — не заполнять разрыв, как до правки.
     @_spi(Testing) public var fillsGaps = true
 
-    private func reconfigureMic() {
+    /// `expected` — движок, приславший сигнал: если сторож за это время пересоздал дорожку
+    /// (`restart`) или запись остановлена, старый сигнал новый движок не трогает.
+    private func reconfigureMic(expected: AVAudioEngine? = nil) {
         controlLock.lock()
         defer { controlLock.unlock() }
         lock.lock()
         let engine = self.engine
+        if let expected, engine !== expected {
+            lock.unlock()
+            return
+        }
         let isRunning = running
         if engine != nil, isRunning, micAudioEnd > 0 { micGap.open(lastAudioEnd: micAudioEnd, paused: paused) }
         lock.unlock()
@@ -339,7 +538,100 @@ public final class MeetingRecorder: @unchecked Sendable {
         }
     }
 
-    private func handleMic(_ buffer: AVAudioPCMBuffer) {
+    // MARK: - REC-4: обработка голоса следует за выводом
+
+    /// Сигнал смены вывода (на `micSignals`): решение — после `settleDelay` тишины, пока HAL
+    /// пересобирает устройства (AirPods приходят несколькими сигналами подряд).
+    private func outputRouteChanged() {
+        routeGeneration += 1
+        let generation = routeGeneration
+        micSignals.asyncAfter(deadline: .now() + WarmMicPolicy.settleDelay) { [weak self] in
+            guard let self, self.routeGeneration == generation else { return }
+            self.applyOutputRoute(outputIsSpeakers: AudioRoute.outputIsSpeakers())
+        }
+    }
+
+    /// Живая проверка: смена вывода без Core Audio.
+    @_spi(Testing) public func simulateOutputRoute(outputIsSpeakers: Bool) {
+        applyOutputRoute(outputIsSpeakers: outputIsSpeakers)
+    }
+
+    private func applyOutputRoute(outputIsSpeakers: Bool) {
+        let decision: Bool? = lock.withLock {
+            guard running, var route = voiceRoute else { return nil }
+            let next = route.outputChanged(outputIsSpeakers: outputIsSpeakers)
+            voiceRoute = route
+            return next
+        }
+        guard let enabled = decision else { return }
+        NSLog("Mostik: meeting voice processing \(enabled ? "on" : "off") after output route change")
+        rebuildMic(voiceProcessing: enabled)
+    }
+
+    /// Обработку голоса с уже созданного `AVAudioEngine` не снять (memory: voice-processing-digital-zeros),
+    /// поэтому движок микрофона создаётся заново. Файл тот же: разрыв на время пересборки
+    /// заполняется тишиной, как при смене устройства.
+    private func rebuildMic(voiceProcessing enabled: Bool) {
+        controlLock.lock()
+        defer { controlLock.unlock() }
+        lock.lock()
+        guard running, let old = engine else {
+            lock.unlock()
+            return
+        }
+        if micAudioEnd > 0 { micGap.open(lastAudioEnd: micAudioEnd, paused: paused) }
+        let observer = configObserver
+        engine = nil
+        configObserver = nil
+        micConverter = nil
+        lock.unlock()
+        voiceProcessing = enabled
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        old.inputNode.removeTap(onBus: 0)
+        old.stop()
+        startRebuiltMic(attempt: 1)
+    }
+
+    /// Сколько раз пробовать поднять микрофон после пересборки: вход приходит позже вывода
+    /// (гарнитура Bluetooth переключает профиль), и первая попытка видит формат 0 Гц.
+    static let rebuildAttempts = 3
+
+    /// Поднять новый движок микрофона; не вышло — убрать недоделанный движок (без наблюдателя
+    /// смены входа он больше не ожил бы) и повторить после `settleDelay`. Под `controlLock`.
+    private func startRebuiltMic(attempt: Int) {
+        do {
+            try startMic()
+        } catch {
+            dropFailedMic()
+            NSLog("Mostik: meeting microphone did not restart after voice processing change (attempt \(attempt)): \(error)")
+            guard attempt < Self.rebuildAttempts else { return }
+            micSignals.asyncAfter(deadline: .now() + WarmMicPolicy.settleDelay) { [weak self] in
+                guard let self else { return }
+                self.controlLock.lock()
+                defer { self.controlLock.unlock() }
+                // Сторож мог уже пересоздать дорожку, а запись — остановиться.
+                guard self.lock.withLock({ self.running && self.engine == nil }) else { return }
+                self.startRebuiltMic(attempt: attempt + 1)
+            }
+        }
+    }
+
+    private func dropFailedMic() {
+        lock.lock()
+        let failed = engine
+        let observer = configObserver
+        engine = nil
+        configObserver = nil
+        micConverter = nil
+        lock.unlock()
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        if let failed {
+            failed.inputNode.removeTap(onBus: 0)
+            failed.stop()
+        }
+    }
+
+    private func handleMic(_ buffer: AVAudioPCMBuffer, hostTicks: UInt64 = 0) {
         lock.lock()
         let converter = micConverter
         let writer = micWriter
@@ -356,8 +648,12 @@ public final class MeetingRecorder: @unchecked Sendable {
         if gap > 0, fillsGaps { writer.append(Data(count: Int(gap * Self.sampleRate) * 2)) }
         // Конвертер гоняем и на паузе: у ресемплера своё состояние, без входа он «щёлкнет» на продолжении.
         guard let pcm = MeetingAudio.convert(buffer, with: converter), !skip else { return }
+        markSync(.mic, writer: writer, hostTicks: hostTicks)
         writer.append(pcm.int16)
-        lock.withLock { peaks[.mic] = max(peaks[.mic] ?? 0, pcm.level) }
+        lock.withLock {
+            peaks[.mic] = max(peaks[.mic] ?? 0, pcm.level)
+            levelStats[.mic, default: TrackLevelStats()].merge(pcm.stats)
+        }
         report(mic: pcm.level)
     }
 
@@ -365,10 +661,16 @@ public final class MeetingRecorder: @unchecked Sendable {
 
     private func startSystem() throws {
         guard #available(macOS 14.2, *) else { throw Failure.unsupportedOS }
-        let tap = SystemAudioTap { [weak self] buffer in
-            self?.handleSystem(buffer)
+        let tap = SystemAudioTap { [weak self] buffer, hostTicks in
+            self?.handleSystem(buffer, hostTicks: hostTicks)
         }
         tap.clockUID = systemClockUID
+        tap.processObjects = { [weak self] in self?.callProcessObjects() ?? [] }
+        tap.onProcessTapFailed = { [weak self] _ in
+            guard let self else { return }
+            self.lock.withLock { self.capture.tapFailed(at: self.captureElapsed) }
+            DispatchQueue.main.async { [weak self] in self?.onSystemCaptureChanged?() }
+        }
         // Тап пересобирается под новое устройство вывода: пока он стоит, звук не идёт.
         tap.onInterruption = { [weak self] in self?.systemInterrupted() }
         try tap.start()
@@ -386,12 +688,15 @@ public final class MeetingRecorder: @unchecked Sendable {
         }
     }
 
-    private func handleSystem(_ pcm: MeetingAudio.Converted) {
+    private func handleSystem(_ pcm: MeetingAudio.Converted, hostTicks: UInt64 = 0) {
         lock.lock()
         let writer = systemWriter
         let skip = paused
         lastBufferAt[.system] = Date().timeIntervalSince1970
-        if !skip { peaks[.system] = max(peaks[.system] ?? 0, pcm.level) }
+        if !skip {
+            peaks[.system] = max(peaks[.system] ?? 0, pcm.level)
+            levelStats[.system, default: TrackLevelStats()].merge(pcm.stats)
+        }
         let now = Self.uptime
         let length = Double(pcm.int16.count / 2) / Self.sampleRate
         // Пока тап пересобирался под новое устройство вывода, буферов не было: без тишины на месте
@@ -401,6 +706,7 @@ public final class MeetingRecorder: @unchecked Sendable {
         lock.unlock()
         guard !skip else { return }
         if gap > 0, fillsGaps { writer?.append(Data(count: Int(gap * Self.sampleRate) * 2)) }
+        if let writer { markSync(.system, writer: writer, hostTicks: hostTicks) }
         writer?.append(pcm.int16)
         report(system: pcm.level)
     }
@@ -426,6 +732,22 @@ public final class MeetingRecorder: @unchecked Sendable {
         return tap.snapshot
     }
 
+    // MARK: - Синхронизация дорожек (REC-2)
+
+    /// Раз в 10 с на дорожку: какой сэмпл дорожки (на её общей шкале) пришёлся на какой `hostTime`.
+    /// Зовётся до постановки буфера в очередь: сэмпл — первый в этом буфере.
+    private func markSync(_ track: MeetingWatchdog.Track, writer: MeetingWAVStream, hostTicks: UInt64) {
+        let host = MeetingSyncWriter.seconds(hostTicks: hostTicks)
+        let row: (String, MeetingSyncWriter)? = lock.withLock {
+            guard let syncWriter, syncLog.due(track, hostTime: host) else { return nil }
+            let sample = TrackSyncLog.sample(segmentOffset: segmentOffset[track] ?? 0,
+                                             samplesInSegment: writer.samplesQueued, rate: Int(Self.sampleRate))
+            return (syncLog.line(track: track, sample: sample, hostTime: host, rate: Int(Self.sampleRate),
+                                 file: writer.url.lastPathComponent), syncWriter)
+        }
+        if let row { row.1.append(row.0) }
+    }
+
     // MARK: - Уровни
 
     private func report(mic: Float? = nil, system: Float? = nil) {
@@ -449,6 +771,8 @@ enum MeetingAudio {
     struct Converted {
         let int16: Data
         let level: Float
+        /// Нули, перегруз и RMS этого буфера — для `MeetingLevelWatch` (REC-3).
+        var stats = TrackLevelStats()
     }
 
     /// Любой формат → 16 кГц моно → int16 LE. Конвертер хранит состояние
@@ -478,18 +802,20 @@ enum MeetingAudio {
         guard count > 0 else { return Converted(int16: Data(), level: 0) }
         var data = Data(count: count * 2)
         var sumSquares: Float = 0
+        var stats = TrackLevelStats()
         data.withUnsafeMutableBytes { raw in
             let out = raw.bindMemory(to: Int16.self)
             for i in 0..<count {
                 let value = max(-1, min(1, samples[i]))
                 sumSquares += value * value
+                stats.add(value)
                 out[i] = Int16(value * 32767).littleEndian
             }
         }
         let rms = (sumSquares / Float(count)).squareRoot()
         // Уровень для индикатора: -50…0 dBFS → 0…1.
         let db = 20 * log10(max(rms, 1e-6))
-        return Converted(int16: data, level: max(0, min(1, (db + 50) / 50)))
+        return Converted(int16: data, level: max(0, min(1, (db + 50) / 50)), stats: stats)
     }
 }
 
@@ -514,40 +840,90 @@ final class MeetingWAVStream: @unchecked Sendable {
     /// Первая неудачная запись на диск; дальше не повторяется.
     var onFailure: ((String) -> Void)?
     private var failed = false
+    /// Предел очереди (GAP-4): диск встал — новые буферы отбрасываются, а не копятся в памяти.
+    /// Под `budgetLock`: его берёт колбэк звука, держит мгновения и никогда не ждёт диска.
+    private var budget: WriteQueueBudget
+    private let budgetLock = NSLock()
 
     init(url: URL, sampleRate: Int) throws {
         self.url = url
         self.sampleRate = sampleRate
         self.queue = DispatchQueue(label: "mostik.meeting.wav.\(url.lastPathComponent)", qos: .utility)
+        self.budget = WriteQueueBudget.forTrack(sampleRate: sampleRate)
         let fd = Darwin.open(url.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         try handle.write(contentsOf: Self.header(sampleRate: sampleRate, dataBytes: nil))
     }
 
-    func append(_ data: Data) {
-        guard !data.isEmpty else { return }
-        queue.async { [self] in
-            guard !closed else { return }
-            do {
-                try handle.write(contentsOf: data)
-            } catch {
-                NSLog("Mostik: запись \(url.lastPathComponent) не удалась: \(error)")
-                if !failed { failed = true; onFailure?(error.localizedDescription) }
-                return
-            }
-            dataBytes += data.count
-            bytesSincePatch += data.count
-            if bytesSincePatch >= sampleRate * 2 {
-                bytesSincePatch = 0
-                patchHeader()
-            }
+    /// Сколько отброшено (GAP-4) и на каком сэмпле файла ляжет следующий буфер (REC-2): отброшенное
+    /// считается — оно станет тишиной (`WriteQueueBudget.owedBytes`).
+    var drops: WriteQueueBudget { budgetLock.withLock { budget } }
+    var samplesQueued: Int64 { budgetLock.withLock { Int64(budget.timelineBytes / 2) } }
+
+    /// Поставить звук в очередь записи. false — очередь полна (диск не успевает), буфер отброшен;
+    /// его длина допишется нулями перед следующим принятым буфером, шкала дорожки не съезжает.
+    @discardableResult
+    func append(_ data: Data) -> Bool {
+        guard !data.isEmpty else { return true }
+        let (padding, firstDrop): (Int?, Bool) = budgetLock.withLock {
+            let padding = budget.admitPadded(data.count)
+            return (padding, padding == nil && budget.dropRun == 1)
         }
+        guard let padding else {
+            // В журнал — начало каждой серии отбросов, итог — при закрытии.
+            if firstDrop { NSLog("Mostik: write queue full for \(url.lastPathComponent), dropping audio") }
+            return false
+        }
+        queue.async { [self] in
+            defer { budgetLock.withLock { budget.finished(padding + data.count) } }
+            guard !closed else { return }
+            _ = writeZeros(padding) && write(data)
+        }
+        return true
+    }
+
+    /// На очереди записи: дописать данные; false — диск отказал (сказано один раз).
+    private func write(_ data: Data) -> Bool {
+        do {
+            try handle.write(contentsOf: data)
+        } catch {
+            NSLog("Mostik: запись \(url.lastPathComponent) не удалась: \(error)")
+            if !failed { failed = true; onFailure?(error.localizedDescription) }
+            return false
+        }
+        dataBytes += data.count
+        bytesSincePatch += data.count
+        if bytesSincePatch >= sampleRate * 2 {
+            bytesSincePatch = 0
+            patchHeader()
+        }
+        return true
+    }
+
+    /// На очереди записи: тишина вместо отброшенного (GAP-4), кусками — без большого буфера в памяти.
+    private func writeZeros(_ bytes: Int) -> Bool {
+        guard bytes > 0 else { return true }
+        let block = Data(count: min(bytes, 64 * 1024))
+        var left = bytes
+        while left > 0 {
+            let n = min(left, block.count)
+            guard write(n == block.count ? block : block.prefix(n)) else { return false }
+            left -= n
+        }
+        return true
     }
 
     func close() {
+        let dropped = drops
+        if dropped.droppedChunks > 0 {
+            NSLog("Mostik: \(url.lastPathComponent) dropped \(dropped.droppedChunks) buffers (\(dropped.droppedSeconds(sampleRate: sampleRate)) s) on a full write queue")
+        }
+        // Отброшенное в самом конце (диск так и не ожил) — тоже тишиной: длина файла = время записи.
+        let owed = budgetLock.withLock { budget.settleOwed() }
         queue.sync {
             guard !closed else { return }
+            if owed > 0, !failed { _ = writeZeros(owed) }
             closed = true
             patchHeader()
             try? handle.synchronize()
@@ -607,7 +983,8 @@ final class MeetingWAVStream: @unchecked Sendable {
 /// тап пересобирается под новое (`SystemTapFollow`); о перерыве узнаёт `onInterruption`.
 @available(macOS 14.2, *)
 final class SystemAudioTap: @unchecked Sendable {
-    typealias Sink = (MeetingAudio.Converted) -> Void
+    /// Звук и метка времени Core Audio его первого кадра (тики `mach_absolute_time`, 0 — нет метки).
+    typealias Sink = (MeetingAudio.Converted, UInt64) -> Void
 
     private let sink: Sink
     private let queue = DispatchQueue(label: "mostik.meeting.system-tap", qos: .userInitiated)
@@ -785,22 +1162,35 @@ final class SystemAudioTap: @unchecked Sendable {
 
     private var tapUUID = UUID()
 
+    /// Процессы звонка для tap (REC-5): пусто — глобальный tap на всё, кроме себя. Спрашивается на каждой
+    /// сборке: браузер мог завести новый хелпер.
+    var processObjects: () -> [AudioObjectID] = { [] }
+    /// Tap на процессы не собрался — эта и следующие сборки глобальные. Зовётся под `control`.
+    var onProcessTapFailed: ((OSStatus) -> Void)?
+
     private func createTap() throws {
-        var excluded: [AudioObjectID] = []
-        if let own = CoreAudioQuery.processObject(pid: getpid()) {
-            excluded.append(own)
-        }
         // У каждой сборки свой тап: агрегат ссылается на него по UUID.
         tapUUID = UUID()
-        let description = CATapDescription(stereoGlobalTapButExcludeProcesses: excluded)
-        description.uuid = tapUUID
-        description.name = "Mostik meeting"
-        description.isPrivate = true
-        description.muteBehavior = .unmuted
         var id = AudioObjectID(kAudioObjectUnknown)
-        let status = AudioHardwareCreateProcessTap(description, &id)
-        guard status == noErr, id != kAudioObjectUnknown else {
-            throw MeetingRecorder.Failure.coreAudio("AudioHardwareCreateProcessTap", status)
+        let processes = processObjects()
+        if !processes.isEmpty {
+            let status = AudioHardwareCreateProcessTap(describe(CATapDescription(stereoMixdownOfProcesses: processes)), &id)
+            if status != noErr || id == kAudioObjectUnknown {
+                // Запасной путь — глобальный tap, как до REC-5; решение и запись в манифест — у рекордера.
+                NSLog("Mostik: process tap failed (\(status)), falling back to the global tap")
+                id = AudioObjectID(kAudioObjectUnknown)
+                onProcessTapFailed?(status)
+            }
+        }
+        if id == kAudioObjectUnknown {
+            var excluded: [AudioObjectID] = []
+            if let own = CoreAudioQuery.processObject(pid: getpid()) {
+                excluded.append(own)
+            }
+            let status = AudioHardwareCreateProcessTap(describe(CATapDescription(stereoGlobalTapButExcludeProcesses: excluded)), &id)
+            guard status == noErr, id != kAudioObjectUnknown else {
+                throw MeetingRecorder.Failure.coreAudio("AudioHardwareCreateProcessTap", status)
+            }
         }
         tapID = id
 
@@ -823,6 +1213,14 @@ final class SystemAudioTap: @unchecked Sendable {
             sourceFormat = format
             self.converter = converter
         }
+    }
+
+    private func describe(_ description: CATapDescription) -> CATapDescription {
+        description.uuid = tapUUID
+        description.name = "Mostik meeting"
+        description.isPrivate = true
+        description.muteBehavior = .unmuted
+        return description
     }
 
     /// Возвращает UID устройства, давшего агрегату часы.
@@ -880,8 +1278,9 @@ final class SystemAudioTap: @unchecked Sendable {
     private func startIO() throws {
         var proc: AudioDeviceIOProcID?
         let status = AudioDeviceCreateIOProcIDWithBlock(&proc, aggregateID, queue) {
-            [weak self] _, inputData, _, _, _ in
-            self?.handle(inputData)
+            [weak self] _, inputData, inputTime, _, _ in
+            let time = inputTime.pointee
+            self?.handle(inputData, hostTicks: time.mFlags.contains(.hostTimeValid) ? time.mHostTime : 0)
         }
         guard status == noErr, let proc else {
             throw MeetingRecorder.Failure.coreAudio("AudioDeviceCreateIOProcIDWithBlock", status)
@@ -893,14 +1292,14 @@ final class SystemAudioTap: @unchecked Sendable {
         }
     }
 
-    private func handle(_ inputData: UnsafePointer<AudioBufferList>) {
+    private func handle(_ inputData: UnsafePointer<AudioBufferList>, hostTicks: UInt64) {
         let (format, converter) = state.withLock { (sourceFormat, self.converter) }
         guard let format, let converter,
               let buffer = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: inputData, deallocator: nil),
               buffer.frameLength > 0
         else { return }
         guard let converted = MeetingAudio.convert(buffer, with: converter) else { return }
-        sink(converted)
+        sink(converted, hostTicks)
     }
 }
 

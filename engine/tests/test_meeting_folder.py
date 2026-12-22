@@ -44,6 +44,11 @@ def validate(value, schema, path="$"):
         for key, sub in schema.get("properties", {}).items():
             if key in value:
                 errors += validate(value[key], sub, f"{path}.{key}")
+        extra = schema.get("additionalProperties")
+        if isinstance(extra, dict):
+            for key, item in value.items():
+                if key not in schema.get("properties", {}):
+                    errors += validate(item, extra, f"{path}.{key}")
     if isinstance(value, list) and "items" in schema:
         for index, item in enumerate(value):
             errors += validate(item, schema["items"], f"{path}[{index}]")
@@ -494,3 +499,51 @@ def test_unreadable_manifest_counts_as_sensitive(tmp_path):
     assert meeting_folder.is_sensitive(folder) is True
     (folder / "manifest.json").write_text('{"sensitive": false}', encoding="utf-8")
     assert meeting_folder.is_sensitive(folder) is False
+
+
+def test_update_does_not_overwrite_unreadable_manifest(tmp_path):
+    # Битый манифест не заменяется базовым: иначе пропали бы название и пометка «Только на этом Mac».
+    from mostik_engine import meeting_folder
+    folder = tmp_path / "2026-11-14-100000"
+    folder.mkdir()
+    broken = '{"sensitive": true, "title": "X"'
+    (folder / "manifest.json").write_text(broken, encoding="utf-8")
+    assert meeting_folder.update_manifest(folder, {"transcript": {"status": "done"}}) == {}
+    assert (folder / "manifest.json").read_text(encoding="utf-8") == broken
+    assert (folder / "manifest.json.bad").read_text(encoding="utf-8") == broken
+    assert meeting_folder.is_sensitive(folder) is True
+    # Валидный JSON, но не объект, — тоже битый.
+    (folder / "manifest.json").write_text("[1, 2]", encoding="utf-8")
+    assert meeting_folder.update_manifest(folder, {"title": "Y"}) == {}
+    assert (folder / "manifest.json").read_text(encoding="utf-8") == "[1, 2]"
+
+
+def test_update_creates_manifest_when_missing_or_empty(tmp_path):
+    from mostik_engine import meeting_folder
+    folder = tmp_path / "2026-11-14-110000"
+    folder.mkdir()
+    assert meeting_folder.update_manifest(folder, {"title": "A"})["title"] == "A"
+    (folder / "manifest.json").write_text("", encoding="utf-8")
+    assert meeting_folder.update_manifest(folder, {"title": "B"})["title"] == "B"
+
+
+def test_meeting_md_kept_when_manifest_unreadable(tmp_path):
+    from mostik_engine import meeting_folder
+    folder = tmp_path / "2026-11-14-120000"
+    folder.mkdir()
+    (folder / "meeting.md").write_text("---\nsensitive: true\n---\n# X\n", encoding="utf-8")
+    (folder / "manifest.json").write_text('{"sensitive": tr', encoding="utf-8")
+    meeting_folder.write_meeting_md(folder)
+    assert "sensitive: true" in (folder / "meeting.md").read_text(encoding="utf-8")
+    assert not list(folder.glob("meeting.edited-*.md"))
+
+
+def test_migrate_skips_unreadable_manifest(tmp_path):
+    from mostik_engine import meeting_folder
+    folder = tmp_path / "2026-11-14-130000"
+    folder.mkdir()
+    (folder / "transcript.json").write_text('{"turns": []}', encoding="utf-8")
+    (folder / "manifest.json").write_text('{"sensitive": tr', encoding="utf-8")
+    assert meeting_folder.migrate_folder(folder) is False
+    assert meeting_folder.migrate_folder(folder) is False
+    assert (folder / "manifest.json").read_text(encoding="utf-8") == '{"sensitive": tr'

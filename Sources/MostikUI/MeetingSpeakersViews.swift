@@ -81,6 +81,9 @@ struct MeetingSpeakersPanel: View {
                                      : Fmt.speech(speaker.seconds))
                     .font(TType.figure(12, .regular)).foregroundStyle(Palette.inkTertiary)
                     .lineLimit(1)
+                if let origin = speaker.origin {
+                    SpeakerOriginTag(origin: origin)
+                }
                 Spacer(minLength: DS.Space.s)
                 if editing != speaker.label {
                     Button(speaker.isNamed ? L("Переименовать", "Rename") : L("Назвать", "Name")) {
@@ -113,6 +116,12 @@ struct MeetingSpeakersPanel: View {
                 .padding(.vertical, 6)
                 .background(Palette.accentSoft, in: RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
             }
+            // VKS-4: кандидаты движка — в одно нажатие через обычное переименование (источник станет manual).
+            if editing != speaker.label, !speaker.alternatives.isEmpty {
+                SpeakerHintsRow(names: speaker.alternatives, busy: busy) { name in
+                    speakers.onRename(meeting, speaker.label, name)
+                }
+            }
         }
         .padding(.vertical, DS.Space.s)
     }
@@ -125,6 +134,64 @@ struct MeetingSpeakersPanel: View {
         guard !name.isEmpty else { return }
         speakers.onRename(meeting, label, name)
         editing = nil
+    }
+}
+
+/// Откуда имя говорящего (VKS-4): короткая метка у имени. Догадка — цветом сомнения и со знаком
+/// вопроса, увиденное в звонке или названное вами — спокойным серым.
+struct SpeakerOriginTag: View {
+    let origin: SpeakerNameOrigin
+
+    var body: some View {
+        let guess = origin.isGuess
+        HStack(spacing: 3) {
+            Image(systemName: guess ? "questionmark.circle" : symbol)
+                .font(.system(size: 10, weight: .medium))
+            Text(guess ? L("догадка · ", "guess · ") + origin.label : origin.label)
+                .font(TType.caption)
+                .lineLimit(1)
+        }
+        .foregroundStyle(guess ? Palette.doubtStrong : Palette.inkSecondary)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(guess ? Palette.doubtSoft : Palette.sunken, in: Capsule())
+        .fixedSize()
+        .help(origin.help)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(L("Откуда имя: ", "Name source: ") + origin.label + (guess ? L(", догадка", ", guess") : ""))
+    }
+
+    private var symbol: String {
+        switch origin.kind {
+        case .manual: return "person.fill.checkmark"
+        case .captions: return "captions.bubble"
+        default: return "video"
+        }
+    }
+}
+
+/// «Возможно: …» — имена, которые движок видел, но не поставил (`speaker_hints`).
+struct SpeakerHintsRow: View {
+    let names: [String]
+    var busy = false
+    /// Отступ под точкой цвета в списке говорящих; в карточке имени — 0.
+    var indent: CGFloat = DS.Space.m
+    var onPick: (String) -> Void
+
+    var body: some View {
+        HStack(spacing: DS.Space.xs) {
+            Text(L("Возможно:", "Maybe:")).font(TType.callout).foregroundStyle(Palette.inkSecondary)
+            ForEach(names.prefix(3), id: \.self) { name in
+                Button(name) { onPick(name) }
+                    .buttonStyle(.mostik(.secondary, compact: true))
+                    .disabled(busy)
+                    .help(L("Назвать говорящего «\(name)»", "Name this speaker “\(name)”"))
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, indent)
+        .help(L("Эти имена Mostik видел в звонке или календаре, но не поставил: не сошлись с другими признаками.",
+                "Mostik saw these names in the call or calendar but didn’t apply them: they didn’t match the other signals."))
     }
 }
 
@@ -190,17 +257,25 @@ struct SpeakerRenameCard: View {
     var onCancel: () -> Void
     var onCommit: () -> Void
     var onUnname: () -> Void
+    /// Кандидат `speaker_hints` выбран одним нажатием (VKS-4).
+    var onPick: (String) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.s) {
-            Text(speaker.isNamed ? L("Переименовать «\(speaker.name)»", "Rename “\(speaker.name)”")
-                                 : L("Как зовут «\(speaker.name)»?", "Who is “\(speaker.name)”?"))
-                .font(TType.bodyStrong).foregroundStyle(Palette.ink)
+            VStack(alignment: .leading, spacing: DS.Space.xxs) {
+                Text(speaker.isNamed ? L("Переименовать «\(speaker.name)»", "Rename “\(speaker.name)”")
+                                     : L("Как зовут «\(speaker.name)»?", "Who is “\(speaker.name)”?"))
+                    .font(TType.bodyStrong).foregroundStyle(Palette.ink)
+                if let origin = speaker.origin { SpeakerOriginTag(origin: origin) }
+            }
             Text(L("Имя получат все реплики этого голоса. Имя, которое уже есть на встрече, объединит говорящих.",
                    "Every turn in this voice gets the name. A name already used in this meeting merges the speakers."))
                 .font(TType.callout).foregroundStyle(Palette.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             SpeakerNameEditor(draft: $draft, onCancel: onCancel, onCommit: onCommit)
+            if !speaker.alternatives.isEmpty {
+                SpeakerHintsRow(names: speaker.alternatives, indent: 0, onPick: onPick)
+            }
             if speaker.isNamed {
                 Button(action: onUnname) {
                     Label(L("Убрать имя", "Remove name"), systemImage: "person.crop.circle.badge.xmark")
@@ -255,6 +330,10 @@ struct SpeakerNameButton: View {
                           onUnname: {
                               shown = false
                               speakers.onUnname(meeting, speaker.label)
+                          },
+                          onPick: { name in
+                              shown = false
+                              speakers.onRename(meeting, speaker.label, name)
                           })
     }
 
@@ -396,6 +475,15 @@ struct VoiceMemorySettingsSection: View {
                            isOn: Binding(get: { enabled }, set: { on in
                                if on && !model.settings.voiceMemoryConsent { speakers.consentShown = true } else { speakers.onSetEnabled(on) }
                            }))
+                FormDivider()
+                // ASR-5: свой голос из своих диктовок — отдельная опция, не голосовая память о других.
+                FormToggle(title: L("Узнавать мой голос по диктовкам", "Recognise my voice from dictation"),
+                           hint: L("Подпишет «Я» на очных встречах. Только на этом Mac.",
+                                   "Labels “Me” in in-person meetings. Stays on this Mac."),
+                           details: L("После диктовки Mostik иногда считает отпечаток вашего голоса — 256 чисел, не запись — и хранит до 20 таких образцов на этом Mac. На встрече в режиме комнаты он подпишет «Я» голос, похожий на ваш. Голоса собеседников сюда не попадают. Выключите — отпечаток сотрётся сразу. Стирание всех отпечатков в голосовой памяти убирает и его; пока опция включена, он наберётся заново по диктовкам.",
+                                      "After a dictation Mostik sometimes computes a print of your voice — 256 numbers, not a recording — and keeps up to 20 such samples on this Mac. In room-mode meetings it labels the voice that matches yours as “Me”. Other people’s voices are never used. Turn it off and the print is erased at once. Erasing voiceprints erases it too; while this is on, it is rebuilt from later dictations."),
+                           isOn: Binding(get: { model.settings.ownerVoiceprint },
+                                         set: { on in speakers.onSetOwnerVoice(on) }))
             } else {
                 FormCollapsed(title: L("Узнавать собеседников по голосу", "Recognise people by voice"),
                               reason: L("Нужна модель голоса: она ставится вместе с разделением по голосам.", "Needs the voice model; it comes with speaker separation."),

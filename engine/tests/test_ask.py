@@ -86,15 +86,18 @@ def test_window_lookup_scopes_transcripts_before_ranking_and_honors_consent(most
     assert len(local.calls) == 1
     local.reply = "<not_found/>"
     assert invoke("Какой срок?", meeting="one", backend="mlx", consent=True)["status"] == "not_found"
-    assert invoke("Какой срок?", meeting="one", backend="claude", consent=False)["ok"] is False
-    assert invoke("Какой срок?", meeting="one", backend="claude", consent=True)["status"] == "done"
+    assert invoke("Какой срок?", meeting="one", backend="claude", consent=False, cloud_ask=True)["ok"] is False
+    # Без «облачного ИИ для вопросов» облако не зовётся даже при согласии встреч.
+    assert invoke("Какой срок?", meeting="one", backend="claude", consent=True)["status"] != "done"
+    assert not cloud.calls
+    assert invoke("Какой срок?", meeting="one", backend="claude", consent=True, cloud_ask=True)["status"] == "done"
     (room / "manifest.json").write_text('{"sensitive": true}', encoding="utf-8")
     engine.handle_line(json.dumps(dict(save, operation=str(uuid.uuid4()))))
     assert received.get(timeout=10)["ok"] is False
     assert note_file.read_text(encoding="utf-8") == written
     with pytest.raises(meeting_store.MeetingError):
         agent_api.meeting_get("one")
-    assert invoke("Какой срок?", meeting="one", backend="claude", consent=True)["ok"] is False
+    assert invoke("Какой срок?", meeting="one", backend="claude", consent=True, cloud_ask=True)["ok"] is False
     assert len(cloud.calls) == 1
     assert invoke("Какой срок?", meeting="one", backend="mlx", consent=False)["status"] == "no_consent"
     local.reply = "<answer>В пятницу [1].</answer>"

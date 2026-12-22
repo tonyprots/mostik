@@ -13,9 +13,50 @@ func runAgentIntegrationTests() {
         equal(AgentIntegration.hookCommand(cliPath: cli), "'\(cli)' hook session-start")
         equal(AgentIntegration.symlinkCommand(cliPath: cli),
               "mkdir -p ~/.local/bin && ln -sf '\(cli)' ~/.local/bin/mostik")
-        equal(AgentIntegration.claudeMCPCommand(cliPath: cli), "claude mcp add --scope user mostik -- '\(cli)' mcp")
+        equal(AgentIntegration.claudeMCPCommand(cliPath: cli), "claude mcp add --scope user mostik -- '\(cli)' mcp --read-only --proposals",
+              "по умолчанию только чтение (и очередь предложений, если её разрешат)")
+        equal(AgentIntegration.claudeMCPCommand(cliPath: cli, writable: true), "claude mcp add --scope user mostik -- '\(cli)' mcp")
         equal(AgentIntegration.codexMCPBlock(cliPath: "/x/\"q\"\\b"),
-              "[mcp_servers.mostik]\ncommand = \"/x/\\\"q\\\"\\\\b\"\nargs = [\"mcp\"]\n")
+              "[mcp_servers.mostik]\ncommand = \"/x/\\\"q\\\"\\\\b\"\nargs = [\"mcp\", \"--read-only\", \"--proposals\"]\n")
+        // Ревью: переключатель «Агент может предлагать действия» должен что-то включать на пути подключения
+        // из приложения. Видят ли предложения прежние регистрации — для подсказки у переключателя.
+        check(AgentIntegration.argsAllowProposals(AgentIntegration.readOnlyMCPArgs), "подключение из приложения видит предложения")
+        check(!AgentIntegration.argsAllowProposals(["mcp", "--read-only"]), "голый --read-only — без предложений")
+        check(AgentIntegration.argsAllowProposals(["mcp"]), "обычный режим — с предложениями")
+        check(AgentIntegration.claudeMCPProposals(Data(#"{"mcpServers": {"mostik": {"args": ["mcp", "--read-only", "--proposals"]}}}"#.utf8)))
+        check(!AgentIntegration.claudeMCPProposals(Data(#"{"mcpServers": {"mostik": {"args": ["mcp", "--read-only"]}}}"#.utf8)))
+        check(!AgentIntegration.claudeMCPProposals(nil))
+        check(AgentIntegration.codexMCPProposals(AgentIntegration.codexMCPBlock(cliPath: "/x")), "новый блок Codex")
+        check(!AgentIntegration.codexMCPProposals("[mcp_servers.mostik]\nargs = [\"mcp\", \"--read-only\"]\n"), "прежний блок Codex")
+        check(!AgentIntegration.codexMCPProposals("[other]\n"))
+        equal(AgentIntegration.codexMCPBlock(cliPath: "/x", writable: true),
+              "[mcp_servers.mostik]\ncommand = \"/x\"\nargs = [\"mcp\"]\n")
+    }
+
+    // MARK: регистрация MCP в ~/.claude.json
+    do {
+        check(!AgentIntegration.hasClaudeMCP(nil), "нет файла")
+        check(!AgentIntegration.hasClaudeMCP(Data("not json".utf8)))
+        check(!AgentIntegration.hasClaudeMCP(Data(#"{"mcpServers": {"other": {}}}"#.utf8)), "чужой сервер")
+        check(AgentIntegration.hasClaudeMCP(Data(#"{"mcpServers": {"mostik": {"command": "x"}}}"#.utf8)), "уровень пользователя")
+        check(AgentIntegration.hasClaudeMCP(Data(#"{"projects": {"/p": {"mcpServers": {"mostik": {}}}}}"#.utf8)), "уровень проекта")
+        check(!AgentIntegration.hasClaudeMCP(Data(#"{"projects": {"/p": {"mcpServers": {}}}}"#.utf8)))
+        // Доступ: регистрация без --read-only (прежние версии) — запись; хоть одна такая — запись.
+        equal(AgentIntegration.claudeMCPAccess(Data(#"{"mcpServers": {"mostik": {"args": ["mcp", "--read-only"]}}}"#.utf8)), .readOnly, "только чтение")
+        equal(AgentIntegration.claudeMCPAccess(Data(#"{"mcpServers": {"mostik": {"args": ["mcp"]}}}"#.utf8)), .writable, "старая регистрация")
+        equal(AgentIntegration.claudeMCPAccess(Data(#"{"mcpServers": {"mostik": {"args": ["mcp", "--read-only"]}}, "projects": {"/p": {"mcpServers": {"mostik": {"args": ["mcp"]}}}}}"#.utf8)), .writable, "проект с записью")
+        equal(AgentIntegration.claudeMCPAccess(nil), .none)
+        check(AgentIntegration.claudeMCPReadOnlyFix(cliPath: "/a b/mostik").hasSuffix("'/a b/mostik' mcp --read-only --proposals"), "команда исправления")
+        // CLAUDE_CONFIG_DIR — первым, домашний файл остаётся.
+        let files = AgentIntegration.claudeConfigFiles(home: URL(fileURLWithPath: "/h"), environment: ["CLAUDE_CONFIG_DIR": "/c"])
+        equal(files.map(\.path), ["/c/.claude.json", "/h/.claude.json"], "CLAUDE_CONFIG_DIR")
+        equal(AgentIntegration.claudeConfigFiles(home: URL(fileURLWithPath: "/h"), environment: [:]).map(\.path), ["/h/.claude.json"])
+        // Codex: флаг ищется только в своём разделе, в том числе в многострочном args.
+        equal(AgentIntegration.codexMCPAccess(AgentIntegration.codexMCPBlock(cliPath: "/x")), .readOnly, "новый блок")
+        equal(AgentIntegration.codexMCPAccess(AgentIntegration.codexMCPBlock(cliPath: "/x", writable: true)), .writable, "старый блок")
+        equal(AgentIntegration.codexMCPAccess("[mcp_servers.mostik]\ncommand = \"/x\"\nargs = [\n  \"mcp\",\n  \"--read-only\",\n]\n"), .readOnly, "многострочный args")
+        equal(AgentIntegration.codexMCPAccess("[mcp_servers.mostik]\nargs = [\"mcp\"]\n[mcp_servers.other]\nargs = [\"--read-only\"]\n"), .writable, "флаг чужого раздела не считается")
+        equal(AgentIntegration.codexMCPAccess("[other]\n"), .none)
     }
 
     // MARK: слияние хука: пустой файл, чужие хуки, повторная установка

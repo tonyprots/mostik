@@ -71,6 +71,8 @@ struct MenuMeetingSection: View {
             // Что с кадрами: без строки здесь тумблер «ничего не делал» — нет окна звонка или разрешения
             // было видно только в главном окне (2026-10-21).
             if assist.framesConsent { FramesStatusRow(assist: assist) }
+            RecordingStatusRows(extras: extras)
+            MenuLivePauseRow(model: model)  // GAP-5: расшифровка по ходу на паузе
             // Кому доступна запись — переключается посреди встречи, как в «…» у встречи в главном окне.
             if let live = model.meetings.first(where: { $0.state == .recording }) {
                 Toggle(isOn: Binding(get: { extras.sensitive.contains(live.id) },
@@ -172,6 +174,58 @@ struct MenuMeetingSection: View {
             MenuWindow.close()
             model.onStopMeeting()
         }
+    }
+}
+
+// MARK: - Звук дорожек и источник имён (REC-3, VKS-5)
+
+/// Строки под тумблерами плашки записи: предупреждение о дорожке, пока оно висит, и откуда сейчас имена
+/// говорящих. Одна строка на пункт, мелким кеглем — плашка остаётся компактной.
+struct RecordingStatusRows: View {
+    @ObservedObject var extras: MeetingExtrasModel
+
+    var body: some View {
+        ForEach(MeetingWatchdog.Track.allCases.filter { extras.trackAlerts[$0] != nil }, id: \.self) { track in
+            if let alert = extras.trackAlerts[track] {
+                row(symbol: track == .mic ? "mic.slash" : "speaker.slash", text: MeetingLevelText.title(alert),
+                    tint: Palette.record, help: MeetingLevelText.detail(alert))
+            }
+        }
+        if let line = extras.nameStatus {
+            HStack(alignment: .firstTextBaseline, spacing: DS.Space.xs) {
+                Image(systemName: line.action ? "person.crop.circle.badge.questionmark" : "person.crop.circle.badge.checkmark")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Palette.inkTertiary)
+                    .accessibilityHidden(true)
+                // Кнопка — под текстом: в ряд с ним в ширине меню текст ломался на пять строк.
+                VStack(alignment: .leading, spacing: DS.Space.xxs) {
+                    Text(line.text)
+                        .font(TType.callout)
+                        .foregroundStyle(line.action ? Palette.ink : Palette.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if line.opensScreenSettings {
+                        Button(L("Открыть «Запись экрана»…", "Open Screen Recording…")) { extras.onOpenScreenSettings() }
+                            .buttonStyle(.mostik(.secondary, compact: true))
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private func row(symbol: String, text: String, tint: Color, help: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: DS.Space.xs) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            Text(text).font(TType.callout).foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .help(help)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(help)
     }
 }
 

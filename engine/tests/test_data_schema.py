@@ -33,7 +33,7 @@ def test_meeting_of_v1_reads(tmp_path):
     full = store.get(record.id, root)
     assert [turn["speaker"] for turn in store.turns(full)][:2] == ["Алекс Пример", "Сэм Образец"]
     manifest = mf.read_manifest(root / record.id)
-    assert manifest["version"] == mf.VERSION == 1
+    assert manifest["version"] == mf.VERSION == 2, "версия 1 доводится миграцией при чтении"
     required = json.loads((SCHEMAS / "meeting-manifest.schema.json").read_text())["required"]
     assert set(required) <= set(manifest)
 

@@ -214,6 +214,10 @@ public final class EngineClient: @unchecked Sendable {
         supervisor.launched(ticket)
         // Диктовка — nice 5 (§5): движок не мешает переднему приложению.
         setpriority(PRIO_PROCESS, id_t(proc.processIdentifier), config.nice)
+        // ARCH-3: снимок настроек — самой первой строкой, раньше придержанных команд.
+        let preambleID = nextID
+        nextID += 1
+        writeLocked(Self.preambleLine(id: preambleID), to: stdin)
         // Придержанные команды — первыми, в порядке поступления.
         for line in outbox.drain() { writeLocked(line.text, to: stdin) }
         emitLocked(.running)
@@ -487,9 +491,32 @@ public final class EngineClient: @unchecked Sendable {
         set { grantsLock.withLock { owner = newValue } }
     }
 
+    /// Снимок настроек для первого `hello` каждого процесса (ARCH-3). Контроллер приложения сеет его
+    /// из Настроек (`seedSettings`), живые команды (`voices_config`, `hidden_terms`, `power`) обновляют.
+    nonisolated(unsafe) private static var snapshot = EngineSettingsSnapshot()
+    public static var settingsSnapshot: EngineSettingsSnapshot {
+        get { grantsLock.withLock { snapshot } }
+        set { grantsLock.withLock { snapshot = newValue } }
+    }
+
+    public static func seedSettings(_ settings: MostikSettings) {
+        grantsLock.withLock { snapshot.seed(from: settings) }
+    }
+
     /// Строка команды с полем `consent` для облачного бэкенда (`CloudConsentStamp`).
     static func encode(_ cmd: String, id: Int, fields: [String: JSONValue]) -> String {
-        EngineCodec.command(cmd, id: id, fields: CloudConsentStamp.stamp(cmd, fields: fields, grants: cloudGrants))
+        grantsLock.withLock { snapshot.record(cmd, fields: fields) }
+        return EngineCodec.command(cmd, id: id, fields: CloudConsentStamp.stamp(cmd, fields: fields, grants: cloudGrants))
+    }
+
+    /// Первая строка нового процесса: `hello` со снимком настроек (ARCH-3). Движок применяет его до
+    /// любой следующей команды, в том числе придержанной `meeting`. Питание, если монитор ещё не
+    /// присылал, — текущее с системы.
+    static func preambleLine(id: Int) -> String {
+        var settings = settingsSnapshot
+        if !settings.hasPower { settings.setPower(PowerMonitor.read().commandFields) }
+        let fields = EngineProtocol.helloFields(polishCLI: nil, settings: settings, settingsOnly: true)
+        return EngineCodec.command("hello", id: id, fields: fields)
     }
 
     /// Команда без ожидания ответа.
@@ -563,7 +590,11 @@ public final class EngineClient: @unchecked Sendable {
 
     /// `polishCLI` — выбор из Настроек («auto», «claude», «codex»): движок отвечает уже о нём.
     public func hello(polishCLI: String? = nil) async throws -> [String: JSONValue] {
-        try await request("hello", fields: polishCLI.map { ["polish_cli": .string($0)] } ?? [:], timeout: 30, hold: false)
+        let reply = try await request("hello", fields: EngineProtocol.helloFields(polishCLI: polishCLI, settings: nil),
+                                      timeout: 30, hold: false)
+        // ARCH-8: другая версия протокола — предупреждение в engine.log, не авария.
+        if let warning = EngineProtocol.mismatchWarning(reply) { log("[mostik] \(warning)") }
+        return reply
     }
 
     /// `polishBackend` — локальная LLM, которую поднять заранее (`WarmupPolicy.polishBackendToWarm`, шаг 1, п. 7).

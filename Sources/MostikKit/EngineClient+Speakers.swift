@@ -9,6 +9,11 @@ extension EngineClient {
         try await request("voices_config", fields: ["enabled": .bool(enabled)], timeout: 10)
     }
 
+    /// ASR-5: отпечаток своего голоса из диктовок вкл/выкл; выключение стирает его в движке.
+    public func ownerVoiceConfig(enabled: Bool) async throws -> [String: JSONValue] {
+        try await request("owner_voice_config", fields: ["enabled": .bool(enabled)], timeout: 10)
+    }
+
     /// Есть ли модель голоса и кого помним (без векторов).
     public func voicesStatus() async throws -> [String: JSONValue] {
         try await request("voices_status", timeout: 20)

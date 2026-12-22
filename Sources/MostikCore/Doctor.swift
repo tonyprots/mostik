@@ -5,7 +5,7 @@ import Foundation
 /// Одна строка экрана «Проверка».
 public struct DoctorCheck: Identifiable, Equatable, Sendable {
     public enum Kind: String, CaseIterable, Sendable {
-        case microphone, accessibility, postEvents, systemAudio, hotkey, engine, models, diarization, disk, llm, logs, loginItem
+        case microphone, accessibility, postEvents, systemAudio, screenCapture, hotkey, engine, models, diarization, disk, llm, logs, loginItem
     }
 
     public enum Status: Int, Comparable, Sendable {
@@ -22,7 +22,9 @@ public struct DoctorCheck: Identifiable, Equatable, Sendable {
              /// Скачать модели разделения по голосам (`speaker-diarization`).
              downloadDiarization,
              /// Системные настройки → Основные → Объекты входа.
-             openLoginItems
+             openLoginItems,
+             /// Конфиденциальность → Запись экрана (имена говорящих по кадру, слайды).
+             openScreenCapture
     }
 
     public var kind: Kind
@@ -71,6 +73,8 @@ public struct DoctorFacts: Equatable, Sendable {
     public var systemAudio = false
     /// Последняя встреча писалась без звука системы при живом микрофоне (`warnSystemSilent`).
     public var systemAudioSilent = false
+    /// «Запись экрана» (`CGPreflightScreenCaptureAccess`): кадры окна звонка — имена Телемоста, рамка Zoom, слайды.
+    public var screenCapture = false
     /// "rightOption" | "rightCommand" | "fn"
     public var holdKey = "rightOption"
     public var toggleRegistrationError: Int32?
@@ -160,6 +164,13 @@ public enum Doctor {
                         detail: t("Нужно только для встреч; macOS спросит при первой записи.", "Meetings only; macOS asks on the first recording."),
                         fix: .openSystemAudio))
         }
+
+        // VKS-5: «Запись экрана» не только для слайдов — без неё нет имён с плиток Телемоста и рамки Zoom.
+        // Встречам без этих клиентов она не нужна, поэтому отказ — «по желанию», а не ошибка.
+        out.append(f.screenCapture
+            ? .init(kind: .screenCapture, status: .ok, detail: SpeakerNameStatus.checkupDetail(screenRecording: true, russian: ru))
+            : .init(kind: .screenCapture, status: .unknown, detail: SpeakerNameStatus.checkupDetail(screenRecording: false, russian: ru),
+                    fix: .openScreenCapture))
 
         out.append(hotkeyCheck(f, ru: ru))
 

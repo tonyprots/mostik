@@ -15,11 +15,28 @@ public struct MeetingSpeakers: Equatable, Sendable {
         public var seconds: Double
         public var turns: Int
         public var labels: [String]
+        /// Откуда имя (`speaker_name_sources`, VKS-4); nil — имени нет.
+        public var nameSource: String?
+        /// Кандидаты движка (`speaker_hints`), не прошедшие сверку: «возможно, это …».
+        public var hints: [String]
         public var id: String { label }
         public var isNamed: Bool { name != label }
-        public init(label: String, name: String, seconds: Double, turns: Int, labels: [String]? = nil) {
+        public init(label: String, name: String, seconds: Double, turns: Int, labels: [String]? = nil,
+                    nameSource: String? = nil, hints: [String] = []) {
             self.label = label; self.name = name; self.seconds = seconds; self.turns = turns
             self.labels = labels ?? [label]
+            self.nameSource = nameSource; self.hints = hints
+        }
+
+        /// Происхождение имени для окна встречи; у неназванной метки — nil.
+        public var origin: SpeakerNameOrigin? { isNamed ? SpeakerNameOrigin.parse(nameSource ?? "unknown") : nil }
+
+        /// Имена в одно нажатие: кандидаты без нынешнего имени и повторов. Имя, которое назвал
+        /// человек, — решение: альтернатив к нему не предлагаем.
+        public var alternatives: [String] {
+            if origin?.isManual == true { return [] }
+            var seen: Set<String> = [MeetingSpeakers.key(name)]
+            return hints.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty && seen.insert(MeetingSpeakers.key($0)).inserted }
         }
     }
 
@@ -146,6 +163,19 @@ public struct MeetingSpeakers: Equatable, Sendable {
             reviews.append(Review(turn: (turn["id"] as? Int) ?? index, label: label, speaker: speaker,
                                   start: start, confidence: confidence, alternatives: alternatives))
         }
+        // VKS-4: откуда имя и кандидаты, не прошедшие сверку.
+        let sources = dict["speaker_name_sources"] as? [String: Any]
+        let timeline = dict["speaker_timeline"] as? [String: Any] ?? [:]
+        let hintsByLabel = dict["speaker_hints"] as? [String: Any] ?? [:]
+        func source(_ label: String) -> String? {
+            guard let name = names[label] else { return nil }
+            return nameSource(label: label, name: name, sources: sources, timeline: timeline)
+        }
+        func hints(_ label: String) -> [String] {
+            (hintsByLabel[label] as? [Any] ?? []).compactMap { ($0 as? String)?.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+        }
+
         // Одно имя — один человек (E2): метки с одинаковым именем складываются в одну строку.
         var speakers: [Speaker] = []
         for label in order {
@@ -154,8 +184,12 @@ public struct MeetingSpeakers: Equatable, Sendable {
                 speakers[i].labels.append(label)
                 speakers[i].seconds += seconds[label] ?? 0
                 speakers[i].turns += counts[label] ?? 0
+                speakers[i].hints += hints(label)
+                // У сложенного человека — самый надёжный источник среди его меток.
+                if let other = source(label), preferred(other, over: speakers[i].nameSource) { speakers[i].nameSource = other }
             } else {
-                speakers.append(Speaker(label: label, name: name, seconds: seconds[label] ?? 0, turns: counts[label] ?? 0))
+                speakers.append(Speaker(label: label, name: name, seconds: seconds[label] ?? 0, turns: counts[label] ?? 0,
+                                        nameSource: source(label), hints: hints(label)))
             }
         }
 
@@ -168,6 +202,32 @@ public struct MeetingSpeakers: Equatable, Sendable {
         return MeetingSpeakers(speakers: speakers, reviews: reviews, suggestions: suggestions,
                                memoryUsed: voices?["enabled"] as? Bool ?? false,
                                memoryAvailable: voices?["available"] as? Bool ?? true)
+    }
+}
+
+extension MeetingSpeakers {
+    /// Источник имени метки — то же правило, что у агента (`meeting_store._name_source`):
+    /// `speaker_name_sources` есть — из него (метки нет — `unknown`); файл старше — из ленты
+    /// (`speaker_timeline`), если её имя совпадает с нынешним, иначе `unknown`.
+    public static func nameSource(label: String, name: String, sources: [String: Any]?, timeline: [String: Any]) -> String {
+        if let sources {
+            let value = (sources[label] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
+            return value.isEmpty ? "unknown" : value
+        }
+        if let named = timeline[label] as? [String: Any], let value = named["source"] as? String, !value.isEmpty,
+           let shown = named["name"] as? String, key(shown) == key(name) {
+            return value
+        }
+        return "unknown"
+    }
+
+    /// Источник `candidate` надёжнее `current`: названное человеком — увиденное — догадка.
+    static func preferred(_ candidate: String, over current: String?) -> Bool {
+        func rank(_ raw: String?) -> Int {
+            guard let origin = SpeakerNameOrigin.parse(raw) else { return 3 }
+            return origin.isManual ? 0 : origin.isGuess ? 2 : 1
+        }
+        return rank(candidate) < rank(current)
     }
 }
 

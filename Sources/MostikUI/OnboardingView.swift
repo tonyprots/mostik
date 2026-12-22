@@ -213,8 +213,8 @@ public struct OnboardingView: View {
                 Hairline()
                 actionRow(PermissionRow(title: L("Запись экрана", "Screen Recording"),
                                         state: p.screenCapture ? .granted : .optional,
-                                        hint: L("Чтобы сохранять слайды со встречи. Включается отдельно на каждую встречу.",
-                                                "To save slides from a meeting. Turned on separately for each meeting."),
+                                        hint: L("Для имён собеседников с плиток Телемоста и рамки говорящего в Zoom, и для слайдов со встречи.",
+                                                "For speaker names from Telemost tiles and the Zoom speaker frame, and for meeting slides."),
                                         button: p.screenCapture ? nil : (L("Открыть", "Open"), { request(.screenCapture) })))
             }
             .padding(.horizontal, DS.Space.m)

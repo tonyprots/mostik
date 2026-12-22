@@ -1,0 +1,47 @@
+#!/bin/bash
+# Запуск CLI Mostik из плагина Codex (волна 5, плагин Codex).
+#
+# Codex копирует плагин в свой кэш (~/.codex/plugins/cache/mostik/mostik/local), поэтому путь до
+# приложения плагин не знает: ищем Mostik.app в привычных местах, как пакет .mcpb для Claude Desktop.
+# Spotlight (mdfind) не спрашиваем: он находит и старые копии в архивах и загрузках.
+# Чужое приложение под тем же именем не запускаем — сверяем bundle id.
+#
+# Запускает только две команды: `mcp --read-only --proposals` (MCP-сервер плагина: встречи только
+# читаются, очередь предложений — по настройке «Агент может предлагать действия»; голый
+# `mcp --read-only` — у копий плагина прежних версий) и `hook session-start` (подсказка на старте сессии).
+# Хук не должен мешать агенту: без Mostik он молча выходит с 0.
+set -u
+
+bundle_id="app.mostik.mac"
+
+case "$*" in
+  "mcp --read-only" | "mcp --read-only --proposals") mode=mcp ;;
+  "hook session-start") mode=hook ;;
+  *) echo "mostik-app: only 'mcp --read-only [--proposals]' and 'hook session-start' are supported" >&2; exit 2 ;;
+esac
+
+pick() {
+  local app="$1"
+  shift
+  [ -n "$app" ] || return 1
+  app="${app%/}"
+  local cli="$app/Contents/Resources/bin/mostik"
+  [ -x "$cli" ] || return 1
+  local id
+  id="$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist" 2>/dev/null || true)"
+  [ "$id" = "$bundle_id" ] || return 1
+  exec "$cli" "$@"
+}
+
+# MOSTIK_APP_DIRS — список папок через «:» для тестов; по умолчанию /Applications и ~/Applications.
+IFS=: read -r -a dirs <<< "${MOSTIK_APP_DIRS:-/Applications:$HOME/Applications}"
+for dir in "${dirs[@]}"; do
+  pick "$dir/Mostik.app" "$@"
+done
+
+if [ "$mode" = hook ]; then
+  cat >/dev/null 2>&1
+  exit 0
+fi
+echo "Mostik.app not found in /Applications or ~/Applications. Install Mostik there, then restart Codex." >&2
+exit 1

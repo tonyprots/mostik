@@ -25,14 +25,16 @@ final class AppHistory {
 
     /// Esc принят до того, как Core Audio отдал хвост. Очередь хранения переживёт
     /// следующую диктовку, а flush при выходе дождётся закрытия именно этого WAV.
-    func recordCancelled(_ entry: HistoryEntry, after stop: RecordingStop,
+    /// `keepAudio: false` — звук диктовок не хранится (Настройки): WAV удаляется, в истории только текст.
+    func recordCancelled(_ entry: HistoryEntry, after stop: RecordingStop, keepAudio: Bool = true,
                          publish: @escaping @MainActor (HistoryEntry?, Bool) -> Void) {
         revision += 1
         io.async { [store] in
             var saved = entry
+            if saved.isCancelled, saved.cancelledAt == nil { saved.cancelledAt = Date() }
             if let file = stop.wait() {
                 saved.audioSeconds = file.seconds
-                saved.audioPath = file.retryPath
+                if keepAudio { saved.audioPath = file.retryPath } else { try? FileManager.default.removeItem(at: file.url) }
             }
             guard saved.audioPath != nil || !saved.text.isEmpty else {
                 DispatchQueue.main.async { publish(nil, false) }
@@ -66,8 +68,10 @@ final class AppHistory {
         let version = revision
         io.async { [store] in
             do {
+                // Решение 6: отменённые диктовки живут не дольше `cancelledDictationDays` (и не дольше истории).
                 let snapshot = try store.pruneAndLoad(retention: Double(max(1, days)) * 86_400,
-                    audioRetention: Double(MostikSettings.dictationAudioDays) * 86_400)
+                    audioRetention: Double(MostikSettings.dictationAudioDays) * 86_400,
+                    cancelledRetention: Double(min(max(1, days), MostikSettings.cancelledDictationDays)) * 86_400)
                 DispatchQueue.main.async {
                     self.publishLatest(snapshot.entries, request: request, version: version, publish: publish)
                 }

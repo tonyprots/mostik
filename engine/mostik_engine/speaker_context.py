@@ -362,7 +362,8 @@ def identify(folder: Path, caller: Any, *, model: str | None = None, force: bool
     applied = []
     for entry in apply:
         try:
-            meeting_speakers.rename(folder, entry["label"], entry["name"], remember=False)
+            with folder_contract.transcript_lock(folder):
+                meeting_speakers.rename(folder, entry["label"], entry["name"], remember=False, source="context")
             applied.append(entry)
         except meeting_speakers.SpeakerEditError as error:
             dropped.append({**entry, "reason": str(error)})

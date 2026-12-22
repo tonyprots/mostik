@@ -13,6 +13,11 @@ public struct PowerState: Equatable, Sendable {
     /// Тёплый микрофон гасим на батарее ниже 20 %.
     public var batteryLow: Bool { onBattery && (batteryPercent ?? 100) < 20 }
 
+    /// GAP-5: почему живая расшифровка встречи на паузе; nil — идёт.
+    public var livePause: LivePause? {
+        LivePause.reason(thermal: thermal, lowPower: lowPower, onBattery: onBattery, batteryPercent: batteryPercent)
+    }
+
     /// Поля команды `power` протокола движка.
     public var commandFields: [String: JSONValue] {
         ["thermal": .string(thermal), "on_battery": .bool(onBattery), "low_power": .bool(lowPower),

@@ -18,7 +18,7 @@ func runHUDHintTests() {
     equal(holding.handle(.finish(at: 3)), [.stopRecording(session: "p2")], "«Вставить» работает и пока клавишу держат")
     var cancelled = DictationMachine(makeSessionID: { "p3" })
     _ = cancelled.handle(.togglePressed(at: 0))
-    equal(cancelled.handle(.abort), [.discardRecording(session: "p3")], "«Отмена» сбрасывает запись")
+    equal(cancelled.handle(.abort), [.cancelRecording(session: "p3")], "«Отмена» сбрасывает запись")
     var idle = DictationMachine()
     equal(idle.handle(.finish(at: 1)), [], "без записи «Вставить» ничего не делает")
 

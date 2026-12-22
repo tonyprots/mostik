@@ -58,6 +58,21 @@ extension Snapshots {
                     .background(Palette.canvas),
                   "meeting-frames-no-permission" + suffix, dir, width: 640, dark: dark)
 
+            // REC-3, VKS-5: плашка записи — микрофон ушёл в нули, источник имён просит «Запись экрана».
+            let plate = liveMeetingModel()
+            plate.meetingExtras.trackAlerts = [.mic: .digitalZeros]
+            plate.meetingExtras.nameStatus = SpeakerNameStatus.line(.init(source: .telemostDesktop, screenRecording: false))
+            write(MenuMeetingSection(model: plate)
+                    .padding(DS.Space.m)
+                    .background(Palette.canvas),
+                  "meeting-plate-status" + suffix, dir, width: 360, dark: dark)
+            let captions = liveMeetingModel()
+            captions.meetingExtras.nameStatus = SpeakerNameStatus.line(.init(source: .teams, screenRecording: true))
+            write(MenuMeetingSection(model: captions)
+                    .padding(DS.Space.m)
+                    .background(Palette.canvas),
+                  "meeting-plate-captions" + suffix, dir, width: 360, dark: dark)
+
             // M19: журнал готовой встречи.
             let done = demoModel()
             done.selectedTab = .meetings

@@ -41,6 +41,9 @@ public struct MeetingWatchdog: Equatable, Sendable {
     public private(set) var warnedSystemSilent = false
     /// Секунды записи без пауз — для предупреждения о тишине.
     private var activeSeconds: Double = 0
+    /// С какой секунды записи считать срок `systemSilentWarnAfter`: системную дорожку пересобрали на
+    /// другой tap (REC-5) — новому tap полный срок на первый звук.
+    private var systemSilentFrom: Double = 0
     private var lastTick: Double
 
     public init(startedAt: Double, tracks: [Track] = Track.allCases) {
@@ -61,6 +64,13 @@ public struct MeetingWatchdog: Equatable, Sendable {
     /// Дорожку перезапустили (удачно или нет): даём ей новый срок на первый буфер.
     public mutating func restarted(_ track: Track, at t: Double) {
         lastBuffer[track] = t
+    }
+
+    /// Системная дорожка перешла с tap на процессы звонка на глобальный (REC-5): предупреждение «нет
+    /// разрешения» ещё не звучало — у нового tap свой полный срок на первый звук.
+    public mutating func rearmSystemSilent() {
+        guard !warnedSystemSilent else { return }
+        systemSilentFrom = activeSeconds
     }
 
     /// Системная дорожка хоть раз прозвучала — разрешение на звук системы точно выдано.
@@ -89,7 +99,7 @@ public struct MeetingWatchdog: Equatable, Sendable {
             actions.append(.warnNoAudio)
         }
         if systemExpected, micSounded, !systemHeard, !warnedSystemSilent, lastBuffer[.system] != nil,
-           !gaveUp.contains(.system), activeSeconds >= Self.systemSilentWarnAfter {
+           !gaveUp.contains(.system), activeSeconds - systemSilentFrom >= Self.systemSilentWarnAfter {
             warnedSystemSilent = true
             actions.append(.warnSystemSilent)
         }
@@ -133,6 +143,8 @@ public enum MeetingRecovery {
                               isRecordingNow: Bool) -> Decision {
         guard let summary, !isRecordingNow else { return .none }
         let crashed = summary.recording == "recording"
+        // Расшифровку отменил человек (решение 6): сами не повторяем — только кнопкой «Расшифровать снова».
+        if summary.cancelled && !crashed { return .none }
         let unfinished = ["pending", "processing"].contains(summary.transcript ?? "")
         // Готовая расшифровка и упавшая запись — это «Продолжить запись»: дозаписанный звук ещё без текста,
         // поэтому идём ниже и расшифровываем заново, если есть из чего.

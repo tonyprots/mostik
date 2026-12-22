@@ -21,6 +21,13 @@ struct MeetingsTab: View {
                     .padding(.bottom, DS.Space.s)
                 // Ближайшая встреча календаря: ссылка, повестка, заметка до встречи (M13, W2).
                 UpcomingSlot(model: model, extras: model.meetingExtras)
+                // Вопрос по всему архиву и лента предложений (решения Антона 2026-12-21).
+                VStack(spacing: DS.Space.xs) {
+                    AskField(model: model, scope: .archive)
+                    ProposalsStrip(model: model)
+                }
+                .padding(.horizontal, DS.Space.m)
+                .padding(.bottom, DS.Space.xs)
                 MostikScroll {
                     // Ленивый список (шаг 2, п. 9): за год встреч строки строятся только видимые.
                     LazyVStack(alignment: .leading, spacing: 2) {
@@ -309,7 +316,7 @@ struct MeetingRow: View {
                 .foregroundStyle(Palette.inkSecondary)
                 .lineLimit(1)
             if !(meeting.progress != nil && meeting.state.isProcessing) {
-                MeetingStateLine(state: meeting.state)
+                MeetingStateLine(state: meeting.state, cancelled: meeting.transcriptionCancelled)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -326,6 +333,7 @@ struct MeetingRow: View {
 
 struct MeetingStateLine: View {
     let state: AppModel.MeetingState
+    var cancelled = false
 
     var body: some View {
         switch state {
@@ -337,7 +345,12 @@ struct MeetingStateLine: View {
         case .done:
             EmptyView()
         case let .failed(why):
-            label(why, Palette.record, dot: false, symbol: "exclamationmark.circle")
+            // Отменённая расшифровка — решение человека, не сбой: без красного (решение 6).
+            if cancelled {
+                label(why, Palette.inkSecondary, dot: false, symbol: "xmark.circle")
+            } else {
+                label(why, Palette.record, dot: false, symbol: "exclamationmark.circle")
+            }
         }
     }
 
@@ -394,12 +407,9 @@ struct MeetingDetail: View {
                                 }
                                 .buttonStyle(.mostik(.secondary, compact: true))
                             }
-                            Button { model.lookupScope = .meeting(meeting.id) } label: {
-                                Label(L("Задать вопрос", "Ask a question"), systemImage: "text.bubble")
-                            }
-                            .buttonStyle(.mostik(.quiet, compact: true))
-                            .help(L("Задать вопрос об этой встрече", "Ask about this meeting"))
+                            AskField(model: model, scope: .meeting(meeting.id))
                         }
+                        MeetingProposals(model: model, meeting: meeting.id)
                         if section.wrappedValue == .summary {
                             MeetingMarkField(model: model, meeting: meeting)
                         }
@@ -441,8 +451,8 @@ struct MeetingDetail: View {
                 Text(Fmt.dayAndTime(meeting.startedAt) + "  ·  " + Fmt.duration(meeting.duration))
                     .font(TType.figure(12, .regular))
                     .foregroundStyle(Palette.inkSecondary)
-                Text(meeting.title).font(TType.title)
-                    .fixedSize(horizontal: false, vertical: true)
+                // Переименовать на месте и вопрос «Это …?» по событию календаря — MeetingTitleViews.swift.
+                MeetingTitleEditor(extras: model.meetingExtras, meeting: meeting)
                 // Ссылка, статус записи, аудио в Корзине и «никуда, кроме этого Mac» (M12, M13, W13).
                 MeetingFacts(extras: model.meetingExtras, meeting: meeting, showToggle: false)
                     .padding(.top, DS.Space.xxs)
@@ -550,6 +560,12 @@ struct MeetingDetail: View {
                        "You can close the window; Mostik finishes in the background."))
                     .font(TType.callout)
                     .foregroundStyle(Palette.inkSecondary)
+                if model.cancellableMeetings.contains(meeting.id) {
+                    Button { model.onCancelMeetingTranscription(meeting.id) } label: {
+                        Label(L("Отменить расшифровку", "Cancel transcription"), systemImage: "xmark.circle")
+                    }
+                    .buttonStyle(.mostik(.quiet, compact: true))
+                }
             }
         case .done:
             // Готовая встреча без расшифровки: открыть расшифровку можно из шапки.
@@ -562,6 +578,8 @@ struct MeetingDetail: View {
         case let .failed(why):
             if meeting.failureCode == EngineErrorText.diarizationMemory {
                 MeetingVoiceMemoryFailure(model: model, meeting: meeting, why: why)
+            } else if meeting.transcriptionCancelled {
+                MeetingCancelledNote(model: model, meeting: meeting)
             } else {
                 VStack(alignment: .leading, spacing: DS.Space.xs) {
                     note(why, color: Palette.record)
@@ -752,6 +770,55 @@ struct MeetingVoiceMemoryFailure: View {
     }
 }
 
+/// Расшифровку отменили (решение 6): не сбой, а решение человека — без красного. Запись цела;
+/// после отмены повтора прежняя расшифровка тоже цела, и её можно вернуть одной кнопкой (на случай промаха).
+struct MeetingCancelledNote: View {
+    @ObservedObject var model: AppModel
+    let meeting: AppModel.MeetingItem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.s) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "xmark.circle").font(.system(size: 13, weight: .medium))
+                Text(L("Расшифровка отменена", "Transcription cancelled")).font(TType.bodyStrong)
+            }
+            .foregroundStyle(Palette.ink)
+            Text(meeting.hasPreviousTranscript
+                 ? L("Запись и прежняя расшифровка на месте. Можно вернуть прежнюю или расшифровать заново.",
+                     "The recording and the previous transcript are intact. Bring the previous one back or transcribe again.")
+                 : L("Запись на месте — её можно расшифровать снова.",
+                     "The recording is intact — you can transcribe it again."))
+                .font(TType.body)
+                .lineSpacing(2)
+                .foregroundStyle(Palette.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: DS.Space.xs) {
+                if meeting.hasPreviousTranscript {
+                    Button { model.onRestorePreviousTranscript(meeting.id) } label: {
+                        Label(L("Вернуть прежнюю расшифровку", "Restore previous transcript"), systemImage: "arrow.uturn.backward")
+                    }
+                    .buttonStyle(.mostikPrimary)
+                    Button { model.onRetryMeeting(meeting.id) } label: {
+                        Label(L("Расшифровать снова", "Transcribe again"), systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.mostik(.secondary))
+                } else {
+                    Button { model.onRetryMeeting(meeting.id) } label: {
+                        Label(L("Расшифровать снова", "Transcribe again"), systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.mostikPrimary)
+                }
+                Button { model.onRevealInFinder(meeting.folder) } label: {
+                    Label(L("Показать аудио в Finder", "Show audio in Finder"), systemImage: "folder")
+                }
+                .buttonStyle(.mostik(.quiet))
+            }
+            .fixedSize()
+            .padding(.top, DS.Space.xxs)
+        }
+    }
+}
+
 /// Подпись хода расшифровки встречи по фазе движка: без дорожек, полных имён моделей и счётчиков окон.
 public enum MeetingProgressText {
     public static func label(phase: String, model: String) -> String {
@@ -867,6 +934,7 @@ struct MeetingMoreMenu: View {
     let meeting: AppModel.MeetingItem
     @State private var confirmUnlock = false
     @State private var confirmDelete = false
+    @State private var choosingEvent = false
 
     init(model: AppModel, meeting: AppModel.MeetingItem) {
         self.model = model
@@ -898,6 +966,16 @@ struct MeetingMoreMenu: View {
                     Label(L("Только на этом Mac", "This Mac only"), systemImage: "lock")
                 }
             }
+            // Событие календаря: снять чужое или выбрать нужное из встреч того же дня.
+            Divider()
+            if extras.calendar[meeting.id]?.hasEvent == true {
+                Button { extras.onDetachCalendarEvent(meeting.id) } label: {
+                    Label(L("Не эта встреча", "Not this meeting"), systemImage: "calendar.badge.minus")
+                }
+            }
+            Button { choosingEvent = true } label: {
+                Label(L("Выбрать событие…", "Choose event…"), systemImage: "calendar")
+            }
             if meeting.state == .recording {
                 Divider()
                 Toggle(MeetingMenu.framesTitle(on: assist.framesConsent, count: assist.framesCount),
@@ -910,6 +988,9 @@ struct MeetingMoreMenu: View {
             }
         }
         .modifier(MeetingUnlockConfirm(extras: extras, meeting: meeting.id, isPresented: $confirmUnlock))
+        .sheet(isPresented: $choosingEvent) {
+            MeetingEventPicker(extras: extras, meeting: meeting) { choosingEvent = false }
+        }
         .confirmationDialog(L("Удалить встречу «\(meeting.title)»?", "Delete “\(meeting.title)”?"), isPresented: $confirmDelete) {
             Button(L("Удалить", "Delete"), role: .destructive) { model.onDeleteMeeting(meeting) }
         } message: {

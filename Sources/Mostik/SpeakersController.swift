@@ -156,6 +156,19 @@ final class SpeakersController {
                 await self.refreshStatus()
             }
         }
+        speakers.onSetOwnerVoice = { [weak self] on in
+            guard let self else { return }
+            var s = model.settings
+            s.ownerVoiceprint = on
+            model.onUpdateSettings(s)
+            Task {
+                do {
+                    _ = try await self.engine().ownerVoiceConfig(enabled: on)
+                } catch {
+                    NSLog("Mostik owner_voice_config: \(LogLine.diagnostic(error.localizedDescription))")
+                }
+            }
+        }
         speakers.onRenamePerson = { [weak self] id, name in
             guard let self else { return }
             Task {

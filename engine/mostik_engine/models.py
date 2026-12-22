@@ -1,7 +1,7 @@
 """Пул моделей: каждая грузится один раз и живёт в памяти до простоя.
 
 Классы `backends` из transcriber грузят модель на каждый вызов — для диктовки
-это секунды на каждое окно (§12.1). Здесь модели держит сам движок: GigaAM v3
+это секунды на каждое окно (§12.1). Здесь модели держит сам движок: GigaAM v4
 E2E (ru) в процессе, Whisper Turbo (en) — в отдельном процессе MLX, как
 откалибровано в transcriber, и Silero VAD; всё офлайн из кэша HF.
 """
@@ -265,6 +265,10 @@ class ModelPool:
             return [(int(start), int(end)) for start, end in spans]
 
     # --- простой ----------------------------------------------------------
+
+    def unload_all(self) -> list[str]:
+        """Выгрузить всё сразу (ARCH-5: перед расшифровкой встречи на Mac до 16 ГБ)."""
+        return self.sweep(now=time.monotonic() + self.idle_s + 1e9)
 
     def sweep(self, now: float | None = None) -> list[str]:
         """Выгружает то, чем не пользовались дольше `idle_s`."""

@@ -102,9 +102,13 @@ final class UpkeepController {
 
     // MARK: H6 — приглушение
 
-    func recordingStarted() {
-        if model.settings.muteWhileRecording { muter.mute() }
+    /// REC-9: посреди записи встречи вывод не приглушаем — иначе пропадает звук звонка (`DictationDucking`).
+    func recordingStarted(meetingRecording: Bool = false) {
+        if DictationDucking.shouldMute(setting: model.settings.muteWhileRecording, meetingRecording: meetingRecording) { muter.mute() }
     }
+
+    /// Запись встречи началась посреди диктовки с приглушённым выводом — вернуть звук сразу.
+    func meetingStarted() { muter.restore() }
 
     func recordingStopped() { muter.restore() }
 
@@ -219,6 +223,7 @@ final class UpkeepController {
         case .openKeyboard: DoctorProbe.openKeyboardSettings()
         case .openStorage: DoctorProbe.openStorageSettings()
         case .openLoginItems: LoginItem.openSettings()
+        case .openScreenCapture: Permissions.openScreenCapture()
         case .restartEngine:
             gate.succeeded("engine")
             restartEngine()

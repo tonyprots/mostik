@@ -148,6 +148,18 @@ public struct MeetingPromptView: View {
                 Button(L("Понятно", "OK")) { extras.onDismissPrompt() }
                     .buttonStyle(.mostik(.quiet, compact: true))
                     .padding(.top, DS.Space.xxs)
+            case let .resumeRecording(title):
+                header(symbol: "record.circle", tint: Palette.record,
+                       title: L("Продолжить запись?", "Continue recording?"))
+                detail(L("Запись «\(title)» прервалась, а звонок ещё идёт. Mostik продолжит её в той же встрече.",
+                          "The recording of “\(title)” stopped unexpectedly, and the call is still on. Mostik will continue it in the same meeting."))
+                HStack(spacing: DS.Space.xs) {
+                    Button(L("Продолжить запись", "Continue recording")) { extras.onResumeRecording() }
+                        .buttonStyle(.mostik(.primary, compact: true))
+                    Button(L("Нет", "No")) { extras.onDismissPrompt() }
+                        .buttonStyle(.mostik(.quiet, compact: true))
+                }
+                .padding(.top, DS.Space.xxs)
             case .systemAudioMissing:
                 header(symbol: "speaker.slash", tint: Palette.doubt,
                        title: L("Не слышно собеседников", "Can’t hear the other side"))

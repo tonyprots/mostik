@@ -15,6 +15,7 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
     public var audioPath: String?
     /// "inserted" | "clipboard" | "failed" | "secure_input" | "cancelled" (Esc, H2) | "undone" (откат, R4)
     /// | "command" (голосовая команда D6: текст стал черновиком события или письма, в поле не вставлялся)
+    /// | "restored" (отменённую вернули в историю, решение 6)
     public var outcome: String
     public var verifier: String
     /// Отметка «агент понял не так» из старых версий: в интерфейсе её не ставят и не показывают,
@@ -24,6 +25,10 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
     public var rawText: String? = nil
     /// Проверка вставки (R2): "confirmed" | "not_inserted" | "unknown"; nil — не проверялась.
     public var pasteCheck: String? = nil
+    /// Когда запись стала «отменена» (решение 6). Ставит `HistoryStore.append`. Срок отменённых
+    /// (`cancelledDictationDays`) считается от него; у записей «отменено» из версий до решения 6 поля нет,
+    /// и они живут обычный срок истории — обновление не удаляет их задним числом.
+    public var cancelledAt: Date? = nil
 
     public init(id: String, createdAt: Date = Date(), text: String, insertedText: String = "", doubts: [Doubt] = [],
                 corrections: [Correction] = [], language: String = "ru", audioSeconds: Double = 0,
@@ -35,6 +40,31 @@ public struct HistoryEntry: Codable, Equatable, Identifiable, Sendable {
         self.audioSeconds = audioSeconds; self.latencyMs = latencyMs; self.appName = appName
         self.agent = agent; self.audioPath = audioPath; self.outcome = outcome
         self.verifier = verifier; self.agentMisread = agentMisread; self.rawText = rawText
+    }
+}
+
+extension HistoryEntry {
+    /// Отменённая диктовка (Esc, «Отмена»): текст хранится ограниченно (`MostikSettings.cancelledDictationDays`).
+    public static let cancelledOutcome = "cancelled"
+    /// Отменённую вернули в историю: дальше живёт как обычная запись.
+    public static let restoredOutcome = "restored"
+
+    public var isCancelled: Bool { outcome == Self.cancelledOutcome }
+
+    /// Отменённая под правилом решения 6: срок ограничен и считается от `cancelledAt`.
+    public func cancelledExpired(after retention: TimeInterval, now: Date) -> Bool {
+        guard isCancelled, let cancelledAt else { return false }
+        return now.timeIntervalSince(cancelledAt) > retention
+    }
+
+    /// Текст для «Вставить» и «Скопировать»: что ушло бы в поле.
+    public var deliverableText: String { insertedText.isEmpty ? text : insertedText }
+
+    /// «Восстановить в историю»: запись больше не «отменена» и не уходит раньше срока истории.
+    public func restoredFromCancel() -> HistoryEntry {
+        var copy = self
+        if copy.isCancelled { copy.outcome = Self.restoredOutcome; copy.cancelledAt = nil }
+        return copy
     }
 }
 
@@ -125,7 +155,10 @@ public final class HistoryStore: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         // П10 р4 Р4-4л: отклонённая вставка в поле пароля — без текста и звука (`SecureDictation`).
         let original = entry
-        let entry = SecureDictation.forHistory(entry)
+        var entry = SecureDictation.forHistory(entry)
+        // Решение 6: отметка времени отмены — у новых записей «отменена» (и у старых, когда их снова отменили).
+        if entry.isCancelled, entry.cancelledAt == nil { entry.cancelledAt = Date() }
+        if !entry.isCancelled { entry.cancelledAt = nil }
         if entry.audioPath == nil, let path = original.audioPath, original.outcome == SecureDictation.outcome {
             removeAudio(path)
         }
@@ -155,6 +188,8 @@ public final class HistoryStore: @unchecked Sendable {
     /// Запись `secure_input` и в файле, и в памяти — без текста, сомнений и звука; ошибка записи — молча, как раньше.
     @discardableResult
     public func record(_ entry: HistoryEntry) -> HistoryEntry {
+        var entry = entry
+        if entry.isCancelled, entry.cancelledAt == nil { entry.cancelledAt = Date() }
         try? append(entry)
         return SecureDictation.forHistory(entry)
     }
@@ -184,16 +219,25 @@ public final class HistoryStore: @unchecked Sendable {
     /// Убирает записи старше `retention` секунд и их аудио; переписывает файл компактно.
     /// `audioRetention`: у записей старше этого срока удаляется звук, текст остаётся (П10: 1 день).
     @discardableResult
-    public func prune(retention: TimeInterval, audioRetention: TimeInterval? = nil, now: Date = Date()) throws -> Int {
-        try pruneAndLoad(retention: retention, audioRetention: audioRetention, now: now).removed
+    public func prune(retention: TimeInterval, audioRetention: TimeInterval? = nil,
+                      cancelledRetention: TimeInterval? = nil, now: Date = Date()) throws -> Int {
+        try pruneAndLoad(retention: retention, audioRetention: audioRetention, cancelledRetention: cancelledRetention,
+                         now: now).removed
     }
 
+    /// `cancelledRetention`: отменённые записи старше этого срока (от `cancelledAt`) удаляются целиком (решение 6).
+    /// Записи «отменено» без `cancelledAt` (до решения 6) живут обычный срок `retention`.
     public func pruneAndLoad(retention: TimeInterval, audioRetention: TimeInterval? = nil,
+                             cancelledRetention: TimeInterval? = nil,
                              now: Date = Date()) throws -> (removed: Int, entries: [HistoryEntry]) {
         lock.lock(); defer { lock.unlock() }
         let (entries, needsCompaction) = try readUnlocked()
-        var keep = entries.filter { now.timeIntervalSince($0.createdAt) <= retention }
-        let dropped = entries.filter { now.timeIntervalSince($0.createdAt) > retention }
+        let expired = { (entry: HistoryEntry) -> Bool in
+            let age = now.timeIntervalSince(entry.createdAt)
+            return age > retention || cancelledRetention.map { entry.cancelledExpired(after: $0, now: now) } == true
+        }
+        var keep = entries.filter { !expired($0) }
+        let dropped = entries.filter(expired)
         var changed = needsCompaction || !dropped.isEmpty
         var expiredAudio = Set(dropped.compactMap(\.audioPath))
         if let audioRetention {

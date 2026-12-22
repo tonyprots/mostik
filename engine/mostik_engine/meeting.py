@@ -27,12 +27,17 @@ import wave
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from . import audio_store
 from . import crash_report
+from . import echo_cancel
 from . import isolation
+from . import meeting_cancel
 from . import meeting_folder as folder_contract
 from . import privacy
 from . import speaker_confidence
+from . import track_sync
 from . import speaker_timeline
+from . import voice_evidence
 
 
 ME = "Я"
@@ -44,6 +49,10 @@ ECHO_SIMILARITY = 0.6
 ECHO_MIN_WORDS = 3
 # Микрофон опередил систему и началом, и концом на столько секунд — повтор идёт от меня к ней.
 ECHO_LEAD_SECONDS = 0.4
+# REC-4: сегмент микрофона, который больше чем на ECHO_SIGNAL_SHARE лежит в отрезках «объясняется
+# системной дорожкой» (`echo_cancel`), — эхо уже при похожести текста от ECHO_SIGNAL_SIMILARITY.
+ECHO_SIGNAL_SHARE = 0.6
+ECHO_SIGNAL_SIMILARITY = 0.3
 # Порог тишины: RMS ниже -50 dBFS и по всей дорожке, и в самой громкой её секунде —
 # значит, дорожку не прогоняем.
 SILENCE_DBFS = -50.0
@@ -110,10 +119,20 @@ def echo_score(echo: str, source: str) -> float:
     return max(matcher.ratio(), matched / len(a))
 
 
+def explained_share(segment: dict[str, Any], spans: list[dict[str, Any]] | None) -> float:
+    """Доля сегмента, лежащая в отрезках «объясняется системной дорожкой»."""
+    start, end = float(segment["start"]), float(segment["end"])
+    if not spans or end <= start:
+        return 0.0
+    covered = sum(max(0.0, min(end, float(s["end"])) - max(start, float(s["start"]))) for s in spans)
+    return min(1.0, covered / (end - start))
+
+
 def split_echo(
     mic: list[dict[str, Any]],
     system: list[dict[str, Any]],
     threshold: float = ECHO_SIMILARITY,
+    explained: list[dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
     """Убрать повтор между дорожками: (микрофон, система, сколько выброшено).
 
@@ -122,11 +141,17 @@ def split_echo(
     Эхо — та дорожка, что началась позже. Если микрофон заметно опередил систему и она
     повторяет его целиком, это мой голос вернулся от собеседника без наушников: уходит
     сегмент системы, реплика остаётся моей.
+
+    `explained` (REC-4) — отрезки `{start, end}` на шкале системной дорожки, где звук микрофона
+    объясняется системной дорожкой по сигналу (`echo_cancel`). Сегмент, лежащий в них в основном,
+    считается эхом при меньшей похожести текста: распознавание эха неточное.
     """
     kept: list[dict[str, Any]] = []
     leaked: set[int] = set()
     dropped = 0
     for segment in mic:
+        bar = (min(threshold, ECHO_SIGNAL_SIMILARITY)
+               if explained_share(segment, explained) >= ECHO_SIGNAL_SHARE else threshold)
         overlapping = [
             (index, item)
             for index, item in enumerate(system)
@@ -138,7 +163,7 @@ def split_echo(
                 [echo_score(segment["text"], joined)]
                 + [echo_score(segment["text"], item["text"]) for _, item in overlapping]
             )
-            if best >= threshold:
+            if best >= bar:
                 dropped += 1
                 index, item = overlapping[0]
                 if (
@@ -329,6 +354,7 @@ def render_markdown(
     duration_seconds: float,
     marks: list[dict[str, Any]] | None = None,
     title: str | None = None,
+    diarization: dict[str, Any] | None = None,
 ) -> str:
     people = participants(turns)
     header = [f"# {title}", "", f"- Дата: {date.strftime('%Y-%m-%d %H:%M')}"] if title else [
@@ -339,6 +365,7 @@ def render_markdown(
         *header,
         f"- Длительность: {format_clock(duration_seconds)}",
         f"- Участники: {', '.join(people) if people else 'нет речи'}",
+        *([f"- {DIARIZATION_FAILED_NOTE}"] if (diarization or {}).get("code") == DIARIZATION_FAILED else []),
         "",
     ]
     pending = list(marks or [])
@@ -627,9 +654,14 @@ def join_segments(parts: list[tuple[Path, float]], target: Path, rate: int = 16_
 
 
 def assemble_tracks(payload: dict[str, Any], out_dir: Path, scratch: Path) -> dict[str, str]:
-    """Пути дорожек для прогона: один сегмент — как есть, несколько — склейка во временной папке."""
+    """Пути дорожек для прогона: один сегмент — как есть, несколько — склейка во временной папке.
+
+    REC-8: сегмент после расшифровки мог быть сжат (`mic.flac`, `mic.caf`) — он декодируется в `scratch`.
+    """
     result: dict[str, str] = {}
     for track, parts in track_segments(payload, out_dir).items():
+        parts = [(audio_store.as_wav(path, scratch, f"{track}.{index}.decoded.wav") or path, offset)
+                 for index, (path, offset) in enumerate(parts)]
         if len(parts) == 1 and parts[0][1] == 0.0:
             if parts[0][0].is_file():
                 result[track] = str(parts[0][0])
@@ -678,6 +710,8 @@ def build_command(
     offline: bool = True,
     learn: bool = False,
     glossary: str | None = None,
+    max_speakers: int | None = None,
+    embeddings: Path | None = None,
 ) -> list[str]:
     """Командная строка одного прогона, с `nice` и `taskpolicy -c utility`, если они есть."""
     script = transcriber_scripts_dir() / "transcribe.py"
@@ -711,6 +745,11 @@ def build_command(
         command += ["--diarize", "--diarization-backend", "auto"]
         if speakers:
             command += ["--expected-speakers", str(int(speakers))]
+        elif max_speakers:
+            command += ["--max-speakers", str(int(max_speakers))]
+        if embeddings is not None:
+            # ASR-3: векторы голосов этого прогона — во временную папку, не в папку встречи.
+            command += ["--diarization-embeddings", str(embeddings)]
     prefix: list[str] = []
     if shutil.which("nice"):
         prefix += ["nice", "-n", "10"]
@@ -793,11 +832,17 @@ def check_media_tools(env: dict[str, str], audio: Path | None = None) -> None:
 # выпуска: тогда transcriber с `--diarize` падает, и встреча целиком оставалась без расшифровки.
 # Движок проверяет это до прогона и расшифровывает дорожку без разделения — одним собеседником.
 
+# ASR-1: считать ли подсказку числа голосов самому движку (решение — по стенду встреч,
+# docs/bench-meetings.md, «ASR-1: правило»). Приложение число не передаёт.
+SPEAKER_HINT = False
+
 DIARIZATION_UNAVAILABLE = "diarization_unavailable"
 # Модель голосов упала на этой записи дважды подряд (например, CoreML «Unable to compute the
 # asynchronous prediction», хотя та же запись позже разделяется без ошибок) — дорожка
 # расшифрована одним собеседником, встреча не теряется.
 DIARIZATION_FAILED = "diarization_failed"
+# Строка в transcript.md: сбой диаризации не должен выглядеть как встреча с одним собеседником.
+DIARIZATION_FAILED_NOTE = "Голоса не разделились: модель голосов дала сбой, все собеседники подписаны одним именем."
 _DIARIZATION_SIGNS = ("coreml", "fluidaudio", "failed to process audio file", "диаризац")
 
 
@@ -928,6 +973,10 @@ def run_track(
     # Без сети HF, телеметрии и проверки обновлений transcriber; без PYTHON*, DYLD_*, LD_* (П10 С1).
     env = isolation.child_env(privacy.offline_env())
     check_media_tools(env, audio)
+    # ARCH-4: отмена из `meeting_cancel` — до старта дорожки или посреди неё (SIGTERM группе).
+    cancel = meeting_cancel.current()
+    if cancel is not None:
+        cancel.check()
     process = subprocess.Popen(
         command,
         env=env,
@@ -937,7 +986,10 @@ def run_track(
         text=True,
         encoding="utf-8",
         errors="replace",
+        start_new_session=True,  # своя группа: отмена останавливает и детей transcriber (ffmpeg, диаризацию)
     )
+    if cancel is not None:
+        cancel.attach(process)
     tail: list[str] = []
     started = time.monotonic()
     track_log(track, "старт" + (" с разделением по голосам" if diarize else ""))
@@ -960,7 +1012,12 @@ def run_track(
         fraction = max(fraction, track_fraction(phase, parsed, diarize=diarize))
         emit(progress_event(phase, overall_progress(index, count, fraction), model=model, track=track))
     code = process.wait()
+    if cancel is not None:
+        cancel.detach()
     track_log(track, f"код {code}, {time.monotonic() - started:.0f} с")
+    if cancel is not None and cancel.cancelled:
+        track_log(track, "отменена")
+        raise meeting_cancel.MeetingCancelled()
     if code != 0:
         # Хвост stderr уходит в сообщение ошибки, а оно — в журналы и в манифест: в хвосте бывают слова
         # из записи, поэтому оставляем только признаки сбоя.
@@ -984,13 +1041,45 @@ def load_segments(output: Path) -> list[dict[str, Any]]:
     ]
 
 
+def _check_cancelled() -> None:
+    """ARCH-4: отмена между фазами после дорожек; токен есть только в полосе встреч движка."""
+    cancel = meeting_cancel.current()
+    if cancel is not None:
+        cancel.check()
+
+
+def echo_audio(out_dir: Path) -> Path:
+    """Очищенный от эха микрофон — во временной папке встречи, как склейка дорожек."""
+    return out_dir / SCRATCH_DIR / "mic-echo.wav"
+
+
+def _cancel_echo(mic: Path, system: Path, out_dir: Path) -> echo_cancel.Result:
+    """REC-4: офлайн-AEC; любой сбой — сырой микрофон, как раньше (эхо остаётся на `split_echo`)."""
+    try:
+        result = echo_cancel.process(mic, system, out_dir, echo_audio(out_dir))
+    except meeting_cancel.MeetingCancelled:
+        raise  # отмена — не сбой шага: сырой микрофон не нужен, встреча останавливается
+    except Exception as error:  # noqa: BLE001 — шаг необязательный, встреча важнее
+        # Только имя типа: в тексте OSError и wave.Error бывает путь к папке встречи с логином.
+        crash_report.stderr_line(f"meeting: echo cancel failed — {type(error).__name__}")
+        return echo_cancel.Result(False, reason="failed")
+    if result.applied:
+        crash_report.stderr_line(
+            f"meeting: echo cancelled — delay {result.delay_ms:.0f} ms, ERLE {result.erle_db:.1f} dB, "
+            f"explained {sum(b - a for a, b in result.explained):.0f} s")
+    return result
+
+
 def run_meeting(payload: dict[str, Any], emit: Emit) -> dict[str, Any]:
     """Команда движка `meeting`: обе дорожки → transcript.md и transcript.json.
 
     payload: {mic, system, out_dir, language, speakers (None|int)}; необязательно
     marks [{at, text}], title, attendees [имя | {name, self}], owner,
     offline (True), learn (False), glossary (путь к YAML),
-    diarize (True; False — системная дорожка одним собеседником, без модели голосов).
+    diarize (True; False — системная дорожка одним собеседником, без модели голосов),
+    echo_cancel (True; False — микрофон распознаётся без вычитания эха, REC-4; "mask" — для стенда:
+    микрофон сырой, а `split_echo` получает сигнальную маску),
+    echo_mask (True; False — `split_echo` не получает сигнальную маску эха).
     """
     started = time.monotonic()
     if payload.get("voice_memory") and "voice_epoch" not in payload:
@@ -1009,7 +1098,15 @@ def run_meeting(payload: dict[str, Any], emit: Emit) -> dict[str, Any]:
     try:
         # Живучесть записи (M12): дорожку из нескольких сегментов склеиваем по смещениям.
         payload = {**payload, **assemble_tracks(payload, out_dir, scratch)}
-        return _run_meeting(payload, emit, out_dir, started)
+        # REC-8: дорожка без сегментов в манифесте тоже могла быть сжата — читаем декодированную копию.
+        payload = audio_store.materialize(payload, scratch)
+        _check_cancelled()
+        with voice_evidence.scratch() as evidence_dir:
+            return _run_meeting(payload, emit, out_dir, started, evidence_dir)
+    except meeting_cancel.MeetingCancelled:
+        # Решение 6: отмена — свой статус `cancelled`, а не сбой; звук и прежняя расшифровка целы.
+        folder_contract.transcript_cancelled(out_dir)
+        raise
     except Exception as error:
         code = getattr(error, "code", None)
         folder_contract.transcript_failed(out_dir, f"{type(error).__name__}: {error}",
@@ -1019,9 +1116,21 @@ def run_meeting(payload: dict[str, Any], emit: Emit) -> dict[str, Any]:
         shutil.rmtree(scratch, ignore_errors=True)
 
 
-def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: float) -> dict[str, Any]:
+def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: float,
+                 evidence_dir: Path | None = None) -> dict[str, Any]:
     language = payload.get("language") or "auto"
     speakers = payload.get("speakers")
+    if not speakers and not payload.get("max_speakers") and payload.get("speaker_hint", SPEAKER_HINT):
+        # ASR-1: подсказка числа голосов из календаря и ленты окна звонка (`speaker_count_hint`).
+        hint = speaker_timeline.speaker_count_hint(
+            speaker_timeline.load(out_dir), [a["name"] for a in normalize_attendees(payload.get("attendees"))
+                                             if not a["self"]], own=[payload["owner"]] if payload.get("owner") else [])
+        if hint:
+            crash_report.stderr_line(f"meeting: speaker hint {hint}")
+            payload = {**payload, **hint}
+            speakers = payload.get("speakers")
+    max_speakers = None if speakers else payload.get("max_speakers")
+    evidence_path = evidence_dir / voice_evidence.FILE_NAME if evidence_dir is not None else None
     options = {
         "offline": bool(payload.get("offline", True)),
         "learn": bool(payload.get("learn", False)),
@@ -1039,21 +1148,35 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
     if unavailable:
         crash_report.stderr_line(f"meeting: без разделения по голосам — {unavailable}")
         use_voices = False
+    # REC-4: эхо собеседников вычитается из микрофона по системной дорожке до распознавания.
+    echo = None
+    if mic_ok and system_ok and not in_room and payload.get("echo_cancel", True) is not False:
+        _check_cancelled()
+        echo = _cancel_echo(Path(payload["mic"]), Path(payload["system"]), out_dir)
     plan: list[tuple[str, Path, bool]] = []
     if mic_ok:
-        plan.append(("mic", Path(payload["mic"]), in_room and use_voices))
+        cleaned = echo is not None and echo.applied and payload.get("echo_cancel", True) != "mask"
+        mic_audio = echo_audio(out_dir) if cleaned else Path(payload["mic"])
+        plan.append(("mic", mic_audio, in_room and use_voices))
     if system_ok:
         plan.append(("system", Path(payload["system"]), use_voices))
 
     segments: dict[str, list[dict[str, Any]]] = {"mic": [], "system": []}
     diarization_failed = False
+    reused: set[str] = set()
     for index, (track, audio, diarize) in enumerate(plan):
         output = out_dir / f"{track}-transcript"
         params = {"language": language, "speakers": speakers if diarize else None,
                   "glossary": str(options["glossary"]) if options["glossary"] else None}
+        if diarize and max_speakers:
+            params["max_speakers"] = max_speakers
+        if track == "mic" and audio == echo_audio(out_dir):
+            # Очищенный и сырой микрофон — разные дорожки: прошлый прогон по сырому не годится.
+            params["echo_cancel"] = echo_cancel.VERSION
         if finished_track(output, audio, diarize, params):
             track_log(track, "уже расшифрована прошлой попыткой")
             segments[track] = load_segments(output)
+            reused.add(track)
             continue
         record_run(output, params, finished=False)
 
@@ -1067,6 +1190,8 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
                 language=language,
                 diarize=diarize,
                 speakers=speakers if diarize else None,
+                max_speakers=max_speakers if diarize else None,
+                embeddings=evidence_path if diarize and track == voice_track else None,
                 **options,
             )
             run_track(command, track=track, index=index, count=len(plan), emit=emit, diarize=diarize,
@@ -1074,7 +1199,7 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
 
         try:
             run(diarize)
-        except MeetingTrackError:
+        except (MeetingTrackError, meeting_cancel.MeetingCancelled):
             raise
         except RuntimeError as error:
             if not (diarize and diarization_crash(str(error))):
@@ -1083,7 +1208,7 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
             track_log(track, "модель голосов упала, повторяю")
             try:
                 run(True)
-            except MeetingTrackError:
+            except (MeetingTrackError, meeting_cancel.MeetingCancelled):
                 raise
             except RuntimeError as again:
                 if not diarization_crash(str(again)):
@@ -1093,28 +1218,54 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
                 diarization_failed = True
                 use_voices = False
                 params = {**params, "speakers": None}
+                params.pop("max_speakers", None)
         record_run(output, params, finished=True)
         segments[track] = load_segments(output)
+
+    # Отмена после последней дорожки (сведение, имена, голосовая память) тоже отменяет встречу:
+    # движок ответил «running», и приложение ждёт `error cancelled`, а не `meeting_done`.
+    _check_cancelled()
 
     if in_room and not use_voices:
         for segment in segments["mic"]:
             segment["speakers"] = []
 
     emit(progress_event(PHASE_FINISH, round(PROGRESS_SCALE * _TRACKS_SHARE)))
-    mic_segments, segments["system"], echo_dropped = split_echo(segments["mic"], segments["system"])
+    # REC-2: часы дорожек расходятся — реплики микрофона переносим на шкалу системной дорожки по
+    # `sync.jsonl` до поиска эха и слияния. Нет файла — как раньше.
+    sync_summary = None
+    if mic_ok and system_ok and not in_room:
+        segments["mic"], sync_summary = track_sync.apply(out_dir, segments["mic"], max(mic_duration, system_duration))
+        if sync_summary and sync_summary.get("applied"):
+            crash_report.stderr_line(
+                f"meeting: дорожки выровнены по sync.jsonl — уход {sync_summary['drift_ppm']} ppm, "
+                f"сдвиг {sync_summary['offset_seconds']} с")
+    explained = None
+    if echo and echo.applied and echo.explained and payload.get("echo_mask", True) is not False:
+        explained = [{"start": a, "end": b} for a, b in echo.explained]
+        if sync_summary and sync_summary.get("applied"):
+            explained, _ = track_sync.apply(out_dir, explained, max(mic_duration, system_duration))
+    mic_segments, segments["system"], echo_dropped = split_echo(segments["mic"], segments["system"],
+                                                                explained=explained)
     turns = merge_tracks(mic_segments, segments["system"], in_room=in_room)
     # Исходная метка диаризации остаётся в `label`: на неё опираются уверенность (M15),
     # голосовая память и переименование (M14), имя — только в `speaker`.
     for turn in turns:
         if turn["source"] == voice_track and turn["speaker"] != "Участники":
             turn["label"] = turn["speaker"]
-    review = speaker_confidence.annotate(
-        turns,
-        speaker_confidence.load_diarization(out_dir / f"{voice_track}-transcript") if use_voices else None,
-        speaker_labels(segments[voice_track]), track=voice_track,
+    # ASR-2, ASR-3: векторы голосов основного прогона; дорожка из прошлой попытки — считаем заново.
+    evidence = voice_evidence.load(evidence_path) if use_voices else None
+    diarization = speaker_confidence.load_diarization(out_dir / f"{voice_track}-transcript") if use_voices else None
+    if evidence is None and diarization and evidence_path is not None and voice_track in reused:
+        evidence = voice_evidence.recompute(Path(payload[voice_track]), evidence_path)
+    speaker_confidence.annotate(
+        turns, diarization, speaker_labels(segments[voice_track]), track=voice_track, evidence=evidence,
     )
-    title = " ".join(str(payload.get("title") or "").split()) or None
-    attendees = normalize_attendees(payload.get("attendees"))
+    # Название и участники — как в манифесте сейчас: встречу могли переименовать или отвязать от события,
+    # пока она ждала в очереди (`meeting_folder.calendar_overrides`).
+    raw_title, raw_attendees = folder_contract.calendar_overrides(out_dir, payload.get("title"), payload.get("attendees"))
+    title = " ".join(str(raw_title or "").split()) or None
+    attendees = normalize_attendees(raw_attendees)
     marks = normalize_marks(payload.get("marks"))
     name = calendar_name(segments["system"], attendees, payload.get("owner"))
     speaker_names = {f"{INTERLOCUTOR} 1": name} if name else {}
@@ -1126,12 +1277,33 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
                                           attendees=others_invited) if system_ok else None
     named = resolution.named if resolution else {}
     speaker_names.update({label: naming.name for label, naming in named.items()})
+    # Откуда имя у метки: агенту и окну встречи важно отличать увиденное в ВКС от догадки по календарю.
+    name_sources = {f"{INTERLOCUTOR} 1": "calendar"} if name else {}
+    name_sources.update({label: naming.source or "timeline" for label, naming in named.items()})
     turns = apply_speaker_names(turns, speaker_names)
+    if resolution and resolution.spans:
+        # ASR-7: лента окна звонка правит отдельные реплики внутри метки (короткие — переносит).
+        speaker_timeline.correct_turns(turns, resolution.spans, speaker_names, voice=speaker_confidence.voice_lean(
+            evidence, diarization, speaker_labels(segments[voice_track])))
+    # ASR-5: очная встреча и включён отпечаток владельца (из его диктовок) — его метка становится «Я».
+    owner_mark = None
+    if in_room and use_voices and payload.get("owner_voice"):
+        from . import owner_voice
+
+        owner_mark = owner_voice.mark_room_owner(turns, evidence, diarization, speaker_labels(segments["mic"]),
+                                                 owner_voice.vector())
+        if owner_mark:
+            # Решение — в именах меток: окно встречи показывает метку как «Я», «Убрать имя» его снимает.
+            speaker_names[owner_mark["label"]] = ME
+            name_sources[owner_mark["label"]] = "owner_voice"
+    # Последняя точка отмены: дальше пишутся отпечатки голосов и сама расшифровка.
+    _check_cancelled()
     # Голосовой памяти нужны метки диаризации: без разделения по голосам её не трогаем.
-    voices_block = _voice_memory(payload, out_dir, turns, emit) if use_voices and not in_room else None
+    voices_block = _voice_memory(payload, out_dir, turns, emit, evidence) if use_voices and not in_room else None
     duration = max(mic_duration, system_duration)
     date = _meeting_date(out_dir)
-    markdown = render_markdown(turns, date=date, duration_seconds=duration, marks=marks, title=title)
+    markdown = render_markdown(turns, date=date, duration_seconds=duration, marks=marks, title=title,
+                               diarization={"code": DIARIZATION_FAILED} if diarization_failed and not unavailable else None)
 
     md_path = out_dir / "transcript.md"
     json_path = out_dir / "transcript.json"
@@ -1154,15 +1326,29 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
             "system": {"used": system_ok, "duration_seconds": round(system_duration, 2)},
         },
         "echo_dropped": echo_dropped,
+        # REC-4: вычитание эха по сигналу — применено ли, задержка, ERLE, сколько секунд объяснено.
+        **({"echo_cancel": echo.to_dict()} if echo else {}),
         # M15: сколько реплик системной дорожки с уверенностью метки ниже 0,6.
-        "speaker_review": review,
+        "speaker_review": sum(1 for turn in turns if turn.get("review")),
+        # ASR-2: голос реплик учтён в уверенности (векторы основного прогона или запасного); false —
+        # только отрезки диаризации, и слитые в одну метку голоса очередь не поднимет.
+        **({"speaker_review_voice": evidence is not None} if diarization else {}),
         # M14: имена меток; `{метка: имя}`, правится из окна встречи.
         "speaker_names": speaker_names,
+        # `{метка: источник имени}`: calendar, лента ВКС (zoom, telemost, …), captions:…, …:count+calendar,
+        # manual — назвал человек в окне встречи.
+        "speaker_name_sources": {label: src for label, src in name_sources.items() if label in speaker_names},
         # `id` реплики = её номер в массиве: на него ссылаются заметки, сводка и «Спросить».
         "turns": [{"id": index, **turn} for index, turn in enumerate(turns)],
     }
+    if sync_summary:
+        # REC-2: выровнены ли дорожки по меткам синхронизации и на сколько.
+        document["track_sync"] = sync_summary
     if in_room:
         document["capture_mode"] = "room"
+    if owner_mark:
+        # Какая метка комнаты — «Я» по отпечатку голоса владельца и насколько уверенно.
+        document["owner_voice"] = owner_mark
     if named:
         # Откуда имя у метки и насколько уверенно: правка в окне встречи по-прежнему главнее.
         document["speaker_timeline"] = {label: naming.to_dict() for label, naming in named.items()}
@@ -1175,14 +1361,16 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
         document["diarization"] = {"available": False, "code": DIARIZATION_UNAVAILABLE}
     elif diarization_failed:
         document["diarization"] = {"available": False, "code": DIARIZATION_FAILED}
-    with _voices_lock(voices_block):
-        # Р2 Н7: стирание, пришедшее после расчёта голосов, но до записи, — подсказки не пишем;
-        # пришедшее после записи уберёт их само (стирание и запись — под одним замком).
-        if voices_block is not None and _voice_memory_current(payload):
-            document["voices"] = voices_block
-        json_path.write_text(json.dumps(document, ensure_ascii=False, indent=2), encoding="utf-8")
-    # Контракт папки (M10): манифест, notes.md с пометками, meeting.md с YAML-шапкой.
-    folder_contract.after_transcript(out_dir, {**payload, "attendees": attendees}, document)
+    # Переименование и правка говорящих из других потоков не запишут старый документ поверх нового.
+    with folder_contract.transcript_lock(out_dir):
+        with _voices_lock(voices_block):
+            # Р2 Н7: стирание, пришедшее после расчёта голосов, но до записи, — подсказки не пишем;
+            # пришедшее после записи уберёт их само (стирание и запись — под одним замком).
+            if voices_block is not None and _voice_memory_current(payload):
+                document["voices"] = voices_block
+            json_path.write_text(json.dumps(document, ensure_ascii=False, indent=2), encoding="utf-8")
+        # Контракт папки (M10): манифест, notes.md с пометками, meeting.md с YAML-шапкой.
+        folder_contract.after_transcript(out_dir, {**payload, "attendees": attendees}, document)
     emit(progress_event(PHASE_FINISH, PROGRESS_SCALE))
     return {
         "event": "meeting_done",
@@ -1195,16 +1383,22 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
     }
 
 
-def _voice_memory(payload: dict[str, Any], out_dir: Path, turns: list[dict[str, Any]], emit: Emit) -> dict[str, Any] | None:
-    """Голосовая память (M14): только если включена и есть согласие; сбой не роняет расшифровку."""
+def _voice_memory(payload: dict[str, Any], out_dir: Path, turns: list[dict[str, Any]], emit: Emit,
+                  evidence: "voice_evidence.Evidence | None" = None) -> dict[str, Any] | None:
+    """Голосовая память (M14): только если включена и есть согласие; сбой не роняет расшифровку.
+
+    ASR-3: векторы меток — из основного прогона диаризации (`evidence`); второй прогон FluidAudio
+    только если их нет (дорожка взята из прошлой попытки).
+    """
     if not payload.get("voice_memory"):
         return None
     from . import voices
 
     audio = payload.get("system")
+    embedder = voice_evidence.PrecomputedEmbedder(evidence) if evidence is not None and evidence.centroids else None
     try:
         return voices.remember_meeting(out_dir.name, Path(audio) if audio else None, turns,
-                                       since=payload.get("voice_epoch"))
+                                       embedder=embedder, since=payload.get("voice_epoch"))
     except voices.VoiceMemoryRevoked:
         return None
     except Exception as error:  # noqa: BLE001

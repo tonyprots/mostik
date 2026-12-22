@@ -24,6 +24,8 @@ func runManifestSchemaTests() {
         equal(SchemaCheck.errors(NSNull(), ["type": ["string", "null"]]), [], "null из списка типов")
         equal(SchemaCheck.errors(["x"], ["items": ["enum": ["mic"]]]).count, 1, "items")
         equal(SchemaCheck.errors("x", ["pattern": "x"]).count, 1, "незнакомое слово схемы — ошибка, не тишина")
+        equal(SchemaCheck.errors(["a": ["n": -1]], ["additionalProperties": ["properties": ["n": ["minimum": 0]]]]).count, 1,
+              "схема для прочих ключей")
     }
 
     // Все заплатки, которыми приложение правит манифест, в одной папке — и после каждой файл по схеме.
@@ -63,6 +65,27 @@ func runManifestSchemaTests() {
         ("перезапуск дорожки", ["recording": restarted]),
         ("сторож сдался", ["recording": ["gave_up": ["mic"]]]),
         ("тишина", ["recording": ["warnings": ["system_silent"]]]),
+        ("tap на процессы звонка", ["recording": ["system_capture": CallAudioScope.manifestValue(
+            mode: .process, reason: nil, family: "us.zoom.", processes: ["us.zoom.xos", "us.zoom.CptHost"])]]),
+        ("переход на глобальный tap", ["recording": ["system_capture": CallAudioScope.manifestValue(
+            mode: .global, reason: .processSilent, family: "us.zoom.", processes: ["us.zoom.xos"], switchedAt: 10)]]),
+        ("звонок сменил приложение", ["recording": ["system_capture": CallAudioScope.manifestValue(
+            mode: .global, reason: .callChanged, family: "com.google.Chrome", processes: ["com.google.Chrome.helper"], switchedAt: 95)]]),
+        ("глобальный с начала", ["recording": ["system_capture": CallAudioScope.manifestValue(
+            mode: .global, reason: .noCallApp, family: nil, processes: [])]]),
+        ("событие по коду звонка", ["calendar": ["match": CalendarMatch.Method.callID.rawValue]]),
+        ("звук дорожек", ["recording": ["quality": levelQuality()]]),
+        ("звук продолженной встречи", ["recording": ["quality": MeetingQualityHistory.combine(previous: levelQuality(), current: levelQuality())]]),
+        ("тревога посреди встречи", MeetingAlertLog.patch(manifest: nil, track: .mic, name: "digital_zeros", at: 30)),
+        ("отброшенный звук", ["recording": ["write_drops": ["mic.wav": { () -> [String: Any] in
+            var budget = WriteQueueBudget(limit: 32_000)
+            _ = budget.admit(32_000); _ = budget.admit(16_000)
+            return budget.manifestValue(sampleRate: 16_000) ?? [:]
+        }()]]]),
+        ("место кончилось", ["recording": ["stopped_reason": "disk_full"]]),
+        ("продолжение после падения", ["recording": ["resumed_after_crash": true]]),
+        ("два звонка", ["recording": ["system_capture": CallAudioScope.manifestValue(
+            mode: .global, reason: .multipleCalls, family: nil, processes: [])]]),
         ("конец записи", ["recording": ["status": watchdog.status, "ended_at": MeetingFolder.iso(now),
                                         "segments": segments.map(\.manifestValue)],
                           "ended": MeetingFolder.iso(now), "duration_seconds": 1930.4,
@@ -73,9 +96,22 @@ func runManifestSchemaTests() {
         ("хук пропущен", MeetingHook.manifestPatch(date: now, exitCode: nil, timedOut: false, skipped: "sensitive")),
         ("только текст", ["text_only": TextOnlyRanges.manifestValue([.init(start: 1, end: 2.25)], whole: false)]),
         ("аудио в Корзину", ["audio": ["kept": false, "trashed_at": MeetingFolder.iso(now), "trashed": ["mic.wav"]]]),
+        ("звук сжат", MeetingAudioStorage.manifestPatch(format: .compact, originalBytes: 115_200_044, storedBytes: 10_800_000, date: now)),
+        ("черновик по ходу встречи", ["live_draft": LiveDraft.manifestValue(lines: 12, date: now)]),
+        ("черновик убран", ["live_draft": NSNull()]),
+        ("канарейка селекторов", ["call_canary": { () -> [String: Any] in
+            var canary = CallCanary()
+            canary.attach(source: "zoom", bundleID: "us.zoom.xos", version: "6.4.0 (100)")
+            canary.snapshot(source: "zoom", tiles: 3, active: false, frameTiles: 3, frameActive: true, captions: false, at: 1.5)
+            canary.snapshot(source: "telemost-desktop", tiles: 0, active: false, captions: false, at: 2)
+            canary.captionEvents(source: "zoom", count: 2)
+            return canary.manifestValue
+        }()]),
     ]
+    // ARCH-2: патч приложения ложится в журнал, манифест пишет движок — проверяем то, что он записал.
     for (name, patch) in patches {
         MeetingFolder.update(folder, patch, now: now)
+        check(EngineManifest.flush(folder), "движок разобрал журнал после «\(name)»")
         let manifest = MeetingFolder.readManifest(folder) ?? [:]
         equal(SchemaCheck.errors(manifest, schema), [], "манифест после «\(name)»")
     }
@@ -83,6 +119,7 @@ func runManifestSchemaTests() {
     // «Только текст» целиком: звук стирается, манифест по-прежнему по схеме.
     MeetingFolder.update(folder, ["text_only": TextOnlyRanges.manifestValue([.init(start: 0, end: 10)], whole: true)], now: now)
     _ = TextOnlyAudio.purge(folder, now: now)
+    check(EngineManifest.flush(folder), "движок разобрал журнал после стирания звука")
     equal(SchemaCheck.errors(MeetingFolder.readManifest(folder) ?? [:], schema), [], "манифест после стирания звука")
 }
 
@@ -117,6 +154,9 @@ enum SchemaCheck {
             }
             if (schema["additionalProperties"] as? Bool) == false {
                 for key in object.keys where properties[key] == nil { out.append("\(path): лишний ключ \(key)") }
+            }
+            if let extra = schema["additionalProperties"] as? [String: Any] {
+                for (key, v) in object where properties[key] == nil { out += errors(v, extra, path: "\(path).\(key)") }
             }
         }
         if let array = value as? [Any], let items = schema["items"] as? [String: Any] {
@@ -156,4 +196,15 @@ enum SchemaCheck {
         if let x = number(a), let y = number(b) { return x == y }
         return a is NSNull && b is NSNull
     }
+}
+
+/// Сводка `MeetingLevelWatch` после встречи с нулями у микрофона — для проверки по схеме.
+private func levelQuality() -> [String: Any] {
+    var watch = MeetingLevelWatch()
+    let voice = TrackLevelStats.measure(Array(repeating: Float(0.1), count: 16_000))
+    for i in 0..<60 {
+        let mic = i >= 30 ? TrackLevelStats(samples: 16_000, zeros: 16_000) : voice
+        _ = watch.feed([.mic: mic, .system: voice], seconds: 1, callActive: true)
+    }
+    return watch.manifestValue
 }

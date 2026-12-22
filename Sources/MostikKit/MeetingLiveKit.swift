@@ -57,6 +57,94 @@ public enum AudioRoute {
     }
 }
 
+/// REC-4: сигнал смены вывода звука — устройство по умолчанию или источник встроенного выхода
+/// (наушники в разъёме меняют источник, а не устройство). Слушатель источника переносится на
+/// новое устройство при каждой смене. Колбэки `onChange` — на `queue`.
+///
+/// Блоки Core Audio выполняются на своей очереди `listeners` и только пересылают сигнал дальше:
+/// снятие слушателя может ждать, пока его очередь освободится, поэтому `Add`/`Remove` никогда не
+/// вызываются ни с `listeners`, ни с `queue` владельца (там же пересобирается микрофон и ждут
+/// `controlLock`). Перенос слушателя на новое устройство — на отдельной очереди `control`.
+public final class OutputRouteListener {
+    private let queue: DispatchQueue
+    private let listeners = DispatchQueue(label: "mostik.output-route.listeners")
+    private let control = DispatchQueue(label: "mostik.output-route.control")
+    private let onChange: () -> Void
+    private let lock = NSLock()
+    private var device = AudioObjectID(kAudioObjectUnknown)
+    private var stopped = false
+    private var defaultBlock: AudioObjectPropertyListenerBlock?
+    private var sourceBlock: AudioObjectPropertyListenerBlock?
+
+    private static var defaultAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain)
+    private static var sourceAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioDevicePropertyDataSource, mScope: kAudioDevicePropertyScopeOutput,
+        mElement: kAudioObjectPropertyElementMain)
+
+    public init(queue: DispatchQueue, onChange: @escaping () -> Void) {
+        self.queue = queue
+        self.onChange = onChange
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            guard let self else { return }
+            self.control.async { [weak self] in self?.followDevice() }
+            self.queue.async { [weak self] in self?.onChange() }
+        }
+        defaultBlock = block
+        let status = AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &Self.defaultAddress, listeners, block)
+        if status != noErr { NSLog("Mostik: output route listener failed: \(status)") }
+        control.async { [weak self] in self?.followDevice() }
+    }
+
+    deinit { stop() }
+
+    private static func defaultDevice() -> AudioObjectID {
+        var device = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &defaultAddress, 0, nil, &size, &device) == noErr
+        else { return AudioObjectID(kAudioObjectUnknown) }
+        return device
+    }
+
+    /// Слушать источник текущего устройства вывода (если он у устройства есть). Только на `control`.
+    private func followDevice() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !stopped else { return }
+        let next = Self.defaultDevice()
+        guard next != device else { return }
+        if device != kAudioObjectUnknown, let block = sourceBlock {
+            AudioObjectRemovePropertyListenerBlock(device, &Self.sourceAddress, listeners, block)
+        }
+        device = next
+        sourceBlock = nil
+        guard next != kAudioObjectUnknown, AudioObjectHasProperty(next, &Self.sourceAddress) else { return }
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            guard let self else { return }
+            self.queue.async { [weak self] in self?.onChange() }
+        }
+        if AudioObjectAddPropertyListenerBlock(next, &Self.sourceAddress, listeners, block) == noErr { sourceBlock = block }
+    }
+
+    /// Снять слушатели. Блоки на `listeners` ничего не ждут, поэтому снятие не зависает, откуда бы
+    /// ни звали `stop` (в том числе под `controlLock` записи).
+    public func stop() {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !stopped else { return }
+        stopped = true
+        if let block = defaultBlock {
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &Self.defaultAddress, listeners, block)
+        }
+        if device != kAudioObjectUnknown, let block = sourceBlock {
+            AudioObjectRemovePropertyListenerBlock(device, &Self.sourceAddress, listeners, block)
+        }
+        defaultBlock = nil
+        sourceBlock = nil
+    }
+}
+
 // MARK: - W24: ⌃⌘M — начать или остановить запись встречи
 
 /// Сочетание для встречи. Своя подпись 'MOSM': чужие сочетания (⌥Space, ⌃⌘V/Z/R) уходят дальше по цепочке.
@@ -146,21 +234,26 @@ public enum MeetingAudioFiles {
     }
 
     /// PCM отрезка встречи `[start, end)` в секундах по дорожкам; дорожки смешиваются.
+    /// Сегмент ищется по основе имени: после сжатия (REC-8) `mic.wav` лежит как `mic.flac` или `mic.caf`.
     public static func snippet(folder: URL, segments: [MeetingSegment], tracks: [MeetingWatchdog.Track],
                                start: Double, end: Double) -> Data {
         var mixed: [Data] = []
         for track in tracks {
             let own = segments.filter { $0.track == track }
             var lengths: [String: Double] = [:]
+            var files: [String: URL] = [:]
             for segment in own {
-                lengths[segment.file] = Double(dataBytes(folder.appendingPathComponent(segment.file))) / bytesPerSecond
+                guard let url = MeetingAudioName.resolve(folder, segment.file) else { continue }
+                files[segment.file] = url
+                lengths[segment.file] = Double(MeetingAudioReader.frames(url) ?? 0) * 2 / bytesPerSecond
             }
             let total = Int(((end - start) * bytesPerSecond).rounded()) & ~1
             var pcm = Data(count: max(0, total))
             for piece in MeetingClipPlan.pieces(segments: own, lengths: lengths, start: start, end: end) {
-                let from = Int((piece.fileOffset * bytesPerSecond).rounded()) & ~1
-                let count = Int((piece.length * bytesPerSecond).rounded()) & ~1
-                let chunk = read(folder.appendingPathComponent(piece.file), from: from, count: count)
+                guard let url = files[piece.file] else { continue }
+                let from = Int64((piece.fileOffset * Double(LivePCM.sampleRate)).rounded())
+                let count = Int((piece.length * Double(LivePCM.sampleRate)).rounded())
+                let chunk = MeetingAudioReader.pcm16(url, from: from, count: count)
                 let at = Int((piece.clipOffset * bytesPerSecond).rounded()) & ~1
                 guard at < pcm.count else { continue }
                 let n = min(chunk.count, pcm.count - at)
@@ -249,6 +342,22 @@ public final class LiveTrackTail {
         read += chunk.count
         pending.append(chunk)
         levels.append(contentsOf: LivePCM.levels(chunk))
+    }
+
+    /// GAP-5: живая расшифровка на паузе — записанное до этой секунды пропускаем, не копим.
+    /// После паузы расшифровка продолжается с текущего места, а не догоняет пропущенное.
+    public func skip(folder: URL, segments: [MeetingSegment]) {
+        guard let current = segments.last(where: { $0.track == track }) else { return }
+        if current.file != file {
+            // Новый сегмент читается с нуля: прочитанное относится к прежнему файлу.
+            file = current.file
+            offset = current.offset
+            read = 0
+        }
+        let available = MeetingAudioFiles.dataBytes(folder.appendingPathComponent(current.file))
+        read = max(read, available / LivePCM.frameBytes * LivePCM.frameBytes)
+        pending.removeAll()
+        levels.removeAll()
     }
 
     /// Готовый кусок: (секунда начала, PCM). Тишину целиком не отдаём — Whisper на ней сочиняет.

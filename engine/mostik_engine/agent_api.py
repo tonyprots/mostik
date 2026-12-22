@@ -154,32 +154,107 @@ def history(limit: Any = 20, days: Any = None, agent_only: bool = False) -> dict
     return {"items": [_history_view(entry) for entry in items[:count]], "total": len(items)}
 
 
-def recent_doubts(limit: Any = 20, days: Any = 7) -> dict[str, Any]:
-    """Сомнения последних диктовок: что движок мог расслышать неверно и что предлагает."""
+# GAP-3: сомнения по умолчанию — только из окон кода и терминалов и только ±60 знаков вокруг слова.
+# Для сверки термина с кодом этого хватает, а полный текст диктовок из мессенджеров и почты агенту не нужен.
+# В `history.jsonl` нет bundle id, только `appName`, поэтому список — по видимым именам приложений:
+# терминалы и IDE из `AgentAppPolicy.standard` (Swift) плюс Xcode и IDE JetBrains.
+CODE_APPS = frozenset(name.casefold() for name in (
+    "Terminal", "iTerm", "iTerm2", "Ghostty", "Warp", "WezTerm", "Alacritty", "kitty",
+    "Cursor", "Windsurf", "Zed", "Code", "Visual Studio Code", "VSCodium", "Xcode",
+    "PyCharm", "IntelliJ IDEA", "WebStorm", "GoLand", "CLion", "RustRover", "Android Studio", "Fleet",
+))
+DOUBT_WINDOW = 60
+
+
+def is_code_app(app_name: Any) -> bool:
+    return str(app_name or "").strip().casefold() in CODE_APPS
+
+
+def doubt_window(context: Any, heard: Any, radius: int = DOUBT_WINDOW) -> str:
+    """Кусок контекста: `radius` знаков до и после услышанного слова. Слова нет в тексте — пусто:
+    тогда агенту хватит самих `heard` и `suggestion`, остальной текст диктовки ему не отдаём."""
+    text = " ".join(str(context or "").split())
+    word = " ".join(str(heard or "").split())
+    if not text or not word:
+        return ""
+    at = text.casefold().find(word.casefold())
+    if at < 0:
+        return ""
+    start, end = max(0, at - radius), min(len(text), at + len(word) + radius)
+    return ("…" if start > 0 else "") + text[start:end].strip() + ("…" if end < len(text) else "")
+
+
+def recent_doubts(limit: Any = 20, days: Any = 7, full: bool = False) -> dict[str, Any]:
+    """Сомнения последних диктовок: что движок мог расслышать неверно и что предлагает.
+
+    По умолчанию (GAP-3) — только диктовки в терминалы и IDE и только окно вокруг слова;
+    `full=True` — все приложения и полный контекст (только когда пользователь сам попросил)."""
     since = _since(days)
     count = _limit(limit, 20, 200)
     items: list[dict[str, Any]] = []
+    hidden = 0
     for entry in history_entries():
         if not _after(entry, since):
             continue
-        for doubt in entry.get("doubts") or []:
-            if isinstance(doubt, dict):
-                items.append({**_doubt_view(doubt), "dictation_id": entry.get("id"),
-                              "created_at": entry.get("createdAt"), "app": entry.get("appName") or None})
+        doubts = [doubt for doubt in entry.get("doubts") or [] if isinstance(doubt, dict)]
+        if not full and not is_code_app(entry.get("appName")):
+            hidden += len(doubts)
+            continue
         if len(items) >= count:
-            break
-    return {"items": items[:count], "days": days}
+            # Список полон; `hidden_other_apps` — за весь период, поэтому дочитываем без сбора.
+            if full:
+                break
+            continue
+        for doubt in doubts:
+            view = _doubt_view(doubt)
+            if not full:
+                view["context"] = doubt_window(view["context"], view["heard"])
+            items.append({**view, "dictation_id": entry.get("id"),
+                          "created_at": entry.get("createdAt"), "app": entry.get("appName") or None})
+    data: dict[str, Any] = {"items": items[:count], "days": days, "scope": "all" if full else "code_apps"}
+    if not full:
+        data["hidden_other_apps"] = hidden
+    return data
 
 
 # --- встречи ------------------------------------------------------------------------------
 
-def meetings_list(limit: Any = 20) -> dict[str, Any]:
-    records = store.list_meetings()
+def _day(value: Any, name: str) -> str | None:
+    """`YYYY-MM-DD` (или ISO-время — берётся дата) для фильтра по дням; пусто — без фильтра."""
+    if value in (None, ""):
+        return None
+    text = str(value).strip()
+    try:
+        return _dt.date.fromisoformat(text[:10]).isoformat()
+    except ValueError:
+        raise _error("bad_request", f"{name}: ожидалась дата YYYY-MM-DD, пришло {value!r}") from None
+
+
+def meetings_list(limit: Any = 20, cursor: Any = None, since: Any = None, until: Any = None) -> dict[str, Any]:
+    """Встречи, новые первыми. `since`/`until` — даты включительно. `cursor` — `next_cursor` прошлой
+    страницы: ID встречи, с которой продолжать (ID — дата, поэтому новые встречи страницы не сдвигают)."""
     count = _limit(limit, 20, 1000)
-    return {"items": [record.brief() for record in records[:count]], "total": len(records)}
+    first, last = _day(since, "since"), _day(until, "until")
+    start = str(cursor).strip() if cursor not in (None, "") else None
+    if start is not None and not store.valid_id(start):
+        raise _error("bad_request", f"cursor: неверный ID встречи {cursor!r}", "mostik meetings list")
+    records = []
+    for record in store.list_meetings():
+        day = (record.date or record.id)[:10]
+        if (first and day < first) or (last and day > last):
+            continue
+        records.append(record)
+    page = [record for record in records if start is None or record.id <= start]
+    data: dict[str, Any] = {"items": [record.brief() for record in page[:count]], "total": len(records)}
+    if len(page) > count:
+        data["next_cursor"] = page[count].id
+    return data
 
 
-def meeting_get(meeting_id: str, transcript: bool = True, offset: Any = 0, max_turns: Any = 400) -> dict[str, Any]:
+def meeting_get(meeting_id: str, transcript: bool = True, offset: Any = 0, max_turns: Any = 400,
+                around_turn: Any = None) -> dict[str, Any]:
+    """Встреча с репликами. `offset` и `around_turn` — номера реплик `n` (как в ссылке поиска `<id>#<n>`),
+    а не позиции в списке: пустые сегменты расшифровки не сдвигают адресацию."""
     if not meeting_id:
         raise _error("bad_request", "нужен ID встречи", "mostik meetings list")
     record = store.get(str(meeting_id), with_transcript=transcript)
@@ -187,30 +262,65 @@ def meeting_get(meeting_id: str, transcript: bool = True, offset: Any = 0, max_t
                             "summary": store.summary(record), "agent_notes": store.agent_notes(record)}
     if transcript:
         turns = store.turns(record)
-        start = max(0, int(offset or 0))
         size = _limit(max_turns, 400, 5000)
+        if around_turn is not None:
+            first = max(0, _int(around_turn) - size // 2)
+        else:
+            first = max(0, _int(offset))
+        start = next((index for index, turn in enumerate(turns) if turn["n"] >= first), len(turns))
         data["turns"] = turns[start:start + size]
         data["turns_total"] = len(turns)
         if start + size < len(turns):
-            data["turns_next_offset"] = start + size
+            data["turns_next_offset"] = turns[start + size]["n"]
     return data
 
 
-def open_actions(days: Any = 30, assignee: str | None = None, include_closed: bool = False) -> dict[str, Any]:
+def _int(value: Any) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        raise _error("bad_request", f"ожидался номер реплики, а не {value!r}", None) from None
+
+
+def action_cursor(item: dict[str, Any]) -> str:
+    """Курсор задачи для `open_actions`: `<id встречи>/<номер задачи во встрече>`."""
+    return f"{item['meeting_id']}/{item['task_n']}"
+
+
+def _after_action_cursor(items: list[dict[str, Any]], cursor: str) -> list[dict[str, Any]]:
+    """Хвост списка с задачи из курсора: та же встреча с этого номера и все встречи старше.
+    Встречи новее курсора не попадают — новая встреча не сдвигает уже выданные страницы."""
+    meeting_id, _, number = cursor.partition("/")
+    if not store.valid_id(meeting_id) or not number.isdigit():
+        raise _error("bad_request", f"cursor: ожидалось <id встречи>/<номер>, пришло {cursor!r}")
+    first = int(number)
+    return [item for item in items
+            if item["meeting_id"] < meeting_id or (item["meeting_id"] == meeting_id and item["task_n"] >= first)]
+
+
+def open_actions(days: Any = 30, assignee: str | None = None, include_closed: bool = False,
+                 limit: Any = 50, cursor: Any = None) -> dict[str, Any]:
+    """Задачи встреч, новые встречи первыми. `limit` — размер страницы, `cursor` — `next_cursor` прошлой."""
     since = _since(days)
+    count = _limit(limit, 50, 500)
     wanted = (assignee or "").strip().casefold()
     items: list[dict[str, Any]] = []
     for record in store.list_meetings():
         moment = _parse_time(record.date) if record.date else None
         if since is not None and moment is not None and moment < since:
             continue
-        for task in store.actions(record):
+        for number, task in enumerate(store.actions(record)):
             if not include_closed and not task["open"]:
                 continue
             if wanted and (task["assignee"] or "").casefold() != wanted:
                 continue
-            items.append({**task, "meeting_id": record.id, "meeting_title": record.title, "meeting_date": record.date})
-    return {"items": items, "total": len(items)}
+            items.append({**task, "task_n": number, "meeting_id": record.id, "meeting_title": record.title,
+                          "meeting_date": record.date})
+    page = _after_action_cursor(items, str(cursor).strip()) if cursor not in (None, "") else items
+    data: dict[str, Any] = {"items": page[:count], "total": len(items)}
+    if len(page) > count:
+        data["next_cursor"] = action_cursor(page[count])
+    return data
 
 
 def add_note(meeting_id: str, text: str, author: str | None = None) -> dict[str, Any]:
@@ -256,21 +366,36 @@ def personal_terms() -> list[dict[str, Any]]:
     return items
 
 
-def glossary(project: str | None = None, scan: bool = False, limit: Any = 200) -> dict[str, Any]:
+def glossary(project: str | None = None, scan: bool = False, limit: Any = 200, *,
+             scan_repo_only: bool = False) -> dict[str, Any]:
+    """Личный словарь и словарь проекта. `scan` собирает словарь проекта, если кэш старше 10 минут
+    (обход ограничен `project_glossary.MAX_FILES`/`MAX_TEXT_BYTES`/`MAX_DIRS`, пишется только кэш).
+    `scan_repo_only` (MCP): собирать только git-репозиторий рабочей папки сервера. Агент не обходит
+    произвольную папку и чужой репозиторий (например, git-волт заметок) по одному пути в аргументе:
+    для них отдаётся только кэш, который собрал сам пользователь (приложение, `mostik glossary --scan`)."""
     from . import project_glossary as pg
 
     count = _limit(limit, 200, 2000)
     root = project_root(project)
+    is_repo = root is not None and (root / ".git").exists()
+    own_root = project_root(None) if scan_repo_only else None
+    may_scan = scan and (not scan_repo_only or (is_repo and root == own_root))
     project_data: dict[str, Any] | None = None
     if root is not None:
-        result = pg.build(root, kind="repo", limit=count, max_age_s=pg.RESCAN_AFTER_S) if scan \
+        result = pg.build(root, kind="repo", limit=count, max_age_s=pg.RESCAN_AFTER_S) if may_scan \
             else pg.cached_result(root, "repo", limit=count)
         if result:
             project_data = {"root": result["root"], "scanned_at": result["scanned_at"], "counts": result["counts"],
                             "truncated": result["truncated"], "terms": result["entries"]}
     data = {"personal": personal_terms(), "project": project_data, "project_root": str(root) if root else None}
     if root is not None and project_data is None:
-        data["hint"] = f"словарь проекта ещё не собран: mostik glossary --project {root} --scan"
+        if scan_repo_only and not is_repo:
+            data["hint"] = "папка не git-репозиторий: словарь проекта собирается только для репозитория"
+        elif scan_repo_only and root != own_root:
+            data["hint"] = ("словарь чужого репозитория агент не собирает: только рабочая папка сервера; "
+                            f"пользователь может собрать его сам — mostik glossary --project {root} --scan")
+        else:
+            data["hint"] = f"словарь проекта ещё не собран: mostik glossary --project {root} --scan"
     return data
 
 
@@ -396,8 +521,12 @@ def upcoming_meeting(now: _dt.datetime | None = None, within_minutes: int = UPCO
             "attendees": event.get("attendees") or [], "in_minutes": max(0, minutes), "ongoing": minutes < 0}
 
 
-def upcoming_events(hours: Any = 24, now: _dt.datetime | None = None) -> dict[str, Any]:
-    """События календаря (с ≥2 участниками) с этого момента на `hours` часов вперёд; идущие — тоже."""
+def upcoming_events(hours: Any = 24, now: _dt.datetime | None = None, *,
+                    include_attendees: bool = True) -> dict[str, Any]:
+    """События календаря (с ≥2 участниками) с этого момента на `hours` часов вперёд; идущие — тоже.
+
+    `include_attendees=False` (MCP при выключенном `agentContext.includeAttendees`) — вместо имён
+    участников только их число: список на две недели вперёд не уходит в облако модели агента."""
     from . import calendar_terms
 
     now = now or _now()
@@ -411,13 +540,20 @@ def upcoming_events(hours: Any = 24, now: _dt.datetime | None = None) -> dict[st
         end = _parse_time(event.get("end")) or start
         if start is None or (end or start) < now or start > horizon:
             continue
-        items.append({"title": event.get("title") or "без названия", "start": event.get("start"),
-                      "end": event.get("end"), "attendees": event.get("attendees") or [],
-                      "in_minutes": int((start - now).total_seconds() // 60), "_start": start})
+        attendees = event.get("attendees") or []
+        item = {"id": event.get("id"), "title": event.get("title") or "без названия",
+                "start": event.get("start"), "end": event.get("end"), "attendees_count": len(attendees),
+                "in_minutes": int((start - now).total_seconds() // 60), "_start": start}
+        if include_attendees:
+            item["attendees"] = attendees
+        items.append(item)
     items.sort(key=lambda item: item["_start"])
     for item in items:
         del item["_start"]
-    return {"items": items, "calendar_saved_at": calendar_terms.saved_at()}
+    data: dict[str, Any] = {"items": items, "calendar_saved_at": calendar_terms.saved_at()}
+    if not include_attendees:
+        data["attendees_hidden"] = True
+    return data
 
 
 def hook_settings() -> dict[str, Any]:
@@ -513,8 +649,13 @@ def person_get(name: str) -> dict[str, Any]:
     return card
 
 
-def brief_get(event_id: str | None = None, hours: Any = 24) -> dict[str, Any]:
-    """Бриф к событию календаря: по id или к ближайшему в пределах `hours`."""
+def brief_get(event_id: str | None = None, hours: Any = 24, *, include_attendees: bool = True) -> dict[str, Any]:
+    """Бриф к событию календаря: по id или к ближайшему в пределах `hours`.
+
+    `include_attendees=False` (MCP при выключенном `agentContext.includeAttendees`) — у события
+    вместо имён участников из календаря только их число, посчитанное как в `upcoming_events` (по сырому
+    списку календаря, с вами), а прошлые встречи и обещания не подбираются по составу — иначе бриф выдал бы,
+    кто приглашён. CLI по умолчанию показывает имена; `mostik brief --agent` следует настройке."""
     from . import archive
 
     try:
@@ -525,7 +666,15 @@ def brief_get(event_id: str | None = None, hours: Any = 24) -> dict[str, Any]:
     if event is None:
         raise _error("not_found", "нет такого события в календаре" if event_id else "в ближайшие часы встреч нет",
                      "mostik calendar")
-    return archive.brief(event)
+    data = archive.brief(event, match_people=include_attendees)
+    if not include_attendees:
+        shown = dict(data.get("event") or {})
+        shown.pop("attendees", None)
+        # То же число, что у list_calendar_events для этого события: сырой список, вы в нём тоже.
+        shown["attendees_count"] = len(event.get("attendees") or [])
+        data["event"] = shown
+        data["attendees_hidden"] = True
+    return data
 
 
 def series_get() -> dict[str, Any]:
@@ -535,14 +684,19 @@ def series_get() -> dict[str, Any]:
     return {"items": items, "total": len(items)}
 
 
+# Сводка за год — уже не «неделя»: ответ раздувается, а смысл теряется. Как в промпте weekly_review.
+DIGEST_MAX_DAYS = 90.0
+
+
 def digest_get(kind: str = "week", series: str | None = None, days: Any = 7) -> dict[str, Any]:
     from . import archive
 
     if kind == "week":
         try:
-            return archive.week_digest(days=float(days or 7))
+            span = float(days or 7)
         except (TypeError, ValueError):
             raise _error("bad_request", f"days: ожидалось число, пришло {days!r}") from None
+        return archive.week_digest(days=min(span, DIGEST_MAX_DAYS))
     if kind == "series":
         data = archive.series_digest(str(series or ""))
         if data is None:
@@ -575,32 +729,40 @@ def meeting_card(meeting_id: str) -> dict[str, Any]:
 # --- описание контракта -------------------------------------------------------------------
 
 COMMANDS = [
+    # Историю диктовок в MCP не отдаём: это полный текст из всех приложений (почта, мессенджеры), а свести
+    # её к окну вокруг слова, как у recent_doubts, нельзя — тогда это уже не история. Только CLI.
     {"command": "mostik history [--limit N] [--days D] [--agent]", "tool": None,
-     "about": "Последние диктовки: текст, сырой текст, приложение, сомнения."},
-    {"command": "mostik doubts [--limit N] [--days D]", "tool": "recent_doubts",
-     "about": "Сомнения последних диктовок: услышано, предложено, контекст."},
-    {"command": "mostik meetings list [--limit N]", "tool": None, "about": "Встречи, новые первыми."},
+     "about": "Последние диктовки: текст, сырой текст, приложение, сомнения. Только CLI: в MCP не отдаётся."},
+    {"command": "mostik doubts [--limit N] [--days D] [--full]", "tool": "recent_doubts",
+     "about": "Сомнения последних диктовок в терминалах и IDE: услышано, предложено, ±60 знаков вокруг; "
+              "--full — все приложения и полный контекст."},
+    {"command": "mostik meetings list [--limit N] [--cursor ID] [--since YYYY-MM-DD] [--until YYYY-MM-DD]",
+     "tool": "list_meetings", "about": "Встречи, новые первыми; next_cursor — следующая страница."},
     {"command": "mostik meetings get <id> [--no-transcript] [--offset N] [--max-turns N]", "tool": "get_meeting",
      "about": "Встреча: метаданные, сводка, задачи, заметки агентов, реплики."},
-    {"command": "mostik meetings actions [--days D] [--assignee X] [--all]", "tool": "open_actions",
-     "about": "Открытые задачи со встреч."},
+    {"command": "mostik meetings actions [--days D] [--assignee X] [--all] [--limit N] [--cursor C]",
+     "tool": "open_actions", "about": "Открытые задачи со встреч; next_cursor — следующая страница."},
     {"command": "mostik meetings note <id> <текст> [--author X]", "tool": "add_note",
      "about": "Дописать заметку агента в notes.md встречи. Единственная запись; расшифровку и аудио не меняет."},
     {"command": "mostik search <запрос> [--scope meetings|sources|all] [--limit N]", "tool": "search_meetings",
      "about": "Поиск по индексу «Спросить» (FTS5, BM25 по основам слов)."},
     {"command": "mostik glossary [--project PATH] [--scan] [--limit N]", "tool": "get_glossary",
      "about": "Личный словарь и словарь проекта (из кэша; --scan собирает)."},
-    {"command": "mostik calendar [--hours H]", "tool": None,
-     "about": "Встречи календаря на ближайшие часы (если календарь включён в приложении)."},
+    {"command": "mostik calendar [--hours H] [--agent]", "tool": "list_calendar_events",
+     "about": "Встречи календаря на ближайшие часы (если календарь включён в приложении); id — для brief. "
+              "--agent — имена участников по настройке агентов, как в MCP."},
+    # Хук SessionStart, а не запрос агента: в MCP его заменяют list_calendar_events и get_glossary.
     {"command": "mostik context [--cwd PATH] [--any-time]", "tool": None,
      "about": "Текст для агента на старте сессии: встреча в ближайший час и словарь проекта."},
     {"command": "mostik meetings card <id>", "tool": "get_meeting_card",
      "about": "Карточка встречи: решения, открытые вопросы, поручения, люди, цитаты со ссылками путь:строка."},
     {"command": "mostik people [имя]", "tool": "get_person",
      "about": "Собеседники по встречам; с именем — карточка: встречи, его и ваши открытые обещания, последний разговор."},
-    {"command": "mostik brief [--event-id ID] [--hours H]", "tool": "get_brief",
-     "about": "Бриф к ближайшей встрече календаря: на чём остановились, открытые обещания, договорённости."},
-    {"command": "mostik series", "tool": None, "about": "Серии встреч (повторяющееся событие или одно название)."},
+    {"command": "mostik brief [--event-id ID] [--hours H] [--agent]", "tool": "get_brief",
+     "about": "Бриф к ближайшей встрече календаря: на чём остановились, открытые обещания, договорённости. "
+              "--agent — имена участников по настройке агентов, как в MCP."},
+    {"command": "mostik series", "tool": "list_series",
+     "about": "Серии встреч (повторяющееся событие или одно название); key — для digest series."},
     {"command": "mostik digest week [--days D] | mostik digest series <ключ>", "tool": "get_digest",
      "about": "Сводка за неделю или по серии: темы, решения, открытые поручения со сроками."},
     {"command": "mostik topics <слово> [<слово>…] [--days D]", "tool": "track_topics",

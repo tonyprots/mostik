@@ -19,6 +19,7 @@ extension Snapshots {
                 .callSuggestion(app: L("Телемосте", "Zoom")),
                 .reminder(soon),
                 .autoStop(deadline: now.addingTimeInterval(42)),
+                .resumeRecording(title: L("Синк с командой продукта", "Product team sync")),
                 .warning(title: L("Не слышно звука", "No sound"),
                          detail: L("За 10 секунд ни микрофон, ни звук звонка ничего не уловили. Проверьте устройство ввода и громкость.",
                                    "Neither the microphone nor the call audio picked anything up in 10 seconds. Check the input device and volume.")),

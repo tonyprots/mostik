@@ -34,18 +34,24 @@ final class MeetingAIController {
         ai.onEditMark = { [weak self] id, index, text in self?.editMark(id, index: index, text: text) }
         ai.onEditTask = { [weak self] id, place, index, change in self?.editTask(id, place: place, index: index, change: change) }
         wireExtras()
-        model.onLookup = { [weak self] query, scope in
+        model.onLookup = { [weak self] query, scope, ask in
             guard let self else { return MeetingLookupReply(status: "unavailable") }
             var fields: [String: JSONValue] = ["query": .string(query)]
-            if case .meeting(let id) = scope {
+            // Кто отвечает — одно правило для встречи и архива (AskPolicy): локальная модель по умолчанию,
+            // облако — только с «Облачным ИИ для вопросов» и облачным согласием встреч, иначе только поиск.
+            switch scope {
+            case .meeting(let id):
                 guard self.meeting(id)?.state == .done else { return MeetingLookupReply(status: "unavailable") }
                 fields["meeting"] = .string(id)
-                let gate = MeetingAIPolicy.gate(self.model.settings, sensitive: self.isSensitive(id),
-                                                localModel: self.model.localLLMInstalled)
-                if case .ready(let backend) = gate {
-                    fields["backend"] = .string(backend.rawValue)
-                    fields["consent"] = .bool(true)
-                }
+                let route = AskPolicy.route(self.model.settings, localModel: self.model.localLLMInstalled,
+                                            sensitive: self.isSensitive(id))
+                if route != .searchOnly { fields.merge(AskPolicy.fields(route)) { _, new in new } }
+            case .archive:
+                // ⌘K «Найти реплику» — поиск фразы, всегда на этом Mac; ответ модели — только по «Спросить».
+                guard ask else { break }
+                fields["answer"] = .bool(true)
+                let route = AskPolicy.route(self.model.settings, localModel: self.model.localLLMInstalled)
+                fields.merge(AskPolicy.fields(route)) { _, new in new }
             }
             let reply = try await self.engine().request("meeting_lookup", fields: fields, timeout: 90)
             return MeetingLookupReply(payload: reply)

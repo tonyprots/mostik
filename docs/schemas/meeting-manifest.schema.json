@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://mostik.app/schemas/meeting-manifest.schema.json",
   "title": "Mostik: manifest.json папки встречи",
-  "description": "Машинное описание встречи. Пишут движок и приложение слиянием ключей; неизвестные поля сохраняются. Описание — docs/meeting-folder.md.",
+  "description": "Машинное описание встречи. Пишет только движок (ARCH-2): свои патчи приложение кладёт в журнал .manifest-outbox.jsonl и шлёт команду manifest_patch; слияние ключей, неизвестные поля сохраняются. Описание — docs/meeting-folder.md.",
   "type": "object",
   "required": ["schema", "version", "id", "sensitive", "recording", "transcript", "files"],
   "properties": {
@@ -11,7 +11,7 @@
     "version": {"type": "integer", "minimum": 1},
     "id": {"type": "string", "description": "Имя папки: yyyy-MM-dd-HHmmss (у старых встреч бывает yyyy-MM-dd-HHmm)."},
     "title": {"type": ["string", "null"]},
-    "title_source": {"enum": ["default", "calendar", "summary", "user"], "description": "summary — тема из основной сводки, ставится только вместо default; user — введено человеком."},
+    "title_source": {"enum": ["default", "calendar", "summary", "manual", "user"], "description": "summary — тема из основной сводки, ставится только вместо default; manual — введено человеком в окне встречи и больше не меняется само; user — прежнее имя того же значения."},
     "started": {"type": ["string", "null"], "description": "ISO 8601 с часовым поясом."},
     "ended": {"type": ["string", "null"]},
     "duration_seconds": {"type": ["number", "null"], "minimum": 0},
@@ -34,9 +34,25 @@
         "title": {"type": "string"},
         "start": {"type": "string"},
         "end": {"type": "string"},
-        "link": {"type": ["string", "null"], "description": "Ссылка на звонок из события (Zoom, Meet, Телемост, Teams…)."}
+        "link": {"type": ["string", "null"], "description": "Ссылка на звонок из события (Zoom, Meet, Телемост, Teams…)."},
+        "match": {"enum": ["call_id", "title", "time", "manual"], "description": "Как найдено событие (VKS-2): по коду звонка, по названию, только по времени или выбрано человеком в окне встречи."}
       }
     },
+    "calendar_suggestion": {
+      "type": ["object", "null"],
+      "description": "Вопрос «Это …?»: событие найдено только по времени, а его уже записывали сегодня. Ничего от события не применено, пока человек не ответит «Да».",
+      "properties": {
+        "event_id": {"type": "string"},
+        "title": {"type": "string"},
+        "start": {"type": "string"},
+        "end": {"type": "string"},
+        "link": {"type": ["string", "null"]},
+        "attendees": {"type": "array", "items": {"type": "string"}},
+        "agenda": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "calendar_detached": {"type": "boolean", "description": "Событие снято (код звонка ему противоречит, «Не эта встреча» или «Нет» на вопрос): движок не берёт название и участников события из команды расшифровки."},
+    "call_ids": {"type": "array", "items": {"type": "string"}, "description": "Коды звонка, увиденные за запись: «сервис:код» (meet, telemost, zoom, teams)."},
     "sensitive": {
       "type": "boolean",
       "description": "Чувствительная встреча: не отдаётся хукам, рецептам, брифам и MCP. Истинно и тогда, когда в шапке meeting.md стоит sensitive: true."
@@ -53,6 +69,46 @@
       }
     },
     "app": {"type": ["string", "null"], "description": "Приложение звонка, если запись началась по детектору."},
+    "call_canary": {
+      "type": "object",
+      "description": "Канарейка селекторов окна звонка (VKS-3): каким набором селекторов читалось окно и сколько найдено. Пишет приложение при смене окна, раз в 5 минут и в конце записи; значение заменяется целиком, у продолженной встречи — только последняя часть.",
+      "required": ["selectors", "clients"],
+      "properties": {
+        "selectors": {
+          "type": "object",
+          "required": ["version", "schema_version", "origin"],
+          "properties": {
+            "version": {"type": "string", "description": "Версия данных Resources/call-selectors.json."},
+            "schema_version": {"type": "integer", "minimum": 1},
+            "origin": {"enum": ["bundle", "built_in", "file"], "description": "bundle — файл бандла; built_in — встроенная копия (файла нет или он не прошёл проверку)."}
+          }
+        },
+        "clients": {
+          "type": "object",
+          "description": "По источнику наблюдателя (zoom, meet, telemost, telemost-desktop, teams, slack).",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["selector_set", "snapshots", "tiles_max", "caption_events"],
+            "properties": {
+              "bundle_id": {"type": "string"},
+              "version": {"type": "string", "description": "Версия приложения звонка; у вкладки — версия браузера."},
+              "selector_set": {"type": ["string", "null"], "description": "Клиент реестра селекторов; null — читатель строк из реестра не берёт (десктопный Телемост)."},
+              "locales": {"type": "array", "items": {"type": "string"}},
+              "snapshots": {"type": "integer", "minimum": 0, "description": "Сколько раз прочитано окно."},
+              "tiles_max": {"type": "integer", "minimum": 0, "description": "Больше всего плиток участников в одном снимке, по дереву Accessibility."},
+              "snapshots_with_tiles": {"type": "integer", "minimum": 0, "description": "Снимков с плитками по дереву Accessibility (селекторы реестра), без кадра."},
+              "snapshots_with_active": {"type": "integer", "minimum": 0, "description": "Снимков с пометкой «говорит» по дереву Accessibility, без кадра."},
+              "snapshots_with_frame_tiles": {"type": "integer", "minimum": 0, "description": "Снимков, где кадр окна дал плашки участников (NamePlates)."},
+              "snapshots_with_frame_active": {"type": "integer", "minimum": 0, "description": "Снимков, где говорящий виден по рамке на кадре."},
+              "snapshots_with_captions": {"type": "integer", "minimum": 0, "description": "Снимков, где найден контейнер субтитров."},
+              "caption_events": {"type": "integer", "minimum": 0, "description": "Реплик, дописанных в speaker-captions.jsonl."},
+              "first_at_seconds": {"type": "number", "minimum": 0},
+              "last_at_seconds": {"type": "number", "minimum": 0}
+            }
+          }
+        }
+      }
+    },
     "recording": {
       "type": "object",
       "required": ["status"],
@@ -86,20 +142,84 @@
             }
           }
         },
-        "warnings": {"type": "array", "items": {"type": "string"}}
+        "warnings": {"type": "array", "items": {"type": "string"}},
+        "quality": {
+          "type": "object",
+          "description": "Звук каждой дорожки за всю запись (REC-3, MeetingLevelWatch): секунды, доли ровных нулей и перегруза, RMS, окна по 10 с, предупреждения посреди встречи. У продолженной встречи (W16) части складываются.",
+          "properties": {
+            "sessions": {"type": "integer", "minimum": 1, "description": "Сколько частей записи сложено (W16: продолжение в той же папке)."},
+            "mic": {"type": "object", "properties": {
+              "seconds": {"type": "number", "minimum": 0},
+              "zero_fraction": {"type": "number", "minimum": 0},
+              "clip_fraction": {"type": "number", "minimum": 0},
+              "rms_dbfs": {"type": "number"},
+              "rms_dbfs_windows": {"type": "object", "properties": {
+                "min": {"type": "number"}, "median": {"type": "number"}, "max": {"type": "number"},
+                "count": {"type": "integer", "minimum": 0}}},
+              "longest_zero_seconds": {"type": "number", "minimum": 0},
+              "longest_quiet_seconds": {"type": "number", "minimum": 0},
+              "alerts": {"type": "array", "items": {"enum": ["digital_zeros", "call_audio_lost"]}}
+            }},
+            "system": {"type": "object", "properties": {
+              "seconds": {"type": "number", "minimum": 0},
+              "zero_fraction": {"type": "number", "minimum": 0},
+              "clip_fraction": {"type": "number", "minimum": 0},
+              "rms_dbfs": {"type": "number"},
+              "rms_dbfs_windows": {"type": "object", "properties": {
+                "min": {"type": "number"}, "median": {"type": "number"}, "max": {"type": "number"},
+                "count": {"type": "integer", "minimum": 0}}},
+              "longest_zero_seconds": {"type": "number", "minimum": 0},
+              "longest_quiet_seconds": {"type": "number", "minimum": 0},
+              "alerts": {"type": "array", "items": {"enum": ["digital_zeros", "call_audio_lost"]}}
+            }}
+          }
+        },
+        "system_capture": {
+          "type": "object",
+          "required": ["mode"],
+          "description": "Чей звук в system.wav (REC-5): process — только процессы звонка, global — весь звук Мака кроме Mostik.",
+          "properties": {
+            "mode": {"enum": ["process", "global"]},
+            "reason": {"enum": ["no_call_app", "no_processes", "tap_failed", "process_silent", "call_changed", "multiple_calls"], "description": "Почему глобальный; multiple_calls — звонков больше одного (при старте или посреди записи)."},
+            "app": {"type": "string", "description": "Префикс bundle id приложения звонка."},
+            "processes": {"type": "array", "items": {"type": "string"}, "description": "Bundle id процессов, на которые встал tap; при переходе на глобальный посреди записи — те, что были до перехода; пусто — tap на процессы не ставился."},
+            "switched_at_seconds": {"type": "number", "minimum": 0, "description": "Секунда записи, когда tap на процессы сдался и запись перешла на глобальный (любая причина, кроме no_call_app)."}
+          }
+        },
+        "alerts": {
+          "type": "object",
+          "description": "Предупреждения посреди встречи, записанные сразу, как всплыли (REC-3): ключ «дорожка.тревога» (mic.digital_zeros, system.call_audio_lost). Словарь, а не массив: при слиянии манифеста ничего не теряется.",
+          "additionalProperties": {"type": "object", "required": ["first_at_seconds", "last_at_seconds", "count"], "properties": {
+            "first_at_seconds": {"type": "number", "minimum": 0},
+            "last_at_seconds": {"type": "number", "minimum": 0},
+            "count": {"type": "integer", "minimum": 1}}}
+        },
+        "write_drops": {
+          "type": "object",
+          "description": "Звук, отброшенный на полной очереди записи, когда диск не успевал (GAP-4); ключ — файл сегмента.",
+          "additionalProperties": {"type": "object", "properties": {
+            "chunks": {"type": "integer", "minimum": 1},
+            "seconds": {"type": "number", "minimum": 0}}}
+        },
+        "stopped_reason": {"enum": ["disk_full"], "description": "Запись остановлена сама (GAP-4): disk_full — на диске меньше 500 МБ."},
+        "resumed_after_crash": {"type": "boolean", "description": "Запись упала посреди звонка и продолжена в той же папке по вопросу «Продолжить запись?» (REC-6)."}
       }
     },
     "transcript": {
       "type": "object",
       "required": ["status"],
       "properties": {
-        "status": {"enum": ["pending", "processing", "done", "failed", "missing"]},
+        "status": {"enum": ["pending", "processing", "done", "failed", "cancelled", "missing"], "description": "cancelled — расшифровку отменил человек (с версии манифеста 2; раньше failed + code: cancelled, мигрирует при чтении). Звук и прежняя расшифровка целы, сама встреча в очередь не возвращается."},
         "attempts": {"type": "integer", "minimum": 0},
+        "cancelled_at": {"type": "string", "description": "Когда отменили расшифровку."},
+        "restored_at": {"type": "string", "description": "Когда вернули прежнюю расшифровку после отмены повтора."},
+        "previous": {"type": ["object", "null"], "description": "Снимок блока transcript готовой расшифровки на время повтора: по нему после отмены возвращается прежняя. null — новая расшифровка готова."},
         "speaker_count": {"type": "integer", "minimum": 0, "description": "Число людей в расшифровке для списка встреч."},
         "error": {"type": ["string", "null"]},
         "code": {"type": ["string", "null"], "description": "При failed — код сбоя (diarization_memory — можно повторить без голосов). При done — расшифровано без разделения по голосам: diarization_unavailable — на этом Mac нет fluidaudiocli или моделей, diarization_failed — модель голосов упала на этой записи."}
       }
     },
+    "outbox_applied": {"type": "array", "items": {"type": "string"}, "description": "Служебное (ARCH-2): id последних применённых патчей журнала приложения .manifest-outbox.jsonl, чтобы патч не применился дважды."},
     "summary": {
       "type": "object",
       "properties": {
@@ -116,7 +236,21 @@
         "removed_at": {"type": "string", "description": "Встреча «только текст»: когда звук стёрт насовсем."},
         "removed": {"type": "array", "items": {"type": "string"}},
         "reason": {"enum": ["text_only"]},
-        "files": {"type": "array", "items": {"type": "string"}}
+        "files": {"type": "array", "items": {"type": "string"}, "description": "Дорожки на диске: `mic.wav`, `mic.2.wav`…, после сжатия — `.flac` или `.caf`."},
+        "storage": {"enum": ["flac", "compact", "wav"], "description": "REC-8: в каком виде звук после сжатия; нет ключа — WAV как записан."},
+        "compressed_at": {"type": "string", "description": "REC-8: когда WAV перекодирован после расшифровки."},
+        "original_bytes": {"type": "integer", "minimum": 0, "description": "REC-8: размер WAV до сжатия (последнего прогона)."},
+        "stored_bytes": {"type": "integer", "minimum": 0, "description": "REC-8: размер после сжатия (последнего прогона)."}
+      }
+    },
+    "live_draft": {
+      "type": ["object", "null"],
+      "description": "GAP-5: черновик живой расшифровки `live-draft.md` — предварительный текст на случай, если полная расшифровка не удалась или отменена. null — убран после готовой расшифровки.",
+      "properties": {
+        "file": {"const": "live-draft.md"},
+        "provisional": {"const": true},
+        "lines": {"type": "integer", "minimum": 0},
+        "updated_at": {"type": "string"}
       }
     },
     "files": {

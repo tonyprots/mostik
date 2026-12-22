@@ -201,3 +201,31 @@ def test_merge_on_old_duplicate_names_merges_the_whole_person(tmp_path, monkeypa
     ms.merge_label(out, "Собеседник 1", "Собеседник 2")
     assert speakers(out) == ["Я", "Катя", "Катя", "Катя"]
     assert doc(out)["speaker_names"] == {"Собеседник 2": "Катя"}
+
+
+def test_name_sources_follow_manual_edits(tmp_path, monkeypatch):
+    # Происхождение имени (для агента): ручное имя — manual, «Убрать имя» — источника больше нет.
+    out, _ = run(tmp_path, monkeypatch, "2026-10-11-100000", {}, voice_memory=False)
+    assert doc(out).get("speaker_name_sources", {}) == {}
+    ms.rename(out, "Собеседник 2", "Мария")
+    assert doc(out)["speaker_name_sources"] == {"Собеседник 2": "manual"}
+    ms.rename(out, "Собеседник 3", "Мария")  # одно имя — один человек: слияние в «Собеседник 2»
+    assert doc(out)["speaker_name_sources"] == {"Собеседник 2": "manual"}
+    ms.unname(out, "Собеседник 2")
+    assert doc(out)["speaker_name_sources"] == {}
+
+
+def test_name_sources_keep_guesses_through_merges(tmp_path, monkeypatch):
+    # Имя от модели по обращениям — context (догадка), не manual; сворачивание одноимённых меток
+    # не превращает угаданное имя в подтверждённое.
+    out, _ = run(tmp_path, monkeypatch, "2026-10-11-100000", {}, voice_memory=False)
+    ms.rename(out, "Собеседник 1", "Пётр", source="context")
+    assert doc(out)["speaker_name_sources"] == {"Собеседник 1": "context"}
+    data = doc(out)
+    data["speaker_names"]["Собеседник 2"] = "Пётр"
+    data["speaker_name_sources"]["Собеседник 2"] = "telemost:count+calendar"
+    (out / "transcript.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    ms.rename(out, "Собеседник 3", "Мария")  # внутри — сворачивание двух «Петров»
+    sources = doc(out)["speaker_name_sources"]
+    assert sources["Собеседник 3"] == "manual"
+    assert sources["Собеседник 1"] == "context" and "Собеседник 2" not in sources

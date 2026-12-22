@@ -73,6 +73,7 @@ enum SettingsInventory {
         e("Заметки и сводка", "meetings", "MeetingCloudPolicy.toggle", via: "MeetingNotesChoice"),
         e("Согласие на облако встреч", "meetings", "MeetingAIModel.settingsConsent", via: "MeetingNotesChoice"),
         e("Голосовая память", "meetings", "voiceMemoryConsent", "MeetingSpeakersViews.swift", via: "VoiceMemorySettingsSection"),
+        e("Узнавать мой голос по диктовкам", "meetings", "ownerVoiceprint", "MeetingSpeakersViews.swift", via: "VoiceMemorySettingsSection"),
         e("Люди", "meetings", "personRow", "MeetingSpeakersViews.swift", via: "VoiceMemorySettingsSection"),
         e("Забыть всех", "meetings", "forgetAllRow", "MeetingSpeakersViews.swift", via: "VoiceMemorySettingsSection"),
         e("Справка перед встречей", "meetings", "\\.archive.brief", "ArchiveSettingsSection.swift", via: "ArchiveSettingsSection"),
@@ -80,6 +81,8 @@ enum SettingsInventory {
         e("Подсказки во время встречи", "meetings", "\\.meetingAssist.hints", "MeetingAssistViews.swift", via: "MeetingAssistSettingsSection"),
         e("⌃⌘M", "meetings", "\\.meetingLive.hotkey", "MeetingLiveViews.swift", via: "MeetingLiveSettingsSection(model: model, part: .more)"),
         e("Шумоподавление встреч", "meetings", "\\.meetingLive.meetingVoiceProcessing", "MeetingLiveViews.swift", via: "MeetingLiveSettingsSection(model: model, part: .more)"),
+        // GAP-5: был умолчанием без контрола; на Mac с 8 ГБ выключен по умолчанию — нужен переключатель.
+        e("Расшифровка по ходу встречи", "meetings", "\\.meetingLive.liveTranscript", "MeetingLiveViews.swift", via: "MeetingLiveSettingsSection(model: model, part: .more)"),
         e("Своя команда", "meetings", "\\.meetingHook.enabled", "MeetingSettingsSection.swift", via: "MeetingHookRows"),
         e("Команда", "meetings", "\\.meetingHook.command", "MeetingSettingsSection.swift", via: "MeetingHookRows"),
         // Агенты
@@ -108,6 +111,7 @@ enum SettingsInventory {
         e("Хранить звук диктовок", "privacy", "keepAudio"),
         e("Звук встреч: в Корзину", "privacy", "s.trashAudioAfterSummary =", "MeetingSettingsSection.swift", via: "MeetingAudioRow"),
         e("Звук встреч: только текст", "privacy", "s.meetingLive.textOnlyDefault =", "MeetingSettingsSection.swift", via: "MeetingAudioRow"),
+        e("Хранение звука встреч", "privacy", "s.meetingAudioStorage =", "MeetingAudioStorageViews.swift", via: "MeetingAudioStorageRow"),
         e("Микрофон", "privacy", "permissions.microphone"),
         e("Универсальный доступ", "privacy", "permissions.accessibility"),
         e("Звук собеседников", "privacy", "permissions.screenRecording"),
@@ -135,7 +139,6 @@ enum SettingsInventory {
         SettingsDefaultEntry(title: "«Зачеркни»", file: "PolishExtrasSettings.swift", token: "\\.scratch"),
         SettingsDefaultEntry(title: "Выбор языков чипами", file: "GlossaryLearningViews.swift", token: "ForEach(LanguageChoice.supported"),
         SettingsDefaultEntry(title: "Порог действий голосом", file: "VoiceIntentViews.swift", token: "voiceIntents.threshold ="),
-        SettingsDefaultEntry(title: "Расшифровка по ходу встречи", file: "MeetingLiveViews.swift", token: "\\.meetingLive.liveTranscript"),
         SettingsDefaultEntry(title: "Журнал вопросов встречи", file: "MeetingAssistViews.swift", token: "\\.meetingAssist.questions"),
         SettingsDefaultEntry(title: "Кадры окна звонка: частота", file: "MeetingAssistViews.swift", token: "meetingAssist.frameInterval ="),
         SettingsDefaultEntry(title: "День итогов недели", file: "ArchiveSettingsSection.swift", token: "\\.archive.digestWeekday"),
@@ -209,7 +212,9 @@ func runSettingsInventoryTests() {
     let d = MostikSettings()
     check(d.holdLatch, "умолчание: ⇧-защёлка включена")
     check(d.polish.rules.commands && d.polish.rules.scratch, "умолчание: «новый абзац» и «зачеркни» работают")
-    check(d.meetingLive.liveTranscript, "умолчание: расшифровка по ходу встречи")
+    equal(d.meetingLive.liveTranscript, LiveTranscriptDefault.isOn(), "умолчание: расшифровка по ходу встречи — по памяти Mac")
+    equal(d.meetingAudioStorage, "flac", "умолчание: звук встреч — FLAC")
+    check(!d.ownerVoiceprint, "умолчание: отпечаток своего голоса выключен (ASR-5, только по выбору)")
     check(d.meetingAssist.questions, "умолчание: журнал вопросов встречи")
     equal(d.meetingAssist.frameInterval, MeetingAssistSettings.defaultFrameInterval, "умолчание: частота кадров")
     equal(d.archive.digestWeekday, 6, "умолчание: итоги недели по пятницам")

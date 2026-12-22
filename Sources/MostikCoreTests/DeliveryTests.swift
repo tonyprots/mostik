@@ -173,7 +173,7 @@ func runDeliveryTests() {
     do {
         var m = DictationMachine(minimumHold: 0.25, makeSessionID: { "e1" })
         m.handle(.holdBegan(at: 0))
-        equal(m.handle(.abort), [.discardRecording(session: "e1")], "Esc во время записи")
+        equal(m.handle(.abort), [.cancelRecording(session: "e1")], "Esc во время записи")
         m.handle(.holdBegan(at: 1))
         m.handle(.holdEnded(at: 3))
         equal(m.handle(.cancel), [], "случайная отмена расшифровку не трогает")

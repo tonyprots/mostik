@@ -30,14 +30,16 @@ from pathlib import Path
 from typing import Any
 
 from . import paths
-from .meeting_folder import front_matter, is_sensitive, upgrade_manifest
+from .meeting_folder import front_matter, is_sensitive, read_manifest
 
 AGENT_NOTES = "notes.md"
 # Сырое и исходное: агенту только читать (G3).
 RAW_FILES = frozenset({
     "transcript.json", "transcript.md", "manifest.json", "meeting.md", "notes.json", "summary.md",
-    "mic.wav", "system.wav", "mic.caf", "system.caf",
+    "mic.wav", "system.wav", "mic.caf", "system.caf", "mic.flac", "system.flac",
 })
+# Дорожки в любом формате хранения (REC-8): WAV, после сжатия — FLAC или Opus/CAF.
+TRACK_FILES = ("mic.wav", "system.wav", "mic.flac", "system.flac", "mic.caf", "system.caf")
 RAW_SUFFIXES = frozenset({".wav", ".caf", ".m4a", ".mp3", ".flac", ".aiff"})
 MAX_NOTE_CHARS = 20_000
 _ID = re.compile(r"^[0-9A-Za-z][0-9A-Za-z._-]{0,79}$")
@@ -118,7 +120,7 @@ class MeetingRecord:
     participants: list[str]
     attendees: list[str]
     marks: list[dict[str, Any]]
-    status: str  # transcribed | recorded | processing; у M10 ещё pending | failed
+    status: str  # transcribed | recorded | processing; у M10 ещё pending | failed | cancelled
     recording: str | None  # M10: recording | complete | recovered | incomplete
     sensitive: bool  # M10: манифест или `sensitive: true` в шапке meeting.md — агентам не отдаём
     format: str  # v1 | m10
@@ -163,12 +165,12 @@ def _is_meeting(folder: Path) -> bool:
     if not folder.is_dir() or not valid_id(folder.name):
         return False
     return any((folder / name).exists() for name in
-               ("transcript.json", "manifest.json", "meeting.md", "mic.wav", "system.wav"))
+               ("transcript.json", "manifest.json", "meeting.md", ".manifest-outbox.jsonl") + TRACK_FILES)
 
 
 def load(folder: Path, *, with_transcript: bool = False) -> MeetingRecord:
-    manifest = _json(folder / "manifest.json")
-    manifest = upgrade_manifest(manifest) if isinstance(manifest, dict) else {}
+    # Через `read_manifest`: миграции схемы и ещё не разобранные патчи журнала приложения (ARCH-2).
+    manifest = read_manifest(folder) or {}
     meeting_md = _text(folder / "meeting.md")
     header = front_matter(meeting_md) if meeting_md else {}
     transcript = _json(folder / "transcript.json")
@@ -203,7 +205,7 @@ def load(folder: Path, *, with_transcript: bool = False) -> MeetingRecord:
     marks = [mark for mark in data.get("marks") or [] if isinstance(mark, dict)]
     if (folder / "transcript.json").is_file():
         status = "transcribed"
-    elif any((folder / name).is_file() for name in ("mic.wav", "system.wav")):
+    elif any((folder / name).is_file() for name in TRACK_FILES):
         status = "recorded"
     else:
         status = "processing"
@@ -324,10 +326,46 @@ def actions(record: MeetingRecord, states: dict[str, dict[str, Any]] | None = No
     return items
 
 
+# Источники имени, которые только угадывают по составу, счётчику или календарю, а не видят говорящего.
+_GUESS_MARKERS = ("calendar", "count", "roster", "title", "context", "voice", "overlap")
+
+
+def _name_source(item: dict[str, Any], names: dict[str, Any], sources: dict[str, Any] | None,
+                 timeline: dict[str, Any]) -> str | None:
+    """Откуда имя у метки реплики: manual, лента ВКС, субтитры, догадка; unknown — имя есть, источник неизвестен.
+
+    `sources` None — расшифровка старше `speaker_name_sources`: источник из ленты берём, только если
+    её имя совпадает с нынешним (иначе имя с тех пор правили или оно из календаря). «Верно» на
+    реплике (`reviewed`) подтверждает метку реплики, а не имя метки, — на источник не влияет.
+    """
+    label = _clean(item.get("label") or item.get("speaker"))
+    if not label:
+        return None
+    if " + " in label:
+        return "overlap"
+    if label not in names:
+        return None
+    if sources is not None:
+        return str(sources[label]) if sources.get(label) else "unknown"
+    named = timeline.get(label)
+    if isinstance(named, dict) and named.get("source") and _clean(named.get("name")) == _clean(names[label]):
+        return str(named["source"])
+    return "unknown"
+
+
 def turns(record: MeetingRecord) -> list[dict[str, Any]]:
+    """Реплики для агента. `n` — номер реплики в transcript.json (как в поиске `<id>#<n>`).
+
+    `src` — дорожка (mic — я, system — собеседники). `name_from` — откуда имя говорящего,
+    `guess: true` — имя угадано по календарю или составу, `review: true` — метка спорная.
+    """
     data = record.transcript or _json(record.folder / "transcript.json") or {}
     raw = data if isinstance(data, list) else next(
         (data[key] for key in ("turns", "segments", "lines") if isinstance(data.get(key), list)), [])
+    meta = data if isinstance(data, dict) else {}
+    names = meta.get("speaker_names") if isinstance(meta.get("speaker_names"), dict) else {}
+    sources = meta.get("speaker_name_sources") if isinstance(meta.get("speaker_name_sources"), dict) else None
+    timeline = meta.get("speaker_timeline") if isinstance(meta.get("speaker_timeline"), dict) else {}
     result = []
     for number, item in enumerate(raw):
         if not isinstance(item, dict):
@@ -339,12 +377,35 @@ def turns(record: MeetingRecord) -> list[dict[str, Any]]:
             start = round(float(item.get("start") or 0.0), 2)
         except (TypeError, ValueError):
             start = 0.0
-        result.append({"n": number, "speaker": _clean(item.get("speaker")) or None, "start": start, "text": text})
+        turn: dict[str, Any] = {"n": number, "speaker": _clean(item.get("speaker")) or None, "start": start,
+                                "text": text}
+        try:
+            turn["end"] = round(float(item["end"]), 2)
+        except (KeyError, TypeError, ValueError):
+            pass
+        if item.get("source") in ("mic", "system"):
+            turn["src"] = item["source"]
+        if item.get("source") != "mic" or item.get("label"):
+            origin = _name_source(item, names, sources, timeline)
+            if origin:
+                turn["name_from"] = origin
+                if origin == "unknown" or any(mark in origin for mark in _GUESS_MARKERS):
+                    turn["guess"] = True
+        if item.get("review") and not item.get("reviewed"):
+            turn["review"] = True
+            try:
+                turn["confidence"] = round(float(item.get("speaker_confidence")), 2)
+            except (TypeError, ValueError):
+                pass
+        result.append(turn)
     return result
 
 
 def agent_notes(record: MeetingRecord) -> str | None:
     return _text(record.folder / AGENT_NOTES)
+
+
+_NOTE_UNSAFE_LINE = re.compile(r"(?m)^([ \t]{0,3})(#|<!--\s*mostik-answer)")
 
 
 def append_note(meeting_id: str, text: str, *, author: str = "агент", root: Path | None = None,
@@ -357,6 +418,10 @@ def append_note(meeting_id: str, text: str, *, author: str = "агент", root:
     if len(body) > MAX_NOTE_CHARS:
         raise MeetingError("bad_request", f"заметка длиннее {MAX_NOTE_CHARS} знаков", None)
     author = _clean(_CONTROL.sub("", author)) or "агент"
+    # Граница «заметка агента ≠ записи пользователя» держится на заголовках notes.md: заголовок внутри
+    # тела переключил бы разбор сводки на «Мои записи» или «Повестку». Экранируем такие строки и
+    # служебные метки ответов — в Markdown `\#` показывается как обычный «#».
+    body = _NOTE_UNSAFE_LINE.sub(lambda match: match.group(1) + "\\" + match.group(2), body)
     marker = None
     if operation is not None:
         import uuid

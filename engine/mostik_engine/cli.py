@@ -25,6 +25,15 @@ class UsageError(Exception):
     pass
 
 
+# `--agent` у `calendar` и `brief`: так их вызывает скилл. Тогда имена участников события — по настройке
+# «Имена участников встреч — агентам» (`agentContext.includeAttendees`), как в MCP; без ключа — имена есть.
+_AGENT_HELP = "имена участников — по настройке агентов в Mostik, как в MCP"
+
+
+def _attendees_for(args: argparse.Namespace) -> bool:
+    return bool(api.hook_settings()["includeAttendees"]) if getattr(args, "agent", False) else True
+
+
 class _Parser(argparse.ArgumentParser):
     def error(self, message: str) -> None:  # type: ignore[override]
         raise UsageError(message)
@@ -47,20 +56,28 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("doubts", parents=[common], help="сомнения последних диктовок")
     p.add_argument("--limit", type=int, default=20)
     p.add_argument("--days", type=float, default=7)
+    p.add_argument("--full", action="store_true",
+                   help="все приложения и полный контекст (по умолчанию — терминалы и IDE, ±60 знаков)")
 
     meetings = sub.add_parser("meetings", parents=[common], help="встречи")
     msub = meetings.add_subparsers(dest="action", parser_class=_Parser)
     p = msub.add_parser("list", parents=[common])
     p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--cursor", help="next_cursor прошлой страницы")
+    p.add_argument("--since", help="с даты YYYY-MM-DD включительно")
+    p.add_argument("--until", help="по дату YYYY-MM-DD включительно")
     p = msub.add_parser("get", parents=[common])
     p.add_argument("id")
     p.add_argument("--no-transcript", action="store_true")
     p.add_argument("--offset", type=int, default=0)
     p.add_argument("--max-turns", type=int, default=400)
+    p.add_argument("--around-turn", type=int, default=None, help="номер реплики из поиска (<id>#<n>)")
     p = msub.add_parser("actions", parents=[common])
     p.add_argument("--days", type=float, default=30)
     p.add_argument("--assignee")
     p.add_argument("--all", action="store_true", help="и закрытые")
+    p.add_argument("--limit", type=int, default=50)
+    p.add_argument("--cursor", help="next_cursor прошлой страницы")
     p = msub.add_parser("note", parents=[common])
     p.add_argument("id")
     p.add_argument("text", nargs="?", help="текст; без него — из stdin")
@@ -73,6 +90,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("brief", parents=[common], help="бриф к ближайшей встрече")
     p.add_argument("--event-id")
     p.add_argument("--hours", type=float, default=24)
+    p.add_argument("--agent", action="store_true", help=_AGENT_HELP)
     sub.add_parser("series", parents=[common], help="серии встреч")
     p = sub.add_parser("digest", parents=[common], help="сводка за неделю или по серии")
     p.add_argument("kind", choices=["week", "series"])
@@ -95,6 +113,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("calendar", parents=[common], help="встречи календаря на ближайшие часы")
     p.add_argument("--hours", type=float, default=24)
+    p.add_argument("--agent", action="store_true", help=_AGENT_HELP)
 
     p = sub.add_parser("context", parents=[common], help="текст для агента на старте сессии")
     p.add_argument("--cwd")
@@ -103,9 +122,25 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("spec", parents=[common], help="контракт CLI")
     mcp = sub.add_parser("mcp", help="MCP-сервер по stdio")
     mcp.add_argument("--read-only", action="store_true", help="Разрешить агенту только чтение")
+    mcp.add_argument("--proposals", action="store_true",
+                     help="В режиме только чтения: ещё и предложения (propose_*), если пользователь их разрешил")
+    # Плагин Claude Code передаёт сюда свою настройку allow_notes (${user_config.allow_notes}):
+    # запись заметок — только при точном «true»; всё остальное, в том числе неподставленная
+    # переменная у старого Claude Code, — только чтение. Без ключа — прежнее поведение.
+    mcp.add_argument("--allow-notes", metavar="true|false",
+                     help="true — агент может дописывать заметки; иное значение — только чтение")
     p = sub.add_parser("hook", help="хуки агентов")
     p.add_argument("event", choices=["session-start"])
     return parser
+
+
+def mcp_read_only(read_only: bool, allow_notes: str | None) -> bool:
+    """Только чтение у MCP: `--read-only` всегда сильнее; `--allow-notes` открывает запись лишь при «true»."""
+    if read_only:
+        return True
+    if allow_notes is None:
+        return False
+    return allow_notes.strip().lower() != "true"
 
 
 def envelope_ok(command: str, data: Any) -> dict[str, Any]:
@@ -123,15 +158,15 @@ def dispatch(args: argparse.Namespace, stdin: Any = None) -> Any:
     if command == "history":
         return api.history(args.limit, args.days, args.agent)
     if command == "doubts":
-        return api.recent_doubts(args.limit, args.days)
+        return api.recent_doubts(args.limit, args.days, args.full)
     if command == "meetings":
         action = args.action
         if action == "list":
-            return api.meetings_list(args.limit)
+            return api.meetings_list(args.limit, args.cursor, args.since, args.until)
         if action == "get":
-            return api.meeting_get(args.id, not args.no_transcript, args.offset, args.max_turns)
+            return api.meeting_get(args.id, not args.no_transcript, args.offset, args.max_turns, args.around_turn)
         if action == "actions":
-            return api.open_actions(args.days, args.assignee, args.all)
+            return api.open_actions(args.days, args.assignee, args.all, args.limit, args.cursor)
         if action == "note":
             text = args.text if args.text is not None else (stdin or sys.stdin).read()
             return api.add_note(args.id, text, args.author)
@@ -141,7 +176,7 @@ def dispatch(args: argparse.Namespace, stdin: Any = None) -> Any:
     if command == "people":
         return api.person_get(" ".join(args.name)) if args.name else api.people_list()
     if command == "brief":
-        return api.brief_get(args.event_id, args.hours)
+        return api.brief_get(args.event_id, args.hours, include_attendees=_attendees_for(args))
     if command == "series":
         return api.series_get()
     if command == "digest":
@@ -153,7 +188,7 @@ def dispatch(args: argparse.Namespace, stdin: Any = None) -> Any:
     if command == "glossary":
         return api.glossary(args.project, args.scan, args.limit)
     if command == "calendar":
-        return api.upcoming_events(args.hours)
+        return api.upcoming_events(args.hours, include_attendees=_attendees_for(args))
     if command == "context":
         return api.session_context(args.cwd, respect_hours=not args.any_time)
     if command == "spec":
@@ -196,7 +231,8 @@ def main(argv: Sequence[str] | None = None, stdin: Any = None, stdout: Any = Non
     if args.command == "mcp":
         from .mcp import serve
 
-        return serve(stdin, stdout, read_only=args.read_only)
+        return serve(stdin, stdout, read_only=mcp_read_only(args.read_only, args.allow_notes),
+                     allow_proposals=args.proposals)
     if args.command == "hook":
         return hook_session_start(stdin, stdout)
     name = " ".join(filter(None, [args.command, getattr(args, "action", None)]))

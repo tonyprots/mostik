@@ -176,6 +176,32 @@ public enum TelemostLog {
         }
     }
 
+    /// Номер и название встречи, в которой клиент сейчас, — для выбора события календаря (VKS-2).
+    /// `State` хранит номер и после `handleMeetingDisconnect`: прошлая встреча не должна выдать себя
+    /// за текущую. Поэтому берём только подключённую встречу, и подключение подтверждено событием
+    /// `handleMeetingConnect` с её номером (или без номера, если после смены номера отключения не было).
+    /// Подключения в хвосте журнала нет — nil: дальше выбор по названию окна и времени.
+    public static func currentMeeting(_ events: [Event]) -> (id: String, name: String?)? {
+        var state = State()
+        var confirmed = false
+        var disconnected = false
+        for event in events {
+            let before = state.meetingID
+            state.apply(event)
+            if state.meetingID != before { confirmed = false; disconnected = false }
+            switch event.method {
+            case "handleMeetingConnect":
+                if let id = event.meetingID { confirmed = id == state.meetingID } else if !disconnected { confirmed = true }
+            case "handleMeetingDisconnect" where !state.connected:
+                confirmed = false
+                disconnected = true
+            default: break
+            }
+        }
+        guard confirmed, state.connected, let id = state.meetingID else { return nil }
+        return (id, state.meetingName)
+    }
+
     /// Дочитать журнал с `offset`: новые события и новое смещение. Журнал обрезан или пересоздан
     /// (размер меньше смещения) — читаем сначала. Последняя неполная строка ждёт следующего раза.
     public static func tail(_ url: URL, from offset: UInt64) -> (events: [Event], offset: UInt64) {

@@ -29,6 +29,6 @@ func runRecordLocalTests() {
 
     check(app.contains("startMeeting(sensitive: pendingMeetingSensitive, inRoom: pendingRoomMeeting)"),
           "флаг переживает первое предупреждение о согласии")
-    check(app.contains("started: started,\n                                        sensitive: sensitive)"),
+    check(app.contains("started: started,\n                                        sensitive: sensitive, callIDs: callIDs"),
           "AppController передаёт флаг в recordingStarted")
 }

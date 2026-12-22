@@ -25,10 +25,10 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 import re
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 TIMELINE_FILE = "speaker-timeline.jsonl"
 # Индикатор «говорит» в окне ВКС загорается позже голоса: отрезок имени начинаем раньше.
@@ -220,6 +220,39 @@ def max_count(events: list[dict[str, Any]]) -> int:
     return max((event.get("count") or 0 for event in events), default=0)
 
 
+def speaker_count_hint(events: list[dict[str, Any]], attendees: Iterable[str], *,
+                       own: Iterable[str] = ()) -> dict[str, int]:
+    """ASR-1: подсказка числа голосов системной дорожки для FluidAudio; не уверены — пусто.
+
+    Один на один — `{"speakers": 1}`, только если сходятся оба: в календаре ровно один собеседник
+    кроме меня И лента окна звонка видела по имени (плитки, пометка «говорит») ровно одного
+    собеседника, а счётчик клиента, если он есть, — не больше двоих. Прошлая версия ставила 1:1 по
+    одной ленте и срабатывала на групповых звонках — поэтому без календаря подсказки нет. Одного
+    счётчика мало: на стенде счётчик, застрявший на двух, давал 1:1 на обеих групповых встречах
+    настольного Телемоста (там нет плиток с именами), а ошибка 1:1 на группе — это DER около 60 %.
+
+    Группа — `{"max_speakers": K}`: верхняя граница, а не точное число. K — больше из числа
+    приглашённых собеседников и числа людей, которых видела лента (пришедший без приглашения
+    не должен сливаться с другим). Ленты нет и в календаре один собеседник — пусто.
+    """
+    mine = [*own, *(name for event in events for name in event.get("self") or [])]
+    others = [name for name in attendees if name and not any(same_person(name, me) for me in mine)]
+    seen_count = max_count(events)
+    present: set[str] = set()
+    for event in events:
+        for name in [*(event.get("present") or []), *(event.get("active") or [])]:
+            if not _is_mine(name, mine):
+                present.add(_key(name))
+    seen_others = max(seen_count - 1 if seen_count else 0, len(present))
+    if len(others) == 1:
+        if events and seen_others == 1 and len(present) == 1:
+            return {"speakers": 1}
+        return {}
+    if len(others) >= 2:
+        return {"max_speakers": max(len(others), seen_others)}
+    return {}
+
+
 def meeting_title(events: list[dict[str, Any]]) -> str | None:
     """Название встречи из окна звонка: последнее, какое было."""
     titles = [event["title"] for event in events if event.get("title")]
@@ -364,6 +397,112 @@ class Resolution:
     """Имена меток и отвергнутые кандидаты — для окна встречи («может быть, это …»)."""
     named: dict[str, Naming]
     hints: dict[str, list[str]]
+    # Отрезки ленты «говорит ровно один собеседник» — для правки отдельных реплик (`correct_turns`).
+    spans: list[Interval] = field(default_factory=list)
+
+
+# ASR-7. Лента окна звонка правит отдельные реплики внутри метки. Замер на стенде встреч
+# (docs/bench-meetings.md): где лента уверенно показывает в окне реплики другого человека, у реплик
+# короче 2 с права лента (7 из 7), у длинных — диаризация (лента права в 2 из 7). Поэтому короткую
+# реплику переносим на метку с именем из ленты, длинную только отдаём на проверку с альтернативой.
+# Лента стенда синтетическая и происходит от эталона, поэтому перенос сверяется с голосом
+# (`TURN_VOICE_VETO`): на «липкой» ленте (подсветка держится 1,5 с после конца речи) без сверки
+# перенос ошибался.
+TURN_SHORT_S = 2.0
+# «Уверенно»: лучшее имя ленты покрывает не меньше этой доли реплики и вдвое опережает второе.
+TURN_MIN_SHARE = 0.6
+# Голос против переноса короткой реплики: её вектор ближе к своей метке, чем к метке ленты, больше чем
+# на столько (разность косинусов). Сверено на стенде встреч (docs/bench-meetings.md, «ASR-7»).
+TURN_VOICE_VETO = 0.5
+
+
+def _turn_names(start: float, end: float, spans: list[Interval]) -> dict[str, tuple[str, float]]:
+    found: dict[str, tuple[str, float]] = {}
+    for span in spans:
+        seconds = _overlap(start, end, span.start, span.end)
+        if seconds > 0:
+            key = _key(span.name)
+            name, total = found.get(key, (" ".join(span.name.split()), 0.0))
+            found[key] = (name, total + seconds)
+    return found
+
+
+def correct_turns(turns: list[dict[str, Any]], spans: list[Interval], names: dict[str, str], *,
+                  review_long: bool = True,
+                  voice: Callable[[float, float, str, str], float | None] | None = None) -> dict[str, int]:
+    """Реплики системной дорожки, где лента уверенно показывает другого человека, чем имя метки.
+
+    `names` — `{метка: имя}` после всех источников. Короткая реплика (< `TURN_SHORT_S`) переходит
+    на метку с именем из ленты: `label`, `speaker` меняются, исходная метка остаётся в
+    `label_diarization`, источник — `speaker_turn_source: "timeline"`. Нет такой метки, реплика
+    длинная или голос против — `review: true`, `review_reason: "timeline"` (если реплика уже не была
+    на проверке по другой причине) и метка с именем из ленты первой альтернативой. Перекрытия (« + »)
+    не трогаем.
+
+    `voice(start, end, своя метка, метка ленты)` — насколько голос реплики ближе к центру метки
+    ленты, чем к своей (`speaker_confidence.voice_lean`); None — голоса не хватило. Подсветка в
+    клиенте «липкая» и держится на прошлом говорящем, поэтому короткую реплику, чей голос явно ближе
+    к своей метке (меньше `-TURN_VOICE_VETO`), не переносим, а отдаём на проверку.
+    Возвращает `{"moved": …, "review": …, "vetoed": …}`.
+    """
+    by_name: dict[str, list[str]] = {}
+    for label, name in names.items():
+        by_name.setdefault(_key(name), []).append(label)
+    moved = flagged = vetoed = 0
+    for turn in turns:
+        label = turn.get("label")
+        if turn.get("source") != "system" or not label or " + " in str(label):
+            continue
+        start, end = float(turn["start"]), float(turn["end"])
+        duration = end - start
+        if duration <= 0:
+            continue
+        found = _turn_names(start, end, spans)
+        if not found:
+            continue
+        ranked = sorted(found.values(), key=lambda item: -item[1])
+        best_name, best = ranked[0]
+        second = ranked[1][1] if len(ranked) > 1 else 0.0
+        if best / duration < TURN_MIN_SHARE or best < MIN_LEAD_RATIO * second:
+            continue
+        current = names.get(label)
+        if current and (_key(current) == _key(best_name) or same_person(current, best_name)):
+            continue
+        targets = [other for other in by_name.get(_key(best_name), []) if other != label]
+        if not current and not targets:
+            continue  # у метки нет имени, а у имени ленты нет метки — спорить не с чем
+        share = round(min(1.0, best / duration), 2)
+        short = duration < TURN_SHORT_S and len(targets) == 1
+        lean = voice(start, end, label, targets[0]) if short and voice is not None else None
+        against = lean is not None and lean < -TURN_VOICE_VETO
+        if short and not against:
+            turn["label_diarization"] = label
+            turn["label"] = targets[0]
+            turn["speaker"] = names[targets[0]]
+            turn["speaker_turn_source"] = "timeline"
+            turn.pop("review", None)
+            turn.pop("review_reason", None)
+            turn.pop("speaker_alternatives", None)
+            turn["speaker_confidence"] = share
+            moved += 1
+            continue
+        vetoed += against
+        if not review_long and not against:
+            continue
+        if not turn.get("review"):
+            flagged += 1
+            turn["review_reason"] = "timeline"
+        turn["review"] = True
+        # Альтернатива — метка встречи (её можно выбрать в окне); имя ленты без своей метки — только
+        # повод проверить: возможно, его голос слился с этой меткой.
+        if len(targets) == 1:
+            alternative = {"label": targets[0], "share": share, "source": "timeline"}
+            rest = [item for item in turn.get("speaker_alternatives") or [] if item.get("label") != targets[0]]
+            turn["speaker_alternatives"] = [alternative, *rest][:3]
+        else:
+            turn.setdefault("speaker_alternatives", [])
+        turn["speaker_confidence"] = min(float(turn.get("speaker_confidence", 1.0)), round(1.0 - share, 2))
+    return {"moved": moved, "review": flagged, "vetoed": vetoed}
 
 
 def resolve(folder: Path, turns: list[dict[str, Any]], *, own: Iterable[str] = (),
@@ -385,7 +524,8 @@ def resolve(folder: Path, turns: list[dict[str, Any]], *, own: Iterable[str] = (
         return Resolution({}, {})
     hints: dict[str, list[str]] = {}
     source = ",".join(sorted({event["source"] for event in events if event["source"]}))
-    named = match(turns, intervals(events, own=own, end=duration), source=source) if events else {}
+    spans = intervals(events, own=own, end=duration) if events else []
+    named = match(turns, spans, source=source) if events else {}
     # Субтитры называют метку не хуже пометки «говорит»; спорят с ней — оставляем ленту, субтитры в подсказки.
     for label, naming in captioned.items():
         if label not in named:
@@ -406,7 +546,7 @@ def resolve(folder: Path, turns: list[dict[str, Any]], *, own: Iterable[str] = (
         for label, naming in guess.items():
             if label not in named:
                 hints.setdefault(label, []).append(naming.name)
-    return Resolution(named, hints)
+    return Resolution(named, hints, spans)
 
 
 def names_for(folder: Path, turns: list[dict[str, Any]], *, own: Iterable[str] = (),

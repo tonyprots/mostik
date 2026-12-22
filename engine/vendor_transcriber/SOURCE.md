@@ -34,6 +34,11 @@
   `istupakov/gigaam-v4-onnx`, ревизия `a1aca9f`), в `routing.py` имя маршрута, в `backends.py`
   отказ, если встроенная onnx-asr не знает модель, в `weights.py` строка докстринга. Остальное — как
   в fed357c. onnx-asr с v4 — колесо из коммита `bfb74a8` (в transcriber `vendor/wheels/`).
+- Векторы голосов и верхняя граница числа голосов (2026-12-21, ASR-3 и ASR-1): в `cli.py` флаги
+  `--diarization-embeddings <путь>` и `--max-speakers N`, с первым кэш диаризации не читается;
+  в `diarization_worker.py` FluidAudio получает `--export-embeddings` и `--max-speakers`, а
+  `write_embeddings` пишет центры голосов и векторы окон в компактный JSON (права 0600) по
+  переданному пути. Остальной вывод прогона не меняется: отрезки с флагом и без него совпадают.
 
 ## Как обновить
 

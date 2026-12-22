@@ -23,6 +23,11 @@ final class MeetingLiveController {
     var stopMeeting: () -> Void = {}
     var continueMeeting: (AppModel.MeetingItem) -> Void = { _ in }
     var isRecording: () -> Bool = { false }
+    /// REC-8: встреча в очереди расшифровки — её звук не сжимаем.
+    var meetingQueued: (String) -> Bool = { _ in false }
+    /// REC-8: хук после встречи по папке — идёт ли и дождаться.
+    var hookRunning: (URL) -> Bool = { _ in false }
+    var hooksFinished: (URL) async -> Void = { _ in }
     /// Секунды записи без пауз — по часам встречи.
     var recordingClock: () -> Double = { 0 }
     var showMainWindow: () -> Void = {}
@@ -37,6 +42,18 @@ final class MeetingLiveController {
     private var liveTimer: Timer?
     private var pending: [(track: String, start: Double, pcm: Data)] = []
     private var inFlight: UUID?
+    /// GAP-5: черновик прежних частей встречи (W16) — продолжение дописывает, а не затирает его.
+    private var draftPrevious: String?
+    private let draftWrite = DispatchQueue(label: "mostik.live-draft", qos: .utility)
+    /// REC-8: сжатие звука после расшифровки.
+    private lazy var audioStorage: MeetingAudioStorageController = {
+        let storage = MeetingAudioStorageController(model: model)
+        storage.recordingFolder = { [weak self] in self?.folder }
+        storage.meetingQueued = { [weak self] in self?.meetingQueued($0) ?? false }
+        storage.hookRunning = { [weak self] in self?.hookRunning($0) ?? false }
+        storage.hooksFinished = { [weak self] folder in await self?.hooksFinished(folder) }
+        return storage
+    }()
 
     private lazy var hotkey = MeetingHotkey { [weak self] in self?.hotkeyPressed() }
     private let player = MeetingSnippetPlayer()
@@ -48,6 +65,7 @@ final class MeetingLiveController {
         live.textOnly = model.settings.meetingLive.textOnlyDefault
         player.onFinish = { [weak self] in self?.live.playing = nil }
         wireIntents()
+        _ = audioStorage
         // Реплики с id и меткой — для меню ремонта; читаются, когда расшифровка появилась или поменялась.
         model.$meetingTranscripts
             .receive(on: DispatchQueue.main)
@@ -55,7 +73,11 @@ final class MeetingLiveController {
             .store(in: &cancellables)
         model.$meetings
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] meetings in self?.refreshContinuable(meetings) }
+            .sink { [weak self] meetings in
+                self?.refreshContinuable(meetings)
+                self?.refreshDrafts(meetings)
+                self?.audioStorage.meetingsLoaded(meetings)
+            }
             .store(in: &cancellables)
     }
 
@@ -74,6 +96,10 @@ final class MeetingLiveController {
 
     private func wireIntents() {
         live.onToggleTextOnly = { [weak self] in self?.toggleTextOnly() }
+        live.onOpenDraft = { [weak self] id in
+            guard let folder = self?.model.meetings.first(where: { $0.id == id })?.folder else { return }
+            NSWorkspace.shared.open(folder.appendingPathComponent(LiveDraft.fileName))
+        }
         live.onContinue = { [weak self] id in
             guard let self, let item = self.model.meetings.first(where: { $0.id == id }) else { return }
             self.continueMeeting(item)
@@ -120,6 +146,9 @@ final class MeetingLiveController {
         if live.textOnly { textOnly.set(true, at: offset) }
         live.transcript = LiveTranscript(session: UUID(), inRoom: recorder.inRoom)
         live.liveNote = nil
+        live.livePause = PowerMonitor.read().livePause
+        let draft = folder.appendingPathComponent(LiveDraft.fileName)
+        draftPrevious = offset > 0 ? (try? String(contentsOf: draft, encoding: .utf8)) : nil
         tails = recorder.tracks.map(LiveTrackTail.init(track:))
         pending = []
         liveTimer?.invalidate()
@@ -136,6 +165,9 @@ final class MeetingLiveController {
         pending = []
         inFlight = nil
         tails = []
+        live.livePause = nil
+        saveDraft(folder: folder, final: true)
+        draftPrevious = nil
         let spans = TextOnlyRanges.normalized(previousSpans + textOnly.closed(at: duration))
         if !spans.isEmpty {
             let whole = TextOnlyRanges.coversWhole(spans, duration: duration)
@@ -163,6 +195,12 @@ final class MeetingLiveController {
     private func liveTick(final: Bool) {
         guard model.settings.meetingLive.liveTranscript, let recorder, let folder else { return }
         let segments = recorder.segments
+        // GAP-5: нагрев, энергосбережение, батарея ниже 20 % — записанное пропускаем, модель не зовём.
+        if live.livePause != nil {
+            for tail in tails { tail.skip(folder: folder, segments: segments) }
+            pending = []
+            return
+        }
         for tail in tails {
             tail.poll(folder: folder, segments: segments)
             while let chunk = tail.take(final: final) {
@@ -196,9 +234,10 @@ final class MeetingLiveController {
                 text = result?.rawText.isEmpty == false ? result?.rawText : result?.text
             }
             guard inFlight == session else { return }
-            if let text {
-                live.transcript.add(track: item.track, start: item.start, text: text,
-                                    end: item.start + Double(item.pcm.count) / 32_000)
+            if let text, live.transcript.add(track: item.track, start: item.start, text: text,
+                                             end: item.start + Double(item.pcm.count) / 32_000),
+               let folder = self.folder {
+                saveDraft(folder: folder, final: false)
             }
             inFlight = nil
             pump()
@@ -213,12 +252,64 @@ final class MeetingLiveController {
     }
 
     /// Расшифровка готова: звук отрезков «только текст» — тишина; вся встреча такая — аудио
-    /// удаляется насовсем, без Корзины (П10 С7, `TextOnlyAudio`).
+    /// удаляется насовсем, без Корзины (П10 С7, `TextOnlyAudio`). Потом — сжатие звука (REC-8):
+    /// только после затирания, потому что затирание пишет нули в WAV на месте.
+    /// Черновик по ходу встречи больше не нужен: полная расшифровка его заменяет (GAP-5).
     func transcriptDone(meeting id: String, folder: URL) {
-        guard let block = TextOnlyRanges.fromManifest(MeetingFolder.readManifest(folder)), !block.spans.isEmpty else { return }
+        let purge = TextOnlyRanges.fromManifest(MeetingFolder.readManifest(folder)).map { !$0.spans.isEmpty } ?? false
+        let recording = self.folder?.standardizedFileURL == folder.standardizedFileURL
         Task.detached(priority: .utility) {
-            TextOnlyAudio.purge(folder)
-            await MainActor.run { self.refreshContinuable(self.model.meetings) }
+            if !recording { Self.removeDraft(folder) }
+            if purge { TextOnlyAudio.purge(folder) }
+            await MainActor.run {
+                if purge { self.refreshContinuable(self.model.meetings) }
+                self.refreshDrafts(self.model.meetings)
+                self.audioStorage.transcriptSettled(folder: folder)
+            }
+        }
+    }
+
+    // MARK: GAP-5 — пауза по питанию и черновик по ходу встречи
+
+    /// Нагрев, энергосбережение или заряд поменялись: живая расшифровка встаёт на паузу или продолжает.
+    func powerChanged(_ state: PowerState) {
+        let pause = state.livePause
+        guard pause != live.livePause else { return }
+        live.livePause = pause
+        guard recorder != nil, model.settings.meetingLive.liveTranscript else { return }
+        AppLog.shared.event("meeting", pause.map { "live draft paused: \($0.rawValue)" } ?? "live draft resumed")
+        if pause != nil { pending = [] }
+    }
+
+    /// Строки живой расшифровки — в `live-draft.md` папки встречи. `final` — запись остановлена: ещё и в манифест.
+    private func saveDraft(folder: URL, final: Bool) {
+        let lines = live.transcript.lines.count
+        guard lines > 0 || (final && draftPrevious != nil) else { return }
+        let text = LiveDraft.markdown(live.transcript, previous: draftPrevious, russian: L10n.isRussian)
+        let url = folder.appendingPathComponent(LiveDraft.fileName)
+        draftWrite.async {
+            guard (try? text.write(to: url, atomically: true, encoding: .utf8)) != nil else { return }
+            if final { MeetingFolder.update(folder, ["live_draft": LiveDraft.manifestValue(lines: lines, date: Date())]) }
+        }
+    }
+
+    nonisolated private static func removeDraft(_ folder: URL) {
+        let url = folder.appendingPathComponent(LiveDraft.fileName)
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try? FileManager.default.removeItem(at: url)
+        MeetingFolder.update(folder, ["live_draft": NSNull()])
+    }
+
+    /// Встречи без полной расшифровки, у которых есть черновик, — для «Открыть черновик».
+    private func refreshDrafts(_ meetings: [AppModel.MeetingItem]) {
+        let failed = meetings.filter { if case .failed = $0.state { return true } else { return false } }
+            .map { ($0.id, $0.folder) }
+        Task.detached(priority: .utility) {
+            let ids = Set(failed.compactMap { id, folder -> String? in
+                let exists = FileManager.default.fileExists(atPath: folder.appendingPathComponent(LiveDraft.fileName).path)
+                return LiveDraft.isFallback(manifest: MeetingFolder.readManifest(folder), draftExists: exists) ? id : nil
+            })
+            await MainActor.run { if self.live.drafts != ids { self.live.drafts = ids } }
         }
     }
 
@@ -231,11 +322,12 @@ final class MeetingLiveController {
         if segments.isEmpty {
             segments = MeetingWatchdog.Track.allCases
                 .map { MeetingSegment(track: $0, file: "\($0.rawValue).wav", offset: 0) }
-                .filter { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0.file).path) }
+                .filter { MeetingAudioName.resolve(folder, $0.file) != nil }
         }
         let duration = (manifest?["duration_seconds"] as? Double) ?? (manifest?["duration_seconds"] as? NSNumber)?.doubleValue
+        // REC-8: прежние части могли быть сжаты — длительность по файлу в любом формате.
         let offset = MeetingContinuation.baseOffset(segments: segments, seconds: { file in
-            WAVInfo.duration(of: folder.appendingPathComponent(file))
+            MeetingAudioName.resolve(folder, file).flatMap(MeetingAudioReader.seconds)
         }, manifestDuration: duration)
         return (segments, offset, manifest?["started"])
     }
@@ -310,7 +402,14 @@ final class MeetingLiveController {
             if segments.isEmpty {
                 segments = MeetingWatchdog.Track.allCases.map { MeetingSegment(track: $0, file: "\($0.rawValue).wav", offset: 0) }
             }
-            let pcm = MeetingAudioFiles.snippet(folder: folder, segments: segments, tracks: tracks, start: from, end: end)
+            // REC-2: время реплики — на шкале системной дорожки; mic.wav читается по своей шкале.
+            let sync = TrackSyncMap.load(folder: folder)
+            let parts = tracks.map { track -> Data in
+                let map = track == .mic ? sync : nil
+                return MeetingAudioFiles.snippet(folder: folder, segments: segments, tracks: [track],
+                                                 start: map?.micTime(from) ?? from, end: map?.micTime(end) ?? end)
+            }
+            let pcm = parts.count == 1 ? parts[0] : LivePCM.mix(parts)
             await MainActor.run {
                 if self.player.play(pcm: pcm) {
                     self.live.playing = MeetingLiveModel.Playing(meeting: meeting, start: from, end: end)
@@ -326,7 +425,9 @@ final class MeetingLiveController {
 
     /// Черновик в почтовом клиенте по умолчанию через `mailto:` — письмо открывается, но не отправляется.
     private func draftWarning(_ meeting: UpcomingMeeting) {
-        let warning = ConsentWarning.text(custom: model.settings.meetingLive.warningText, russian: L10n.isRussian)
+        let shared = ConsentWarning.sharedWithAI(model.settings, agentConnected: model.agentTools.agentAccess)
+        let warning = ConsentWarning.text(custom: model.settings.meetingLive.warningText, russian: L10n.isRussian,
+                                          sharedWithAI: shared)
         guard let url = ConsentWarning.mailto(emails: meeting.emails, title: meeting.title, start: meeting.start,
                                               warning: warning, russian: L10n.isRussian) else { return }
         NSWorkspace.shared.open(url)

@@ -149,6 +149,16 @@ def _run_fluidaudio(
     # (experiments/diarization-natural).
     if config.get("num_speakers"):
         command += ["--num-speakers", str(int(config["num_speakers"]))]
+    elif config.get("max_speakers"):
+        # Правка Mostik: верхняя граница числа голосов (участники по календарю) — подсказка,
+        # которая не заставляет модель делить голос, если людей пришло меньше.
+        command += ["--max-speakers", str(int(config["max_speakers"]))]
+    embeddings_path = config.get("embeddings_path")
+    exported = result_path.with_name("fluidaudio-embeddings.json")
+    if embeddings_path:
+        # Правка Mostik: векторы голосов того же прогона — для уверенности меток и голосовой
+        # памяти, без второй диаризации. Пишутся вне папки результата (её путь задаёт вызывающий).
+        command += ["--export-embeddings", str(exported)]
     process = subprocess.Popen(
         command,
         stdout=subprocess.PIPE,
@@ -187,6 +197,8 @@ def _run_fluidaudio(
         if float(item["endTimeSeconds"]) > float(item["startTimeSeconds"])
     ]
     turns = partition_turns(raw_turns)
+    if embeddings_path:
+        write_embeddings(Path(embeddings_path), payload, exported, threshold)
     quality_scores = [
         float(item["qualityScore"])
         for item in payload.get("segments", [])
@@ -201,7 +213,7 @@ def _run_fluidaudio(
             "process_isolated": True,
             "threshold": threshold,
             "num_speakers": config.get("num_speakers"),
-            "max_speakers": None,
+            "max_speakers": None if config.get("num_speakers") else config.get("max_speakers"),
             "reported_speaker_count": int(payload.get("speakerCount", len({speaker for turn in raw_turns for speaker in turn.speakers}))),
             "processing_seconds": payload.get("processingTimeSeconds"),
             "average_quality_score": (
@@ -210,6 +222,63 @@ def _run_fluidaudio(
             "raw_turns": [turn.to_dict() for turn in raw_turns],
         },
     )
+
+
+EMBEDDINGS_SCHEMA = "mostik.diarization-embeddings"
+
+
+def _vector(values: Any) -> list[float] | None:
+    try:
+        vector = [round(float(x), 5) for x in values]
+    except (TypeError, ValueError):
+        return None
+    return vector or None
+
+
+def write_embeddings(target: Path, payload: dict[str, Any], exported: Path, threshold: float) -> None:
+    """Правка Mostik: центры голосов и векторы окон FluidAudio → компактный JSON с правами 0600.
+
+    `centroids` — вектор каждого голоса (`speakerId` FluidAudio), `segments` — его отрезки,
+    `windows` — векторы окон сегментации (10 с, шаг 2 с) с отрезком активности и голосом.
+    Номер кластера окна `k` у FluidAudio — голос `S{k+1}`. Сбой выгрузки не роняет диаризацию.
+    """
+    centroids: dict[str, list[float]] = {}
+    segments = []
+    for item in payload.get("segments", []):
+        speaker = str(item.get("speakerId"))
+        vector = _vector(item.get("embedding") or [])
+        if vector and speaker not in centroids:
+            centroids[speaker] = vector
+        segments.append({"start": float(item["startTimeSeconds"]), "end": float(item["endTimeSeconds"]),
+                         "speaker": speaker, "quality": item.get("qualityScore")})
+    windows = []
+    try:
+        raw = json.loads(exported.read_text(encoding="utf-8")) if exported.is_file() else []
+    except (OSError, ValueError):
+        raw = []
+    for item in raw if isinstance(raw, list) else []:
+        vector = _vector(item.get("embedding256") or [])
+        if vector is None or item.get("cluster") is None:
+            continue
+        windows.append({"start": float(item.get("startTime", 0.0)), "end": float(item.get("endTime", 0.0)),
+                        "speaker": f"S{int(item['cluster']) + 1}", "vector": vector})
+    try:
+        exported.unlink()
+    except OSError:
+        pass
+    target.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{target.name}-", suffix=".tmp", dir=target.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump({"schema": EMBEDDINGS_SCHEMA, "version": 1, "threshold": threshold,
+                       "centroids": centroids, "segments": segments, "windows": windows}, handle)
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, target)
+    except Exception:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
 
 
 def main(argv: list[str] | None = None) -> int:

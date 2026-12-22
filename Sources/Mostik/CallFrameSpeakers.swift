@@ -32,8 +32,8 @@ final class CallFrameSpeakers {
     private var count: Int?
     /// Номер сброса: снимок, начатый до `reset()`, относится к прежнему окну и отбрасывается.
     private var generation = 0
-    /// Окно звонка, если наблюдатель его знает: процесс и заголовок (вкладка браузера со звонком).
-    private var target: (pid: pid_t, title: String)?
+    /// Окно звонка, которое выбрал наблюдатель: процесс и, у вкладки браузера, заголовок.
+    private var target: CallObservation.FrameWindow?
 
     /// Свежие плитки из кадра (имя + рамка) или пусто.
     var tiles: [ZoomSpeakers.Tile] {
@@ -43,15 +43,16 @@ final class CallFrameSpeakers {
 
     /// Вызывать на каждом тике наблюдателя; сам решает, пора ли снимать.
     /// `count` — сколько людей в звонке по счётчику клиента, если известно: лишние плашки отсеиваются.
-    /// `window` — процесс и заголовок окна звонка, когда приложение держит несколько окон (браузер):
-    /// иначе снимается самое большое окно приложения с микрофоном, а у браузера это может быть не звонок.
-    func poll(allowed: Bool, count: Int? = nil, window target: (pid: pid_t, title: String)? = nil) {
+    /// `window` — окно цели наблюдателя: процесс и, у браузера, заголовок вкладки со звонком; без заголовка —
+    /// самое большое окно процесса. Не окно приложения с микрофоном: микрофон может держать Telegram
+    /// рядом с Zoom-вебинаром, и плашки читались бы с чужого окна. nil — снимать нечего.
+    func poll(allowed: Bool, count: Int? = nil, window target: CallObservation.FrameWindow?) {
         self.count = count
-        if let target, self.target.map({ $0.pid != target.pid || $0.title != target.title }) ?? true {
+        if target != self.target {
             window = nil  // вкладку со звонком перенесли или переключили: окно ищем заново
         }
         self.target = target
-        guard allowed, MeetingFrameCapture.permissionGranted else {
+        guard allowed, target != nil, MeetingFrameCapture.permissionGranted else {
             if latest != nil { reset() }
             return
         }
@@ -108,14 +109,17 @@ final class CallFrameSpeakers {
     }
 
     /// Снимок окна → плашки (если читаем текст) и плитки с рамками. Ошибка снимка — nil.
-    private nonisolated static func inspect(window cached: SCWindow?, target: (pid: pid_t, title: String)?,
+    private nonisolated static func inspect(window cached: SCWindow?, target: CallObservation.FrameWindow?,
                                             readText: Bool, known: [NamePlates.Plate]) async -> Inspection? {
         var window = cached
-        if window == nil, let target {
-            window = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true).windows
-                .first { $0.owningApplication?.processID == target.pid && $0.title == target.title }
-        } else if window == nil {
-            window = try? await MeetingFrameCapture.findCallWindow().window
+        if window == nil, let target,
+           let windows = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true).windows {
+            let sized = windows.filter { $0.windowLayer == 0 && $0.frame.width >= 320 && $0.frame.height >= 200 }
+            let described = sized.map {
+                CallObservation.FrameWindow.Window(pid: $0.owningApplication?.processID ?? -1, title: $0.title,
+                                                   width: Double($0.frame.width), height: Double($0.frame.height))
+            }
+            window = target.pick(described).map { sized[$0] }
         }
         guard let window, let image = try? await MeetingFrameCapture.capture(window) else { return nil }
         let pixels = Self.pixels(image)

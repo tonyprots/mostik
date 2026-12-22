@@ -41,7 +41,11 @@ public enum DictationInput: Equatable, Sendable {
 public enum DictationEffect: Equatable, Sendable {
     case startRecording(session: String)
     case stopRecording(session: String)
+    /// Случайное или слишком короткое нажатие: записи не было, выбросить без следа.
     case discardRecording(session: String)
+    /// Отмена идущей записи (Esc, «Отмена» на плашке, ⌥+буква): распознанный черновик не пропадает —
+    /// контроллер кладёт его в историю «отменено» (решение 6), пустой — выбрасывает как `discardRecording`.
+    case cancelRecording(session: String)
     case insertResult(session: String)
     /// Расшифровку бросили по Esc: текст, когда придёт, уходит в историю как «отменено».
     case abandonTranscription(session: String)
@@ -149,7 +153,7 @@ public struct DictationMachine: Sendable {
         case (.recording(let id, _, _), .cancel), (.recording(let id, _, _), .abort):
             clearTaps()
             state = .idle
-            return [.discardRecording(session: id)]
+            return [.cancelRecording(session: id)]
         case (.transcribing(let id, _), .resultReady):
             state = .inserting(session: id)
             return [.insertResult(session: id)]

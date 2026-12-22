@@ -24,6 +24,17 @@ def mostik_home(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def private_tempdir(tmp_path_factory, monkeypatch):
+    """Свой $TMPDIR у каждого теста: «Стереть отпечатки» в тестах иначе убирает настоящие папки
+    `mostik-voices-*` идущих расшифровок (движка приложения, стенда встреч) — они в чужом процессе."""
+    import tempfile
+
+    tmp = tmp_path_factory.mktemp("tmpdir")  # не внутри tmp_path: тесты считают его содержимое
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp))
+    return tmp
+
+
+@pytest.fixture(autouse=True)
 def network_up(monkeypatch):
     """Проверка сети перед `claude -p` в тестах не ходит наружу: сеть «есть». Тест офлайна подменяет сам."""
     from mostik_engine import polish

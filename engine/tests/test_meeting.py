@@ -306,6 +306,7 @@ def test_run_meeting_with_fake_transcriber(tmp_path, monkeypatch):
     assert data["participants"] == ["Я", "Иван Петров"]
     assert {turn["speaker"] for turn in data["turns"]} == {"Я", "Иван Петров"}
     assert result["speakers"] == 1
+    assert data["speaker_name_sources"] == {"Собеседник 1": "calendar"}  # имя угадано по календарю
 
 
 @pytest.mark.parametrize("voices_available", [True, False])
@@ -452,6 +453,7 @@ def test_run_meeting_with_fluidaudio_clears_unavailable_code(tmp_path, monkeypat
                            lambda event: None)
     data = json.loads(Path(result["transcript_json"]).read_text(encoding="utf-8"))
     assert "diarization" not in data
+    assert m.DIARIZATION_FAILED_NOTE not in Path(result["transcript_md"]).read_text(encoding="utf-8")
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["transcript"]["status"] == "done" and manifest["transcript"]["code"] is None
 
@@ -668,6 +670,11 @@ def test_diarization_crash_twice_falls_back_to_one_interlocutor(tmp_path, monkey
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["transcript"]["status"] == "done"
     assert manifest["transcript"]["code"] == "diarization_failed"
+    # Видно и в самой расшифровке, и после правки говорящих (transcript.md перерисовывается).
+    assert m.DIARIZATION_FAILED_NOTE in Path(result["transcript_md"]).read_text(encoding="utf-8")
+    from mostik_engine import meeting_speakers
+    meeting_speakers.save(out, data)
+    assert m.DIARIZATION_FAILED_NOTE in (out / "transcript.md").read_text(encoding="utf-8")
 
 
 def test_recognition_failure_is_not_retried_without_voices(tmp_path, monkeypatch):

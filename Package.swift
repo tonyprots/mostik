@@ -22,5 +22,7 @@ let package = Package(
         .executableTarget(name: "MostikMicCheck", dependencies: ["MostikCore", "MostikKit"]),
         // Живая проверка жизненного цикла движка на настоящем Python: scripts/swift.sh run MostikEngineCheck
         .executableTarget(name: "MostikEngineCheck", dependencies: ["MostikCore", "MostikKit"]),
+        // REC-8: сжатие и чтение дорожек встречи на синтетике (afconvert, AVFoundation): scripts/swift.sh run MostikAudioCheck
+        .executableTarget(name: "MostikAudioCheck", dependencies: ["MostikCore", "MostikKit"]),
     ]
 )

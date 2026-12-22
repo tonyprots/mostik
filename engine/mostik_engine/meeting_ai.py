@@ -1515,19 +1515,26 @@ def resolve_style(folder: Path, payload: dict[str, Any], transcript: Transcript)
 # --- имя встречи без календаря (W21) ---------------------------------------------------
 
 def apply_topic_title(folder: Path, topic: str) -> tuple[str | None, str | None]:
-    """«Встреча 14:32» → тема из сводки, только если название не из календаря и не от человека."""
+    """«Встреча 14:32» → тема из сводки, только если название не из календаря и не от человека.
+
+    Введённое в окне встречи (`manual`, прежде `user`) не меняется никогда.
+    """
     from . import meeting_folder
 
     topic = " ".join(topic.split()).strip(" .«»\"'")
     manifest = meeting_folder.read_manifest(folder) or {}
     source = manifest.get("title_source") or "default"
+    if meeting_folder.title_is_manual(manifest):
+        return manifest.get("title"), source
     if not topic or source not in ("default", "summary"):
         return manifest.get("title"), source
     if source == "default" and manifest.get("title"):
         return manifest.get("title"), source  # название кто-то уже задал, не трогаем
     topic = topic[:1].upper() + topic[1:]
-    meeting_folder.update_manifest(folder, {"title": topic, "title_source": "summary"})
-    return topic, "summary"
+    # Решение о ручном названии окончательно принимается под замком записи (журнал приложения мог
+    # принести переименование после чтения выше) — вернуть то, что реально легло в манифест.
+    merged = meeting_folder.update_manifest(folder, {"title": topic, "title_source": "summary"})
+    return merged.get("title"), merged.get("title_source") or "default"
 
 
 def run_meeting_ai(payload: dict[str, Any], backends: dict[str, Any], emit: Emit) -> dict[str, Any]:

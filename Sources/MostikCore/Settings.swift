@@ -36,6 +36,9 @@ public struct MostikSettings: Codable, Equatable, Sendable {
     /// Сколько дней хранится звук диктовок при `keepAudio` (решение автора, П10: 1 день вместо 7).
     /// Запись истории живёт `retentionDays`, звук у неё снимается раньше.
     public static let dictationAudioDays = 1
+    /// Отменённая диктовка (решение 6) хранится в истории не дольше этого срока, чтобы промах с отменой можно было
+    /// вернуть, но отменённое не копилось. Короче срок истории — действует он.
+    public static let cancelledDictationDays = 7
     public var projectPath: String? = nil
     /// Python движка, выбранный вручную; пусто — искать самим (`EnginePaths`): встроенный в .app,
     /// `MOSTIK_PYTHON`, в dev-сборке — `vendor/python` репозитория.
@@ -106,6 +109,8 @@ public struct MostikSettings: Codable, Equatable, Sendable {
     public var meetingReminderMinutes: Int = 1
     /// Аудио встречи — в Корзину macOS после готовой сводки (W13). Выключено по умолчанию.
     public var trashAudioAfterSummary: Bool = false
+    /// REC-8: в каком виде хранить звук встречи после расшифровки — `flac` (умолчание), `compact`, `wav`.
+    public var meetingAudioStorage: String = MeetingAudioFormat.default.rawValue
     /// Сводка встреч (M16, W23): учитывать ли свои записи и вставленные картинки.
     public var meetingNotes: MeetingNotesSettings = MeetingNotesSettings()
     /// Голос и агенты (G5, G6, A1, A3, A5): tmux, голосовая отправка, озвучка, автотег.
@@ -117,6 +122,9 @@ public struct MostikSettings: Codable, Equatable, Sendable {
     public var voiceMemory: Bool = false
     /// Пользователь прочитал экран согласия голосовой памяти и согласился.
     public var voiceMemoryConsent: Bool = false
+    /// ASR-5: отпечаток своего голоса из своих диктовок — «Я» на очных встречах. Выключен по умолчанию;
+    /// хранится только на этом Mac (`voices/owner.json`), выключение стирает его.
+    public var ownerVoiceprint: Bool = false
     /// Встреча по ходу записи (П6-Б): живая расшифровка, «только текст», автостарт, хоткей,
     /// шумо- и эхоподавление, текст предупреждения (W10, W15, W19, W24, V6).
     public var meetingLive: MeetingLiveSettings = MeetingLiveSettings()
@@ -192,12 +200,14 @@ public struct MostikSettings: Codable, Equatable, Sendable {
         meetingReminder = (try? c.decodeIfPresent(Bool.self, forKey: .meetingReminder)) ?? d.meetingReminder
         meetingReminderMinutes = min(max((try? c.decodeIfPresent(Int.self, forKey: .meetingReminderMinutes)) ?? d.meetingReminderMinutes, 1), 30)
         trashAudioAfterSummary = (try? c.decodeIfPresent(Bool.self, forKey: .trashAudioAfterSummary)) ?? d.trashAudioAfterSummary
+        meetingAudioStorage = MeetingAudioFormat.setting(try? c.decodeIfPresent(String.self, forKey: .meetingAudioStorage)).rawValue
         meetingNotes = (try? c.decodeIfPresent(MeetingNotesSettings.self, forKey: .meetingNotes)) ?? d.meetingNotes
         agentVoice = (try? c.decodeIfPresent(AgentVoiceSettings.self, forKey: .agentVoice)) ?? d.agentVoice
         agentContext = (try? c.decodeIfPresent(AgentContextSettings.self, forKey: .agentContext)) ?? d.agentContext
         voiceMemoryConsent = (try? c.decodeIfPresent(Bool.self, forKey: .voiceMemoryConsent)) ?? d.voiceMemoryConsent
         // Без согласия память не включается, даже если файл настроек правили руками.
         voiceMemory = ((try? c.decodeIfPresent(Bool.self, forKey: .voiceMemory)) ?? d.voiceMemory) && voiceMemoryConsent
+        ownerVoiceprint = (try? c.decodeIfPresent(Bool.self, forKey: .ownerVoiceprint)) ?? d.ownerVoiceprint
         meetingLive = (try? c.decodeIfPresent(MeetingLiveSettings.self, forKey: .meetingLive)) ?? d.meetingLive
         archive = (try? c.decodeIfPresent(ArchiveSettings.self, forKey: .archive)) ?? d.archive
         meetingAssist = (try? c.decodeIfPresent(MeetingAssistSettings.self, forKey: .meetingAssist)) ?? d.meetingAssist

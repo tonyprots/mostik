@@ -224,6 +224,19 @@ func runCalendarAgentPrivacyTests() {
             check(text.contains(ru ? "название" : "title"), "про название встречи")
         }
         check(off.contains(ru ? "не передаются" : "not sent"), "без участников так и сказано")
+        // После волны 2 настройка правит и ответы MCP о календаре: текст говорит про оба места.
+        for text in [off, with] {
+            check(text.contains("MCP") && text.contains(ru ? "о календаре" : "calendar answers"), "про MCP-календарь: \(text)")
+        }
+        check(off.contains(ru ? "только их число" : "how many"), "без имён агент видит число участников")
+        check(with.contains(ru ? "обоих мест" : "both places"), "одна настройка на оба места")
+        // Без имён текст не обещает лишнего: команда без --agent и прошлые встречи имена показывают.
+        check(off.contains("--agent") && off.contains(ru ? "прошлых встречах" : "past meetings"), "границы настройки: \(off)")
+        let details = AgentIntegration.attendeesSettingDetails()
+        for part in ru ? ["MCP", "--agent", "Прошлые встречи", "не может"] : ["MCP", "--agent", "Past meetings", "can’t tell"] {
+            check(details.contains(part), "пояснение к настройке называет «\(part)»: \(details)")
+        }
+        check(!details.contains(ru ? "запускаете вы" : "you run it yourself"), "не обещает, что команду запускает только человек")
         let plan = AgentIntegration.plan(.claudeCode, home: URL(fileURLWithPath: "/h"), cliPath: "/m", skill: "x")
         let hook = plan.steps.first { $0.kind == .mergeHook }?.summary ?? ""
         check(hook.contains(ru ? "название встречи" : "title of a meeting"), "шаг хука: \(hook)")

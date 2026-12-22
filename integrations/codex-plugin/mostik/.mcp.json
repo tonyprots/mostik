@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "mostik": {
+      "command": "./bin/mostik-app",
+      "args": [
+        "mcp",
+        "--read-only",
+        "--proposals"
+      ],
+      "cwd": "."
+    }
+  }
+}

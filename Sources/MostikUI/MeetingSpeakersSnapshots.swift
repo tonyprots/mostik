@@ -60,6 +60,29 @@ extension Snapshots {
             write(reassign, "speaker-reassign-card" + (dark ? "-dark" : ""), dir, width: 380, dark: dark)
         }
 
+        // VKS-4: откуда имя у каждого говорящего, догадка отдельно, кандидаты движка в одно нажатие.
+        for dark in [false, true] {
+            let model = demoModel()
+            model.selectedTab = .meetings
+            model.meetingAI.section["m2"] = .transcript
+            let gleb = L("Глеб Орлов", "Glen Orr")
+            model.meetingSpeakers.byMeeting["m2"] = MeetingSpeakers(
+                speakers: [.init(label: s1, name: anna, seconds: 412, turns: 9, nameSource: "captions:teams"),
+                           .init(label: s2, name: boris, seconds: 388, turns: 7, nameSource: "telemost-desktop:count+calendar",
+                                 hints: [gleb]),
+                           .init(label: s3, name: vera, seconds: 46, turns: 2, nameSource: "manual"),
+                           .init(label: L("Собеседник 4", "Speaker 4"), name: L("Собеседник 4", "Speaker 4"), seconds: 30, turns: 2,
+                                 hints: [gleb, L("Дина", "Dina")])],
+                memoryUsed: false)
+            write(MainWindowView(model: model, entry: nil, meeting: "m2"), "main-meetings-speakers-origin" + (dark ? "-dark" : ""), dir,
+                  width: 1080, height: 980, dark: dark)
+            let card = SpeakerRenameCard(speaker: .init(label: s2, name: boris, seconds: 388, turns: 7,
+                                                        nameSource: "zoom:count+calendar", hints: [gleb]),
+                                         draft: .constant(boris), onCancel: {}, onCommit: {}, onUnname: {})
+                .background(Palette.surface)
+            write(card, "speaker-rename-card-hints" + (dark ? "-dark" : ""), dir, width: 380, dark: dark)
+        }
+
         // Нет fluidaudiocli: встреча расшифрована одним собеседником, над говорящими — спокойная строка.
         do {
             let model = demoModel()

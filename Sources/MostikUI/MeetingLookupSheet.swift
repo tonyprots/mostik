@@ -64,35 +64,59 @@ struct MeetingLookupSheet: View {
     @State private var saving: UUID?
     @State private var saved: UUID?
     @State private var saveFailed: UUID?
+    /// По архиву: `true` — вопрос с ответом модели («Спросить»), `false` — поиск фразы (⌘K, «Найти»).
+    /// У встречи всегда вопрос.
+    @State private var asking: Bool
     @FocusState private var focused: Bool
 
     private var archive: Bool { scope == .archive }
 
+    init(model: AppModel, scope: MeetingLookupScope) {
+        self.model = model
+        self.scope = scope
+        // Вопрос из поля «Спросить» — сразу в работу: `.task(id:)` стартует с первым показом.
+        let draft = model.lookupDraft?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let fromAskField = draft.map { !$0.isEmpty && $0.count <= 2000 } ?? false
+        _asking = State(initialValue: scope != .archive || fromAskField)
+        if let draft, fromAskField {
+            _query = State(initialValue: draft)
+            _submitted = State(initialValue: draft)
+            _requestID = State(initialValue: 1)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.m) {
             HStack {
-                Text(archive ? L("Найти реплику", "Find a transcript passage")
-                             : L("Вопрос об этой встрече", "Ask about this meeting")).font(.headline)
+                Text(!archive ? L("Вопрос об этой встрече", "Ask about this meeting")
+                     : asking ? L("Вопрос по всем встречам", "Ask about all meetings")
+                              : L("Найти реплику", "Find a transcript passage")).font(.headline)
                 Spacer()
                 Button(L("Закрыть", "Close")) { model.lookupScope = nil }.keyboardShortcut(.cancelAction)
             }
             if case .meeting(let id) = scope, let meeting = model.meetings.first(where: { $0.id == id }) {
                 Text(meeting.title).foregroundStyle(.secondary)
-                let gate = MeetingAIPolicy.gate(model.settings, sensitive: model.meetingExtras.sensitive.contains(id),
-                                                localModel: model.localLLMInstalled)
-                if case .ready(.claude) = gate {
-                    Text(L("Вопрос и подходящие реплики получит подключённый облачный ИИ встреч.",
-                           "Your connected cloud AI will receive the question and matching passages."))
-                        .font(.caption).foregroundStyle(.secondary)
-                }
+                Text(AskPolicy.caption(AskPolicy.route(model.settings, localModel: model.localLLMInstalled,
+                                                       sensitive: model.meetingExtras.sensitive.contains(id))))
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if archive {
+                Text(asking ? AskPolicy.caption(AskPolicy.route(model.settings, localModel: model.localLLMInstalled))
+                            : L("Точная фраза по всем встречам, до 25 совпадений. Ищет на этом Mac.",
+                                "The exact phrase across all meetings, up to 25 matches. Searches on this Mac."))
+                    .font(.caption).foregroundStyle(.secondary)
             }
             HStack {
-                TextField(archive ? L("Фраза из разговора", "Phrase from a conversation")
-                                  : L("Что решили о сроке?", "What did we decide about the deadline?"), text: $query)
+                TextField(!archive ? L("Что решили о сроке?", "What did we decide about the deadline?")
+                          : asking ? L("Что решили о сроке релиза?", "What did we decide about the release date?")
+                                   : L("Фраза из разговора", "Phrase from a conversation"), text: $query)
                     .focused($focused)
-                    .onSubmit { submit() }
-                Button(archive ? L("Найти", "Find") : L("Спросить", "Ask")) { submit() }
-                    .disabled(trimmed.isEmpty || trimmed.count > 2000 || (submitted != nil && reply == nil))
+                    .onSubmit { submit(asking: asking) }
+                if archive {
+                    Button(L("Найти", "Find")) { submit(asking: false) }
+                        .disabled(!canSubmit)
+                }
+                Button(L("Спросить", "Ask")) { submit(asking: true) }
+                    .disabled(!canSubmit)
             }
             if let reply {
                 if let answer = reply.answer { Text(answer).textSelection(.enabled) }
@@ -137,12 +161,12 @@ struct MeetingLookupSheet: View {
         }
         .padding(DS.Space.l)
         .frame(width: 580, height: 410)
-        .onAppear { focused = true }
+        .onAppear { focused = true; model.lookupDraft = nil }
         .onChange(of: query) { _, _ in submitted = nil; reply = nil; requestID += 1 }
         .task(id: requestID) {
             guard let submitted else { return }
             let result: MeetingLookupReply
-            do { result = try await model.onLookup(submitted, scope) }
+            do { result = try await model.onLookup(submitted, scope, asking) }
             catch { result = MeetingLookupReply(status: "failed") }
             if !Task.isCancelled { reply = result }
         }
@@ -165,8 +189,11 @@ struct MeetingLookupSheet: View {
         }
     }
 
-    private func submit() {
-        guard !trimmed.isEmpty, trimmed.count <= 2000, submitted == nil || reply != nil else { return }
+    private var canSubmit: Bool { !trimmed.isEmpty && trimmed.count <= 2000 && (submitted == nil || reply != nil) }
+
+    private func submit(asking ask: Bool) {
+        guard canSubmit else { return }
+        asking = ask || !archive
         reply = nil
         submitted = trimmed
         requestID += 1
@@ -179,8 +206,10 @@ struct MeetingLookupSheet: View {
             return archive ? L("Совпадений нет.", "No matches.")
                            : L("В этой встрече подтверждения нет.", "No supporting passage in this meeting.")
         case "no_consent", "off":
-            return L("Ответ модели выключен. Найденные реплики можно проверить в расшифровке.",
-                     "AI answers are off. Review the matching passages in the transcript.")
+            return archive ? L("Модели нет — вот найденные реплики, ответ проверьте по ним.",
+                               "No model, so here are the matching passages to check.")
+                           : L("Ответ модели выключен. Найденные реплики можно проверить в расшифровке.",
+                               "AI answers are off. Review the matching passages in the transcript.")
         default: return L("Не удалось получить ответ.", "Couldn't get a result.")
         }
     }

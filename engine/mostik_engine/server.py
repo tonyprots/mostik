@@ -32,6 +32,9 @@ from typing import Any, Callable, TextIO
 from . import crash_report
 from . import __version__
 from . import calendar_terms
+from . import engine_protocol
+from . import meeting_cancel
+from . import memory_policy
 from . import model_store
 from . import polish as polish_mod
 from . import privacy
@@ -150,6 +153,8 @@ class Engine:
         verifier: Any = None,
         personal: PersonalGlossary | None = None,
         polishers: dict[str, Any] | None = None,
+        settings_wait: float = 0.0,
+        ram_bytes: int | None | bool = False,
     ) -> None:
         self.out = out or sys.stdout
         # Бэкенды полировщика (D3, G7): `claude`, `mlx`; тесты подставляют свои.
@@ -180,6 +185,25 @@ class Engine:
         self._stopping = threading.Event()
         self._llm_warming: set[str] = set()  # бэкенды LLM, чей прогрев ждёт моделей речи
         self._llm_warming_lock = threading.Lock()
+        # ARCH-3: снимок настроек из первого `hello`. Полоса встреч ждёт его до `settings_wait` секунд
+        # (в движке — `engine_protocol.SETTINGS_WAIT_S`, в тестах 0: команды шлют без рукопожатия).
+        self.voice_memory = False
+        # ASR-5: отпечаток голоса владельца из его диктовок — только если включён в Настройках.
+        self.owner_voice = False
+        self._settings_ready = threading.Event()
+        self._settings_wait = settings_wait
+        # ARCH-4, ARCH-5: объём памяти решает, выгружать ли пул диктовки и можно ли проверяющую рядом
+        # со встречей. `False` — узнать у системы; тесты подставляют число или None.
+        self.ram_bytes = memory_policy.total_ram_bytes() if ram_bytes is False else ram_bytes
+        # ARCH-4: отмена расшифровки встречи. Текущая — токен и папка; ждущие в очереди — по номеру заявки
+        # (`seq` → папка и id команды): отмена ждущей сразу пишет манифест и шлёт `error`, а полоса молча
+        # пропускает отменённую заявку. Повтор той же папки — новая заявка, прежняя отмена её не трогает.
+        self._meeting_lock = threading.Lock()
+        self._meeting_token: meeting_cancel.CancelToken | None = None
+        self._meeting_out: str | None = None
+        self._meeting_seq = itertools.count(1)
+        self._meeting_queued: dict[int, tuple[str, Any]] = {}
+        self._meeting_skip: set[int] = set()
         threading.Thread(target=self._worker, name="mostik-worker", daemon=True).start()
         threading.Thread(target=self._meeting_lane, name="mostik-meetings", daemon=True).start()
         threading.Thread(target=self._sweeper, name="mostik-sweeper", daemon=True).start()
@@ -249,7 +273,11 @@ class Engine:
 
     def verifier_allowed(self, language: str | None = None) -> bool:
         verifier = self._verifier_for(language) if language else self.verifier
-        return self.power.verifier_enabled and not self.meeting_running.is_set() and verifier.available
+        return self.power.verifier_enabled and not self.meeting_blocks_verifier() and verifier.available
+
+    def meeting_blocks_verifier(self) -> bool:
+        """Идёт расшифровка встречи, а памяти на проверяющую рядом с transcriber нет (ARCH-4)."""
+        return self.meeting_running.is_set() and not memory_policy.verifier_during_meeting(self.ram_bytes)
 
     def _on_verifier(self, message: dict) -> None:
         session_id = str(message.get("window_id", "")).rsplit(":", 1)[0]
@@ -466,7 +494,7 @@ class Engine:
         if len(languages) < 2 or session.language not in languages:
             return
         client = self._whisper_client()
-        if client is None or not self.power.verifier_enabled or self.meeting_running.is_set():
+        if client is None or not self.power.verifier_enabled or self.meeting_blocks_verifier():
             return
         session.languages = languages
         session.detector = client.submit_detect
@@ -577,16 +605,25 @@ class Engine:
         В своём потоке: статус `claude` — это запуск `claude auth status` (живой замер — секунды,
         срок 10 с), а цикл stdin в это время не читал бы ни `start`, ни `cancel`."""
         command_id = command.get("id")
-        cloud = self.polishers.get("claude")
-        if "polish_cli" in command and hasattr(cloud, "cli"):
-            # Выбор из Настроек: Claude, Codex или «сам» — до опроса состояния, чтобы ответ был о нём.
-            choice = command.get("polish_cli")
-            cloud.cli = choice if choice in cloud.CLIS else "auto"
+        warning = engine_protocol.protocol_warning(command.get("protocol"))
+        if warning:
+            log(f"hello: {warning}")
+        if "settings" in command:
+            # ARCH-3: снимок настроек применяется здесь, в потоке stdin, — до любой следующей команды,
+            # в том числе `meeting` из очереди приложения после перезапуска.
+            self.apply_settings(engine_protocol.parse_settings(command.get("settings")))
+        if "polish_cli" in command:
+            Engine._apply_polish_cli(self, command.get("polish_cli"))
+        if command.get("settings_only"):
+            # Первая строка после запуска процесса: ответ без опроса бэкендов (он стоит секунды).
+            self.reply(command_id, version=__version__, protocol=engine_protocol.PROTOCOL_VERSION)
+            return
 
         def job() -> None:
             self.reply(
                 command_id,
                 version=__version__,
+                protocol=engine_protocol.PROTOCOL_VERSION,
                 python=platform.python_version(),
                 models=cached_models(),
                 verifier_enabled=self.verifier_allowed(),
@@ -596,6 +633,81 @@ class Engine:
             )
 
         threading.Thread(target=crash_report.answered(self, command_id, job), name="mostik-hello", daemon=True).start()
+
+    def _apply_polish_cli(self, choice: Any) -> None:
+        cloud = self.polishers.get("claude")
+        if hasattr(cloud, "cli"):
+            # Выбор из Настроек: Claude, Codex или «сам» — до опроса состояния, чтобы ответ был о нём.
+            cloud.cli = choice if choice in cloud.CLIS else "auto"
+
+    def apply_settings(self, settings: dict[str, Any]) -> None:
+        """Снимок настроек (ARCH-3): то же, что отдельные команды, одним шагом.
+
+        Отдельные команды (`voices_config`, `hidden_terms`, `power`) остаются для живых изменений.
+        """
+        if "voice_memory" in settings:
+            self._apply_voice_memory(settings["voice_memory"])
+        if "owner_voice" in settings:
+            self._apply_owner_voice(settings["owner_voice"])
+        if "hidden_terms" in settings:
+            self._apply_hidden_terms(settings["hidden_terms"])
+        if "power" in settings:
+            self._apply_power(settings["power"])
+        if "polish_cli" in settings:
+            self._apply_polish_cli(settings["polish_cli"])
+        self._settings_ready.set()
+
+    def _apply_voice_memory(self, enabled: bool) -> None:
+        self.voice_memory = bool(enabled)
+        if not self.voice_memory:
+            from . import voices
+
+            # Р2 Н7: выключили посреди расшифровки — её отпечатки не пишутся.
+            voices.revoke()
+
+    def _apply_owner_voice(self, enabled: bool) -> None:
+        """ASR-5: выключение стирает отпечаток владельца сразу, а не «когда-нибудь»."""
+        self.owner_voice = bool(enabled)
+        if not self.owner_voice:
+            from . import owner_voice
+
+            owner_voice.forget()
+
+    def _learn_owner_voice(self, session: Session) -> None:
+        """После диктовки: образец голоса владельца, если опция включена и пора (`owner_voice.due`)."""
+        if not getattr(self, "owner_voice", False) or session.cancelled:
+            return
+        from . import owner_voice
+
+        if session.samples < owner_voice.MIN_SPEECH_SECONDS * SAMPLE_RATE or not owner_voice.due():
+            return
+        pcm = session._pcm(0)
+        from . import voices
+
+        since = voices.epoch()  # «Стереть отпечатки» после этой точки — образец не пишется
+
+        def learn() -> None:
+            if not getattr(self, "owner_voice", False):
+                return  # выключили, пока ждали очереди
+            try:
+                owner_voice.learn_from_pcm(pcm, sample_rate=SAMPLE_RATE, since=since)
+            except Exception as error:  # noqa: BLE001
+                log(f"owner voice: {type(error).__name__}")
+            if not getattr(self, "owner_voice", False):
+                owner_voice.forget()  # выключили во время расчёта — образец не остаётся
+
+        self.submit(PRIORITY_BACKGROUND, learn)
+
+    def _apply_hidden_terms(self, terms: list[str]) -> None:
+        self.hidden_terms = frozenset(term.strip() for term in terms if term.strip())
+        self._terms = {}
+
+    def _apply_power(self, payload: dict) -> bool:
+        self.power = PowerState.from_payload(payload)
+        enabled = self.power.verifier_enabled
+        if not enabled:
+            self.verifier.stop()
+        return enabled
 
     # --- модели по кнопке (П8, пункт 5) -------------------------------------
 
@@ -798,10 +910,17 @@ class Engine:
                 result = session.finish(wait_ms, stop_at, on_wait=on_wait)
             else:
                 result = session.finish_text(wait_ms, stop_at, audio_timing, on_wait)
-            if not session.cancelled:
-                self._deliver_result(session, result, stop_at, command_id)
+            if session.cancelled:
+                return
+            self._deliver_result(session, result, stop_at, command_id)
         except Exception as error:
             self._session_failed(session, command_id, error)
+            return
+        # ASR-5: после доставки текста; сбой отпечатка не должен стать ошибкой уже вставленной диктовки.
+        try:
+            self._learn_owner_voice(session)
+        except Exception as error:  # noqa: BLE001
+            log(f"owner voice: {type(error).__name__}")
 
     def _deliver_result(self, session: Session, result: dict, stop_at: float, command_id: Any) -> None:
         if command_id is not None:
@@ -1111,8 +1230,7 @@ class Engine:
         terms = command.get("terms")
         if not isinstance(terms, list) or not all(isinstance(term, str) for term in terms):
             raise EngineError("internal", "terms — список строк")
-        self.hidden_terms = frozenset(term.strip() for term in terms if term.strip())
-        self._terms = {}
+        self._apply_hidden_terms(terms)
         self.reply(command.get("id"), count=len(self.hidden_terms))
 
     def cmd_calendar(self, command: dict) -> None:
@@ -1232,14 +1350,112 @@ class Engine:
                    new=[entry.to_dict() for entry in fresh[:500]], new_count=len(fresh), added=added)
 
     def cmd_power(self, command: dict) -> None:
-        self.power = PowerState.from_payload(command)
-        enabled = self.power.verifier_enabled
-        if not enabled:
-            self.verifier.stop()
+        enabled = self._apply_power(command)
         self.reply(command.get("id"), verifier_enabled=enabled)
 
     def cmd_meeting(self, command: dict) -> None:
-        self._meetings.put(command)
+        out_dir = str(command.get("out_dir") or "")
+        with self._meeting_lock:
+            seq = next(self._meeting_seq)
+            self._meeting_queued[seq] = (out_dir, command.get("id"))
+        self._meetings.put((seq, command))
+
+    def cmd_meeting_cancel(self, command: dict) -> None:
+        """ARCH-4: отменить расшифровку встречи по папке `out_dir` — идущую или ждущую в очереди.
+
+        Ответ `{cancelled: "running" | "queued" | "none"}`. Сама встреча завершается событием `error`
+        с кодом `cancelled` и id своей команды `meeting`; в манифесте — `transcript.status: cancelled`
+        (протокол 2; раньше `failed` + `code: cancelled`). Повторить можно обычной командой `meeting`.
+        """
+        out_dir = command.get("out_dir")
+        if not isinstance(out_dir, str) or not out_dir:
+            raise EngineError("bad_request", "out_dir — путь папки встречи")
+        with self._meeting_lock:
+            # Ждущие заявки этой папки снимаются сразу: полоса может дойти до них через час, а выход
+            # из приложения или перезапуск движка за это время потеряли бы отмену (манифест `pending`).
+            dropped = [(seq, command_id) for seq, (folder, command_id) in self._meeting_queued.items()
+                       if folder == out_dir]
+            for seq, _ in dropped:
+                del self._meeting_queued[seq]
+                self._meeting_skip.add(seq)
+            if self._meeting_out == out_dir and self._meeting_token is not None:
+                token, state = self._meeting_token, "running"
+            else:
+                token, state = None, "queued" if dropped else "none"
+        if token is not None:
+            log("встреча: отмена идущей расшифровки")
+            token.cancel()
+        if dropped:
+            # Отменили, пока ждала в очереди. Манифест — «отменена»: иначе статус `pending` вернул бы
+            # встречу в очередь при следующем запуске приложения (восстановление брошенных).
+            self._mark_cancelled(out_dir)
+            for _, command_id in dropped:
+                self.error(meeting_cancel.CANCELLED, "расшифровка встречи отменена до начала", command_id=command_id)
+        self.reply(command.get("id"), cancelled=state)
+
+    def cmd_manifest_patch(self, command: dict) -> None:
+        """ARCH-2: патч манифеста от приложения — движок единственный писатель (`manifest_writer.py`)."""
+        from . import manifest_writer
+
+        if getattr(self, "_manifest_writer", None) is None:
+            self._manifest_writer = manifest_writer.ManifestWriter(self)
+        self._manifest_writer.submit(command)
+
+    @staticmethod
+    def _mark_cancelled(out_dir: str) -> None:
+        from . import meeting_folder
+
+        folder = Path(out_dir)
+        if out_dir and meeting_folder.looks_like_meeting(folder):
+            try:
+                meeting_folder.transcript_cancelled(folder)
+            except OSError:
+                log("встреча: отмену не записать в манифест")
+
+    def _unload_for_meeting(self) -> list[str]:
+        """ARCH-5: на Mac до 16 ГБ — выгрузить пул диктовки и локальную LLM перед transcriber.
+
+        Возвращает языки, которые были в памяти, — их пул поднимет после полосы встреч.
+        """
+        if not memory_policy.unload_dictation_for_meeting(self.ram_bytes):
+            return []
+        unload = getattr(self.pool, "unload_all", None)
+        # Между `idle()` полосы и выгрузкой могла начаться диктовка: `start` регистрирует сессию под
+        # `_sessions_lock` до того, как берёт модель, — поэтому проверка и выгрузка под тем же замком.
+        # Занято — пул не трогаем: встреча пойдёт рядом с моделями диктовки, как на большом Mac.
+        with self._sessions_lock:
+            if self._live or self._busy.is_set():
+                log("встреча: диктовка уже идёт, пул диктовки не выгружаю")
+                return []
+            languages = [language for language in ("ru", "en")
+                         if getattr(self.pool, "has_primary", lambda _: False)(language)]
+            if unload is not None:
+                unload()
+        for backend in self.polishers.values():
+            sweep = getattr(backend, "sweep", None)
+            if sweep is not None:
+                try:
+                    sweep(time.monotonic() + memory_policy.FAR_FUTURE_S)  # как простой: занятый не выгрузится
+                except Exception:  # noqa: BLE001 — выгрузка LLM не должна остановить встречу
+                    log("сбой выгрузки LLM:\n" + crash_report.safe_traceback())
+        return languages
+
+    def _reload_after_meeting(self, languages: list[str]) -> None:
+        """Поднять пул в фоне, если следующей встречи нет: первая диктовка не ждёт загрузку."""
+        if not memory_policy.reload_dictation_after_meeting(
+                self.ram_bytes, unloaded=bool(languages), queue_empty=self._meetings.empty()):
+            return
+
+        def run() -> None:
+            for language in languages:
+                if self._stopping.is_set() or self.meeting_running.is_set():
+                    return
+                try:
+                    self.pool.warmup(language)
+                except Exception:  # noqa: BLE001
+                    log("сбой подъёма моделей после встречи:\n" + crash_report.safe_traceback())
+
+        threading.Thread(target=run, name="mostik-reload-after-meeting", daemon=True).start()
 
     def _meeting_glossary(self, folder: Path, language: str | None) -> str | None:
         # Never copy a personal dictionary to an arbitrary output directory.
@@ -1254,14 +1470,36 @@ class Engine:
 
     def _meeting_lane(self) -> None:
         while True:
-            command = self._meetings.get()
+            seq, command = self._meetings.get()
+            with self._meeting_lock:
+                skip = seq in self._meeting_skip
+                self._meeting_skip.discard(seq)
+            if skip:
+                continue  # отменена, пока ждала: манифест и `error` уже отправил `meeting_cancel`
             command_id = command.get("id")
+            out_dir = str(command.get("out_dir") or "")
+            # ARCH-3: настройки (голосовая память, скрытые термины) приходят снимком в первом `hello`.
+            if self._settings_wait and not self._settings_ready.wait(self._settings_wait):
+                log("встреча: снимка настроек нет, расшифровка с настройками по умолчанию")
             # Диктовка главнее: встреча ждёт, пока сессий нет и очередь пуста.
             while not self.idle():
                 time.sleep(0.5)
+            token = meeting_cancel.CancelToken()
+            with self._meeting_lock:
+                # Отмена могла прийти, пока полоса ждала снимок настроек или простоя диктовки.
+                cancelled = seq in self._meeting_skip or seq not in self._meeting_queued
+                self._meeting_skip.discard(seq)
+                self._meeting_queued.pop(seq, None)
+                if not cancelled:
+                    self._meeting_token, self._meeting_out = token, out_dir
+            if cancelled:
+                continue
             self.meeting_running.set()
+            meeting_cancel.bind(token)
+            reload: list[str] = []
             try:
                 self.verifier.stop()
+                reload = self._unload_for_meeting()
                 try:
                     from .meeting import run_meeting
                 except Exception as error:  # noqa: BLE001
@@ -1275,6 +1513,7 @@ class Engine:
                 # тоже отменило запись отпечатков.
                 payload["voice_epoch"] = voices.epoch()
                 payload.setdefault("voice_memory", getattr(self, "voice_memory", False))
+                payload.setdefault("owner_voice", getattr(self, "owner_voice", False))
                 try:
                     if not payload.get("glossary"):
                         payload["glossary"] = self._meeting_glossary(Path(payload["out_dir"]), payload.get("language"))
@@ -1296,7 +1535,11 @@ class Engine:
                 log(crash_report.safe_traceback())
                 self.error("internal", f"{type(error).__name__}: {error}", command_id=command_id)
             finally:
+                meeting_cancel.bind(None)
+                with self._meeting_lock:
+                    self._meeting_token, self._meeting_out = None, None
                 self.meeting_running.clear()
+                self._reload_after_meeting(reload)
 
     def cmd_meetings_migrate(self, command: dict) -> None:
         """Папка встречи (M10): старые встречи получают manifest.json и meeting.md; файлы не переписываются."""
@@ -1315,6 +1558,20 @@ class Engine:
         # (секунды на сотнях папок), а за ней в очереди стояла бы подготовка диктовки.
         threading.Thread(target=crash_report.answered(self, command_id, job), name="mostik-meetings-migrate",
                          daemon=True).start()
+
+    def cmd_meeting_retitled(self, command: dict) -> None:
+        """Название или событие встречи поменяли в окне встречи: приложение уже положило патч в журнал
+        манифеста (ARCH-2), движок разбирает журнал и переписывает `transcript.json`, `transcript.md`
+        и `meeting.md` по манифесту (`docs/meeting-folder.md`)."""
+        from . import meeting_folder
+
+        folder = Path(str(command.get("folder") or "")).expanduser()
+        if not folder.is_dir():
+            raise EngineError("meeting", f"нет папки встречи: {folder}")
+        # `manifest_patch` уходит отдельной командой и может прийти позже: журнал разбирается здесь же,
+        # чтобы manifest.json на диске уже знал новое название.
+        meeting_folder.flush_outbox(folder)
+        self.reply(command.get("id"), **meeting_folder.sync_title(folder))
 
     def cmd_edit(self, command: dict) -> None:
         """Голосовая правка выделенного (D5): `docs/polish-contract.md`, раздел «Голосовая правка»."""
@@ -1400,6 +1657,13 @@ class Engine:
         threading.Thread(target=crash_report.answered(self, command_id, job),
                          name="mostik-save-answer", daemon=True).start()
 
+    # --- предложения агента и Мостика, решает человек (G3+): mostik_engine/proposals.py ---
+
+    def cmd_proposals(self, command: dict) -> None:
+        from . import proposals
+
+        proposals.handle(self, command)
+
     # --- архив встреч (M18, W1, W3, W6): mostik_engine/archive_service.py ---
 
     def _archive(self, op: str, command: dict) -> None:
@@ -1423,13 +1687,15 @@ class Engine:
 
     def cmd_voices_config(self, command: dict) -> None:
         """Голосовая память вкл/выкл. Приложение шлёт `enabled: true` только после экрана согласия."""
-        self.voice_memory = bool(command.get("enabled"))
-        if not self.voice_memory:
-            from . import voices
-
-            # Р2 Н7: выключили посреди расшифровки — её отпечатки не пишутся.
-            voices.revoke()
+        self._apply_voice_memory(bool(command.get("enabled")))
         self.reply(command.get("id"), enabled=self.voice_memory)
+
+    def cmd_owner_voice_config(self, command: dict) -> None:
+        """ASR-5: «Узнавать мой голос по диктовкам» вкл/выкл; выключение стирает отпечаток."""
+        from . import owner_voice
+
+        self._apply_owner_voice(bool(command.get("enabled")))
+        self.reply(command.get("id"), enabled=self.owner_voice, **owner_voice.status())
 
     def cmd_voices_status(self, command: dict) -> None:
         from . import voices
@@ -1476,13 +1742,14 @@ class Engine:
         self.reply(command.get("id"), forgotten=forgotten, meetings=cleaned, people=[])
 
     def _speaker_edit(self, command: dict, action: Callable[[Path], dict]) -> None:
-        from . import meeting_speakers
+        from . import meeting_folder, meeting_speakers
 
         folder = Path(str(command.get("folder") or "")).expanduser()
         if not folder.is_dir():
             raise EngineError("speaker", f"нет папки встречи: {folder}")
         try:
-            result = action(folder)
+            with meeting_folder.transcript_lock(folder):
+                result = action(folder)
         except meeting_speakers.SpeakerEditError as error:
             raise EngineError("speaker", str(error)) from error
         self.reply(command.get("id"), **result)
@@ -1548,7 +1815,7 @@ def main() -> int:
     crash_report.enable_faulthandler()
     lower_priority(5)
     try:
-        engine = Engine(out)
+        engine = Engine(out, settings_wait=engine_protocol.SETTINGS_WAIT_S)
         log(f"движок {__version__} готов, pid {os.getpid()}")
         return engine.run(sys.stdin)
     except Exception as error:

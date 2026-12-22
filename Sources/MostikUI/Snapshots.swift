@@ -369,6 +369,7 @@ public enum Snapshots {
         write(OnboardingView(model: practiced, step: 4, practice: L("Проверка связи, раз-два.", "Testing, one two.")),
               "onboarding-5-done", dir, width: 560, height: 520)
         renderAgentTools(to: dir)
+        renderAgentUX(to: dir)  // G3+: «Спросить» и лента предложений
 
         renderDoctor(to: dir)
         renderAgentVoice(to: dir)
@@ -376,6 +377,7 @@ public enum Snapshots {
         renderMeetingExtras(to: dir)
         renderMeetingSpeakers(to: dir)
         renderMeetingLive(to: dir)  // П6-Б
+        renderPolicies(to: dir)  // волна 5: GAP-5, REC-8
         renderMeetingAssist(to: dir)  // П7: M19, M9, W26
         renderGlossaryLearning(to: dir)
         renderVoiceIntents(to: dir)  // D6

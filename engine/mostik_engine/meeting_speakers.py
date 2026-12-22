@@ -65,7 +65,7 @@ def save(folder: Path, document: dict[str, Any]) -> None:
         date = folder_contract.folder_date(folder) or _dt.datetime.now()
     markdown = render_markdown(
         document["turns"], date=date.replace(tzinfo=None), duration_seconds=float(document.get("duration_seconds") or 0),
-        marks=document.get("marks") or [], title=document.get("title"),
+        marks=document.get("marks") or [], title=document.get("title"), diarization=document.get("diarization"),
     )
     (folder / "transcript.md").write_text(markdown, encoding="utf-8")
     if folder_contract.read_manifest(folder) is not None:
@@ -118,8 +118,12 @@ def rename(
     *,
     remember: bool = False,
     store: VoiceStore | None = None,
+    source: str = "manual",
 ) -> dict[str, Any]:
     """Назвать метку: все её реплики получают имя. `remember` — пополнить голосовую память.
+
+    `source` — откуда имя (`speaker_name_sources`): manual — назвал человек, context — модель
+    по обращениям в разговоре (агенту это догадка, а не подтверждение).
 
     Одно имя — один человек (E2): если имя уже носит другая метка этой встречи, метка
     сливается с ней (`merge_label`), а не заводит второго «Катю» в списке говорящих.
@@ -138,13 +142,15 @@ def rename(
     label = _collapsed(document, label, meeting, remember=remember, store=store)
     other = _holder(document, name, besides=label)
     if other is not None:
-        merged = _merge_in(document, label, other, name=name, meeting=meeting, remember=remember, store=store)
+        merged = _merge_in(document, label, other, name=name, meeting=meeting, remember=remember, store=store,
+                           name_source=source)
         save(folder, document)
         return {"label": other, "name": name, "person": merged["person"], "merged_from": label}
     names = dict(document.get("speaker_names") or {})
     old = names.get(label)
     names[label] = name
     document["speaker_names"] = names
+    _set_name_source(document, label, source)
     _redisplay(document, label)
     voices = _voices(document)
     voices["suggestions"] = [s for s in voices.get("suggestions") or [] if s.get("label") != label]
@@ -177,10 +183,21 @@ def unname(folder: Path, label: str, *, remember: bool = False, store: VoiceStor
     if not old:
         raise SpeakerEditError(f"у говорящего {label!r} нет имени")
     document["speaker_names"] = names
+    _set_name_source(document, label, None)
     _redisplay(document, label)
     _return_sample(store, meeting, label, old, remember=remember)
     save(folder, document)
     return {"label": label, "name": label, "removed": old}
+
+
+def _set_name_source(document: dict[str, Any], label: str, source: str | None) -> None:
+    """`speaker_name_sources[label]`: откуда имя. None — имени больше нет."""
+    sources = dict(document.get("speaker_name_sources") or {})
+    if source:
+        sources[label] = source
+    else:
+        sources.pop(label, None)
+    document["speaker_name_sources"] = sources
 
 
 def _meeting_id(folder: Path, document: dict[str, Any]) -> str:
@@ -280,6 +297,7 @@ def set_turn(folder: Path, turn_id: int, label: str = "", *, name: str | None = 
         if not label:
             label = _new_label(document)
             document["speaker_names"] = {**(document.get("speaker_names") or {}), label: name}
+            _set_name_source(document, label, "manual")
     elif label == ME or label not in _system_labels(document):
         raise SpeakerEditError(f"нет говорящего {label!r}")
     turns = document["turns"]
@@ -347,14 +365,26 @@ def _merge_in(
     meeting: str,
     remember: bool,
     store: VoiceStore,
+    name_source: str | None = None,
 ) -> dict[str, Any]:
-    """Слияние меток в документе (без записи на диск): реплики, имя, подсказки, голосовая память."""
+    """Слияние меток в документе (без записи на диск): реплики, имя, подсказки, голосовая память.
+
+    `name_source` — имя задано в этой операции (rename): его источник. None — слияние имени не
+    подтверждает: у цели остаётся прежний источник, а имя, пришедшее с `source`, приносит свой.
+    """
     names = dict(document.get("speaker_names") or {})
     source_name = names.pop(source, None)
     target_name = names.get(target)
     if name:
         names[target] = name
     document["speaker_names"] = names
+    sources = dict(document.get("speaker_name_sources") or {})
+    moved_source = sources.pop(source, None)
+    if name and name_source:
+        sources[target] = name_source
+    elif name and target_name is None and moved_source:
+        sources[target] = moved_source
+    document["speaker_name_sources"] = sources
     moved = 0
     for turn in document["turns"]:
         if not editable_turn(turn):

@@ -95,6 +95,7 @@ public enum EngineErrorText {
     static func phrase(_ code: String) -> String {
         switch code {
         case diarizationMemory: return UIText.pick("Не хватило памяти для модели голосов", "Not enough memory for the voice model")
+        case MeetingCancel.code: return UIText.pick("Расшифровка отменена", "Transcription cancelled")
         case "model_missing": return UIText.pick("Модель не установлена", "Model isn’t installed")
         case "bad_audio": return UIText.pick("Звук не читается", "Audio can’t be read")
         case "import_failed": return UIText.pick("Импорт не удался", "Import failed")
@@ -112,7 +113,7 @@ public enum EngineErrorText {
     /// Короткая причина — для строки состояния встречи: сообщение движка или фраза по коду.
     public static func short(code: String, message: String) -> String {
         // Для этого кода у строки встречи есть своё действие — показываем короткую фразу, не хвост stderr.
-        if message.isEmpty || code == diarizationMemory { return phrase(code) }
+        if message.isEmpty || code == diarizationMemory || code == MeetingCancel.code { return phrase(code) }
         if !UIText.isRussian && russian(message) { return phrase(code) }
         return message
     }

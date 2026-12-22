@@ -318,3 +318,29 @@ def test_session_context_quotes_project_folder_name(monkeypatch, tmp_path):
     text = agent_api.session_context(str(evil), respect_hours=False)["text"]
     assert text.count("\n") == 0, "имя папки не начинает новую строку контекста агента"
     assert "«" not in text.split("словарь проекта", 1)[1].split("—", 1)[0], "ёлочки из имени вырезаны"
+
+
+def test_audio_store_tools_run_with_allowlisted_env(tmp_path, monkeypatch):
+    """REC-8: afconvert и afinfo движка — тоже с белым списком окружения (Р4-1), как в приложении."""
+    from mostik_engine import audio_store
+
+    seen: list = []
+
+    def fake_run(command, **kwargs):
+        seen.append((list(command), kwargs.get("env")))
+        raise OSError("stop")
+
+    for key, value in HOSTILE.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    # Декодирование идёт через Popen: его привязывает токен отмены встречи (ARCH-4).
+    monkeypatch.setattr(subprocess, "Popen", fake_run)
+    track = tmp_path / "mic.flac"
+    track.write_bytes(b"fLaC")
+    with pytest.raises(audio_store.AudioDecodeError):
+        audio_store.decode_to_wav(track, tmp_path / "out.wav")
+    assert audio_store.seconds(track) == 0.0
+    assert [command[0] for command, _ in seen] == [audio_store.AFCONVERT, audio_store.AFINFO]
+    for _, env in seen:
+        assert env is not None and not set(HOSTILE) & set(env), sorted(set(HOSTILE) & set(env or {}))
+        assert env["PATH"] == privacy.SYSTEM_PATH

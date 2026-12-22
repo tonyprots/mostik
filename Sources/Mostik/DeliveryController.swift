@@ -199,6 +199,25 @@ final class DeliveryController {
         show(report, summary: t("Вставлено ещё раз", "Pasted again"))
     }
 
+    /// Решение 6: «Вставить» у записи истории (отменённой диктовки). Окно Mostik впереди — прячем его,
+    /// чтобы курсор вернулся туда, где был; не вернулся — текст в буфер.
+    func pasteEntry(_ entry: HistoryEntry) async {
+        let text = entry.deliverableText
+        guard !text.isEmpty else { return }
+        let ours = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Bundle.main.bundleIdentifier }
+        if ours() {
+            NSApp.hide(nil)
+            try? await Task.sleep(nanoseconds: 350_000_000)
+        }
+        if ours() {
+            paster.write(text)
+            notice(t("Текст в буфере", "Text on clipboard"), t("Вставьте ⌘V там, где нужно", "Paste with ⌘V where you need it"))
+            return
+        }
+        let report = await deliver(text: text, raw: entry.rawText ?? text, entryID: entry.id, expectedBundleID: nil, start: nil)
+        show(report, summary: t("Вставлено", "Pasted"))
+    }
+
     /// R4 и A7: откатить последнюю вставку, при желании — вставить вместо неё сырую расшифровку.
     /// Поле изменили, сменили или не прочитать — не трогаем его, исходник в буфер.
     func revert(_ mode: RevertMode, session: String? = nil) async {
@@ -249,6 +268,7 @@ final class DeliveryController {
     private func mark(_ record: InsertionRecord?, outcome: String) {
         guard let record, var entry = model.history.first(where: { $0.id == record.entryID }) else { return }
         entry.outcome = outcome
+        entry.cancelledAt = entry.isCancelled ? Date() : nil  // решение 6: срок отменённой — от момента отмены
         replaceEntry(entry)
     }
 

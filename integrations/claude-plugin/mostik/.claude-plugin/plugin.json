@@ -1,0 +1,23 @@
+{
+  "name": "mostik",
+  "displayName": "Mostik",
+  "description": "Meeting brief and debrief from Mostik, the local dictation and meeting recorder: the /mostik skill, the read-only meetings MCP server and the session-start hint (off until enabled in Mostik settings).",
+  "author": {
+    "name": "Mostik"
+  },
+  "license": "MIT",
+  "keywords": [
+    "meetings",
+    "transcripts",
+    "dictation",
+    "glossary"
+  ],
+  "userConfig": {
+    "allow_notes": {
+      "type": "boolean",
+      "title": "Allow notes over MCP",
+      "description": "Off by default: the meetings MCP server is read-only. On: the agent may add notes to meetings (add_note). Transcripts are never changed.",
+      "default": false
+    }
+  }
+}

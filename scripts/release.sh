@@ -184,6 +184,10 @@ if [ ${#dirty[@]} -gt 0 ]; then
   fi
 fi
 
+# ARCH-7: отставание копии transcriber от источника — предупреждение, не остановка. Источника на машине
+# нет — заметка и дальше.
+python3 -I "$ROOT/scripts/vendor-sync-check.py" || printf 'release.sh: сверка копии transcriber не удалась — продолжаю\n' >&2
+
 if [ "$MODE" != adhoc ] && [ "$TEST" != 1 ]; then  # в --adhoc ключ EdDSA не нужен: подписи Sparkle там нет
   "$SPARKLE_BIN/generate_keys" --account "$SPARKLE_ACCOUNT" -p >/dev/null 2>&1 \
     || die "нет ключа EdDSA \"$SPARKLE_ACCOUNT\" в связке ключей: $SPARKLE_BIN/generate_keys --account $SPARKLE_ACCOUNT"
@@ -234,6 +238,10 @@ fi
   || /usr/libexec/PlistBuddy -c "Add :SURequireSignedFeed bool true" "$INFO"
 [ "$(/usr/libexec/PlistBuddy -c 'Print :SURequireSignedFeed' "$INFO")" = true ] || die "SURequireSignedFeed не включился"
 echo "SUFeedURL: $(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$INFO"), SURequireSignedFeed: true"
+# Пакет .mcpb несёт версию выпуска (bundle.sh собрал его с версией из репозитория); копия — рядом с .dmg.
+python3 -I "$ROOT/scripts/build-mcpb.py" --version "$VERSION" \
+  --out "$APP/Contents/Resources/integrations/claude-desktop/Mostik.mcpb" || die "не собрался Mostik.mcpb"
+cp "$APP/Contents/Resources/integrations/claude-desktop/Mostik.mcpb" "$OUT/Mostik-$VERSION.mcpb"
 
 # --- 2. Подпись изнутри наружу (scripts/sign-app.sh): Python, .so, Sparkle XPC, фреймворк, приложение.
 step "Подпись ($IDENTITY)"

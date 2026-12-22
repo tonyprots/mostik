@@ -1,0 +1,33 @@
+#!/bin/bash
+# Запуск MCP-сервера Mostik из пакета .mcpb для Claude Desktop (решение 9, волна 5).
+#
+# Claude Desktop распаковывает пакет в свою папку расширений, поэтому путь до приложения
+# пакет не знает: ищем Mostik.app в привычных местах и запускаем его CLI только на чтение.
+# Spotlight (mdfind) не спрашиваем: он находит и старые копии в архивах и загрузках.
+# Чужое приложение под тем же именем не запускаем — сверяем bundle id.
+# Первый аргумент — путь к Mostik.app из настройки расширения (может быть пустым).
+set -u
+
+bundle_id="app.mostik.mac"
+
+pick() {
+  local app="$1"
+  [ -n "$app" ] || return 1
+  app="${app%/}"
+  local cli="$app/Contents/Resources/bin/mostik"
+  [ -x "$cli" ] || return 1
+  local id
+  id="$(/usr/bin/plutil -extract CFBundleIdentifier raw -o - "$app/Contents/Info.plist" 2>/dev/null || true)"
+  [ "$id" = "$bundle_id" ] || return 1
+  exec "$cli" mcp --read-only
+}
+
+# MOSTIK_APP_DIRS — список папок через «:» для тестов; по умолчанию /Applications и ~/Applications.
+pick "${1:-}"
+IFS=: read -r -a dirs <<< "${MOSTIK_APP_DIRS:-/Applications:$HOME/Applications}"
+for dir in "${dirs[@]}"; do
+  pick "$dir/Mostik.app"
+done
+
+echo "Mostik.app not found in /Applications or ~/Applications. Install Mostik or set its path in the extension settings." >&2
+exit 1

@@ -20,6 +20,7 @@ Mostik.app самодостаточен: внутри лежат свой Python
 | `audio_transcription` и `transcribe.py` | `Contents/Resources/engine/vendor_transcriber` | 0,5 МБ без байткода |
 | Бинарник приложения (без отладочной карты) | `Contents/MacOS/Mostik` | 13 МБ |
 | Sparkle | `Contents/Frameworks` | 2,9 МБ |
+| Реестр селекторов окон ВКС (`docs/call-selectors.md`) | `Contents/Resources/call-selectors.json` | 6 КБ |
 
 Около 110 МБ из этого — заранее собранный байткод (`.pyc`). Без него бандл весит 486 МБ,
 но тогда Python при первом запуске пишет `__pycache__` внутрь .app и ломает печать подписи.

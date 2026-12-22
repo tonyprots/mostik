@@ -1,0 +1,31 @@
+{
+  "name": "mostik",
+  "description": "Meeting brief and debrief from Mostik, the local dictation and meeting recorder: the mostik skill, the read-only meetings MCP server and the session-start hint (off until enabled in Mostik settings).",
+  "author": {
+    "name": "Mostik"
+  },
+  "license": "MIT",
+  "keywords": [
+    "meetings",
+    "transcripts",
+    "dictation",
+    "glossary"
+  ],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "Mostik",
+    "shortDescription": "Your meetings and glossary, read-only",
+    "longDescription": "Mostik records meetings and dictation on this Mac. The plugin gives Codex read-only access to meetings, transcripts, action items and the glossary through a local MCP server, plus the mostik skill for a brief before a meeting and a debrief after. Whatever Codex reads goes to OpenAI with your conversation.",
+    "developerName": "Mostik",
+    "category": "Productivity",
+    "capabilities": [
+      "Read"
+    ],
+    "defaultPrompt": [
+      "Brief me for my next meeting",
+      "What did we decide in my last meeting?"
+    ]
+  }
+}

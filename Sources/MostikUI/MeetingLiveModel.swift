@@ -24,6 +24,10 @@ public final class MeetingLiveModel: ObservableObject {
     @Published public var liveNote: String?
     /// «Только текст» для текущей (или следующей) записи: звук после расшифровки не сохранится.
     @Published public var textOnly = false
+    /// GAP-5: почему живая расшифровка стоит на паузе (нагрев, энергосбережение, батарея); nil — идёт.
+    @Published public var livePause: LivePause?
+    /// GAP-5: встречи без полной расшифровки (не удалась, отменена), у которых есть черновик по ходу встречи.
+    @Published public var drafts: Set<String> = []
 
     // MARK: W16 — продолжить
 
@@ -53,6 +57,8 @@ public final class MeetingLiveModel: ObservableObject {
     // MARK: Намерения
 
     public var onToggleTextOnly: () -> Void = {}
+    /// Открыть черновик по ходу встречи (`live-draft.md`) встречи с этим id.
+    public var onOpenDraft: (String) -> Void = { _ in }
     public var onContinue: (String) -> Void = { _ in }
     /// Прослушать `[start, end)`; `track` — `mic`/`system`, nil — обе дорожки.
     public var onPlay: (_ meeting: String, _ start: Double, _ end: Double, _ track: String?) -> Void = { _, _, _, _ in }

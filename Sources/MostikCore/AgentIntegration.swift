@@ -19,6 +19,16 @@ public struct AgentContextSettings: Codable, Equatable, Sendable {
     /// Имена участников встречи в подсказке агенту. По умолчанию выключено: агент отправляет
     /// свой контекст в облако своей модели, поэтому без явного выбора уходит только название встречи.
     public var includeAttendees: Bool = false
+    /// «Агент может предлагать действия» (G3+): MCP-инструменты `propose_*` ставят предложение в очередь,
+    /// решает человек в окне. По умолчанию выключено (решение Антона 2026-12-21). Видны в обычном режиме MCP
+    /// и в `--read-only --proposals` (так подключает приложение и плагин); с голым `--read-only` их нет.
+    public var proposals: Bool = false
+    /// Подсказки Мостика: бриф перед встречей календаря и лента предложений после встречи. Общий
+    /// выключатель; уведомления — только в рабочие часы и, если не разрешено, не по выходным.
+    public var hints: Bool = true
+    /// «Облачный ИИ для вопросов»: поле «Спросить» может уйти в облачный ИИ встреч, если действует
+    /// облачное согласие встреч. По умолчанию нет — отвечает локальная модель или только поиск.
+    public var askCloud: Bool = false
 
     public init() {}
 
@@ -32,6 +42,9 @@ public struct AgentContextSettings: Codable, Equatable, Sendable {
         workEnd = try c.decodeIfPresent(Int.self, forKey: .workEnd) ?? d.workEnd
         weekends = try c.decodeIfPresent(Bool.self, forKey: .weekends) ?? d.weekends
         includeAttendees = try c.decodeIfPresent(Bool.self, forKey: .includeAttendees) ?? d.includeAttendees
+        proposals = (try? c.decodeIfPresent(Bool.self, forKey: .proposals)) ?? d.proposals
+        hints = (try? c.decodeIfPresent(Bool.self, forKey: .hints)) ?? d.hints
+        askCloud = (try? c.decodeIfPresent(Bool.self, forKey: .askCloud)) ?? d.askCloud
     }
 }
 
@@ -52,6 +65,15 @@ public struct AgentInstallStep: Equatable, Sendable, Identifiable {
         case appendToml
         /// Команду выполняет пользователь сам — приложение её только показывает.
         case manual
+        /// Команду `claude …` или `codex …` запускает приложение (плагины, волна 5); `arguments` — argv без оболочки,
+        /// `path` — рабочая папка (для `claude mcp remove --scope local` — папка проекта) или пусто.
+        case runCommand
+        /// Папку переносят в копию (`content` — куда), не удаляют: прежний скилл при переходе на плагин.
+        case moveToBackup
+        /// Из JSON убирается только своя запись хука; прежний файл — в копию рядом.
+        case removeHook
+        /// Из TOML (`config.toml` Codex) убирается только блок MCP, записанный Mostik; прежний файл — в копию рядом.
+        case removeTomlBlock
     }
 
     public var kind: Kind
@@ -61,19 +83,27 @@ public struct AgentInstallStep: Equatable, Sendable, Identifiable {
     public var summary: String
     /// Что именно запишется (фрагмент) или команда для `manual`.
     public var preview: String
-    /// Для `writeFile` — полный текст файла.
+    /// Для `writeFile` — полный текст файла; для `moveToBackup` — куда перенести папку.
     public var content: String?
-    public var id: String { kind.rawValue + ":" + path + ":" + summary }
+    /// Для `runCommand` — аргументы `claude` (без самой программы).
+    public var arguments: [String]
+    public var id: String { kind.rawValue + ":" + path + ":" + summary + ":" + arguments.joined(separator: " ") }
 
-    public init(kind: Kind, path: String, summary: String, preview: String, content: String? = nil) {
+    public init(kind: Kind, path: String, summary: String, preview: String, content: String? = nil, arguments: [String] = []) {
         self.kind = kind; self.path = path; self.summary = summary; self.preview = preview; self.content = content
+        self.arguments = arguments
     }
 }
 
 public struct AgentInstallPlan: Equatable, Sendable {
     public var target: AgentTarget
     public var steps: [AgentInstallStep]
-    public init(target: AgentTarget, steps: [AgentInstallStep]) { self.target = target; self.steps = steps }
+    /// План «Отключить…»: снимает плагин, а не ставит. Признак ставит тот, кто строит план, — по шагам
+    /// его не угадать: переход Claude Code тоже может состоять из одних `mcp remove`.
+    public var removesPlugin: Bool
+    public init(target: AgentTarget, steps: [AgentInstallStep], removesPlugin: Bool = false) {
+        self.target = target; self.steps = steps; self.removesPlugin = removesPlugin
+    }
     /// Шаги, которые пишет приложение (без ручных).
     public var writes: [AgentInstallStep] { steps.filter { $0.kind != .manual } }
 }
@@ -105,12 +135,100 @@ public enum AgentIntegration {
         "\(shellQuote(cliPath)) \(hookMarker)"
     }
 
-    public static func claudeMCPCommand(cliPath: String) -> String {
-        "claude mcp add --scope user \(mcpName) -- \(shellQuote(cliPath)) mcp"
+    /// MCP по умолчанию только на чтение (`--read-only` прячет `add_note`): сервер ставится на уровне
+    /// пользователя и виден агенту в любом проекте, в том числе в чужом репозитории, где текст из кода
+    /// или расшифровки может подтолкнуть агента дописать заметку. Запись — по явному выбору.
+    ///
+    /// `--proposals` рядом с `--read-only` открывает только очередь предложений (`propose_*`), и то лишь
+    /// когда пользователь включил «Агент может предлагать действия»: без флага переключатель в приложении
+    /// ничего бы не включал (ревью). Данные встреч агент по-прежнему не меняет.
+    public static let readOnlyMCPArgs = ["mcp", "--read-only", "--proposals"]
+
+    public static func claudeMCPCommand(cliPath: String, writable: Bool = false) -> String {
+        "claude mcp add --scope user \(mcpName) -- \(shellQuote(cliPath)) mcp" + (writable ? "" : " --read-only --proposals")
     }
 
-    public static func codexMCPBlock(cliPath: String) -> String {
-        "[mcp_servers.\(mcpName)]\ncommand = \(tomlString(cliPath))\nargs = [\"mcp\"]\n"
+    public static func codexMCPBlock(cliPath: String, writable: Bool = false) -> String {
+        let args = writable ? "[\"mcp\"]" : "[\"mcp\", \"--read-only\", \"--proposals\"]"
+        return "[mcp_servers.\(mcpName)]\ncommand = \(tomlString(cliPath))\nargs = \(args)\n"
+    }
+
+    /// Увидит ли агент с такими аргументами MCP инструменты предложений: без `--read-only` или с `--proposals`.
+    public static func argsAllowProposals(_ args: [String]) -> Bool {
+        !args.contains("--read-only") || args.contains("--proposals")
+    }
+
+    /// Хоть одна регистрация Mostik в `~/.claude.json` видит предложения.
+    public static func claudeMCPProposals(_ data: Data?) -> Bool {
+        guard let data, let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
+        func entry(_ object: Any?) -> [String: Any]? {
+            ((object as? [String: Any])?["mcpServers"] as? [String: Any])?[mcpName] as? [String: Any]
+        }
+        let entries = ([entry(root)] + ((root["projects"] as? [String: Any]) ?? [:]).values.map(entry)).compactMap { $0 }
+        return entries.contains { argsAllowProposals((($0["args"] as? [Any]) ?? []).compactMap { $0 as? String }) }
+    }
+
+    /// Раздел `[mcp_servers.mostik]` в `config.toml` видит предложения.
+    public static func codexMCPProposals(_ toml: String) -> Bool {
+        var inSection = false
+        var found = false
+        var readOnly = false
+        var proposals = false
+        for line in toml.split(separator: "\n", omittingEmptySubsequences: false) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("[") {
+                inSection = trimmed == "[mcp_servers.\(mcpName)]" || trimmed == "[mcp_servers.\"\(mcpName)\"]"
+                found = found || inSection
+                continue
+            }
+            guard inSection, !trimmed.hasPrefix("#") else { continue }
+            if trimmed.contains("\"--read-only\"") { readOnly = true }
+            if trimmed.contains("\"--proposals\"") { proposals = true }
+        }
+        return found && (!readOnly || proposals)
+    }
+
+    /// Что агенту открыто по MCP: ничего, только чтение или чтение с записью заметок.
+    /// Запись — это регистрация без `--read-only`: её ставили прежние версии приложения
+    /// или пользователь убрал флаг сам. Приложение такую регистрацию не переписывает
+    /// (это мог быть осознанный выбор), а показывает, что запись открыта.
+    public enum MCPAccess: String, Sendable, Equatable {
+        case none, readOnly, writable
+    }
+
+    /// Регистрация MCP-сервера Mostik в `~/.claude.json`: на уровне пользователя
+    /// (`mcpServers.mostik`) или любого проекта (`projects.*.mcpServers.mostik`).
+    /// Хоть одна регистрация без `--read-only` — запись открыта.
+    public static func claudeMCPAccess(_ data: Data?) -> MCPAccess {
+        guard let data, let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return .none }
+        func entry(_ object: Any?) -> [String: Any]? {
+            ((object as? [String: Any])?["mcpServers"] as? [String: Any])?[mcpName] as? [String: Any]
+        }
+        let entries = ([entry(root)] + ((root["projects"] as? [String: Any]) ?? [:]).values.map(entry)).compactMap { $0 }
+        guard !entries.isEmpty else { return .none }
+        let readOnly = entries.allSatisfy { (($0["args"] as? [Any]) ?? []).contains { ($0 as? String) == "--read-only" } }
+        return readOnly ? .readOnly : .writable
+    }
+
+    /// Команду `claude mcp add` пользователь запускает сам — без этой проверки приложение
+    /// показывало «установлено», а у агента MCP не было.
+    public static func hasClaudeMCP(_ data: Data?) -> Bool { claudeMCPAccess(data) != .none }
+
+    /// Где Claude Code хранит регистрации MCP: `~/.claude.json`, а при `CLAUDE_CONFIG_DIR` —
+    /// `.claude.json` внутри этой папки. Приложение из Finder переменную обычно не видит,
+    /// поэтому проверяются оба места.
+    public static func claudeConfigFiles(home: URL, environment: [String: String]) -> [URL] {
+        var files = [home.appendingPathComponent(".claude.json")]
+        if let dir = environment["CLAUDE_CONFIG_DIR"], !dir.isEmpty {
+            let expanded = NSString(string: dir).expandingTildeInPath
+            files.insert(URL(fileURLWithPath: expanded).appendingPathComponent(".claude.json"), at: 0)
+        }
+        return files
+    }
+
+    /// Команда, чтобы закрыть запись у прежней регистрации Claude Code: удалить и добавить заново.
+    public static func claudeMCPReadOnlyFix(cliPath: String) -> String {
+        "claude mcp remove --scope user \(mcpName) && " + claudeMCPCommand(cliPath: cliPath)
     }
 
     static func tomlString(_ text: String) -> String {
@@ -137,14 +255,25 @@ public enum AgentIntegration {
     /// Агент (Claude Code, Codex) отправляет свой контекст в облако своей модели: всё, что Mostik
     /// отдал хуком или по MCP, уходит туда вместе с ним.
     public static func privacyNotice(includeAttendees: Bool) -> String {
+        // Одна настройка `includeAttendees` правит и подсказку хука, и ответы MCP о календаре
+        // (list_calendar_events, get_brief) — текст говорит про оба места.
         let hook = includeAttendees
-            ? UIText.pick("Подсказка на старте сессии выключена, пока вы её не включите. Включённая, она передаёт агенту название ближайшей встречи, имена её участников (их можно выключить в Настройках) и словарь проекта.",
-                          "The session-start hint stays off until you turn it on. When on, it gives the agent the title of the next meeting, its attendees’ names (you can turn attendees off in Settings) and the project glossary.")
-            : UIText.pick("Подсказка на старте сессии выключена, пока вы её не включите. Включённая, она передаёт агенту название ближайшей встречи и словарь проекта. Имена участников не передаются — их можно включить отдельно в Настройках.",
-                          "The session-start hint stays off until you turn it on. When on, it gives the agent the title of the next meeting and the project glossary. Attendees’ names are not sent — you can turn them on separately in Settings.")
+            ? UIText.pick("Подсказка на старте сессии выключена, пока вы её не включите. Включённая, она передаёт агенту название ближайшей встречи, имена её участников и словарь проекта. Имена участников из календаря получают и ответы MCP о календаре — список событий и справка перед встречей; выключается в Настройках одной строкой для обоих мест.",
+                          "The session-start hint stays off until you turn it on. When on, it gives the agent the title of the next meeting, its attendees’ names and the project glossary. Attendees’ names from the calendar also go into MCP calendar answers — the event list and the brief; one switch in Settings turns them off in both places.")
+            : UIText.pick("Подсказка на старте сессии выключена, пока вы её не включите. Включённая, она передаёт агенту название ближайшей встречи и словарь проекта. Имена участников предстоящих встреч из календаря не передаются ни в подсказке, ни в ответах MCP о календаре — агент видит только их число; включаются в Настройках. Скилл вызывает команду mostik с ключом --agent, и она следует той же настройке; без ключа команда показывает имена, а в прошлых встречах агенту видны имена говорящих и участников.",
+                          "The session-start hint stays off until you turn it on. When on, it gives the agent the title of the next meeting and the project glossary. Attendees’ names of upcoming meetings are not sent, neither in the hint nor in MCP calendar answers — the agent sees only how many there are; turn them on in Settings. The skill runs the mostik command with --agent, which follows the same setting; without it the command shows names, and in past meetings the agent sees speakers’ and attendees’ names.")
         return hook + " " + UIText.pick(
-            "По MCP и команде mostik агент сам читает встречи, расшифровки, календарь и участников, когда ему нужно. Всё это агент отправляет вместе со своим контекстом в облако своей модели (Anthropic для Claude Code, OpenAI для Codex) — Mostik это уже не контролирует.",
-            "Through MCP and the mostik command the agent reads meetings, transcripts, the calendar and attendees itself when it needs them. The agent sends all of it with its own context to its model’s cloud (Anthropic for Claude Code, OpenAI for Codex) — Mostik no longer controls that.")
+            "По MCP и команде mostik агент сам читает встречи и расшифровки с именами говорящих и события календаря, когда ему нужно. Всё это агент отправляет вместе со своим контекстом в облако своей модели (Anthropic для Claude Code, OpenAI для Codex) — Mostik это уже не контролирует.",
+            "Through MCP and the mostik command the agent reads meetings and transcripts with speaker names, and calendar events, itself when it needs them. The agent sends all of it with its own context to its model’s cloud (Anthropic for Claude Code, OpenAI for Codex) — Mostik no longer controls that.")
+    }
+
+    /// Пояснение к настройке «Имена участников встреч — агентам» (`agentContext.includeAttendees`).
+    /// Честно о границах: настройка правит хук, MCP о календаре и `mostik calendar|brief --agent` (так их
+    /// вызывает скилл); команда без ключа и прошлые встречи имена показывают — Mostik это не перекрывает.
+    public static func attendeesSettingDetails() -> String {
+        UIText.pick(
+            "Касается предстоящих встреч: подсказки на старте сессии, ответов MCP о календаре (список событий и справка перед встречей) и команды mostik с ключом --agent — так её вызывает скилл. Включено — агент получит имена участников из календаря и отправит их в облако своей модели вместе со своим контекстом. Выключено — агент видит только число участников. Прошлые встречи эта настройка не скрывает: в них агенту видны имена говорящих и участников. Команда mostik без ключа --agent показывает имена всегда, и проверить, кто её запустил, Mostik не может.",
+            "Applies to upcoming meetings: the session-start hint, MCP calendar answers (the event list and the meeting brief) and the mostik command with --agent, which is how the skill runs it. On — the agent gets attendees’ names from the calendar and sends them to its model’s cloud with its own context. Off — the agent sees only the number of attendees. Past meetings are not hidden by this setting: there the agent sees speakers’ and attendees’ names. The mostik command without --agent always shows names, and Mostik can’t tell who ran it.")
     }
 
     /// План установки. `home` — домашняя папка, `skill` — текст `SKILL.md` для этого агента.
@@ -234,16 +363,31 @@ public enum AgentIntegration {
         let text = toml ?? ""
         if hasCodexMCP(text) { return nil }
         var out = text
-        if !out.isEmpty && !out.hasSuffix("\n") { out += "\n" }
+        // По скалярам: у CRLF-файла последний символ — «\r\n», и `hasSuffix("\n")` его не видит.
+        if !out.isEmpty && out.unicodeScalars.last != "\n" { out += "\n" }
         if !out.isEmpty { out += "\n" }
         return out + "# Mostik: MCP-сервер встреч и словаря (добавлено приложением Mostik)\n" + codexMCPBlock(cliPath: cliPath)
     }
 
-    public static func hasCodexMCP(_ toml: String) -> Bool {
-        toml.split(separator: "\n", omittingEmptySubsequences: false).contains { line in
+    public static func hasCodexMCP(_ toml: String) -> Bool { codexMCPAccess(toml) != .none }
+
+    /// Раздел `[mcp_servers.mostik]` в `config.toml` и есть ли в нём флаг `--read-only`.
+    /// Строки раздела — до следующего заголовка `[...]`.
+    public static func codexMCPAccess(_ toml: String) -> MCPAccess {
+        var inSection = false
+        var found = false
+        var readOnly = false
+        for line in toml.split(separator: "\n", omittingEmptySubsequences: false) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            return trimmed == "[mcp_servers.\(mcpName)]" || trimmed == "[mcp_servers.\"\(mcpName)\"]"
+            if trimmed.hasPrefix("[") {
+                inSection = trimmed == "[mcp_servers.\(mcpName)]" || trimmed == "[mcp_servers.\"\(mcpName)\"]"
+                found = found || inSection
+                continue
+            }
+            // `args` бывает многострочным массивом: флаг ищем в любой строке раздела, кроме комментариев.
+            if inSection, !trimmed.hasPrefix("#"), trimmed.contains("\"--read-only\"") { readOnly = true }
         }
+        return found ? (readOnly ? .readOnly : .writable) : .none
     }
 
     /// Имя копии прежнего файла перед правкой: `settings.json.mostik-backup-20261011-1430`.

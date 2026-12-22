@@ -4,7 +4,8 @@ import Foundation
 /// в звонке. Клиент подписывает каждую реплику именем; движок сводит реплики с метками диаризации
 /// по времени и словам (`speaker_captions.py`). Сами субтитры не включаем и ничего не нажимаем.
 ///
-/// Где они в дереве (по открытому meeting-capture, MIT, и снимкам Zoom 7.2):
+/// Где они в дереве (по открытому meeting-capture, MIT, и снимкам Zoom 7.2); подписи и классы —
+/// в реестре `Resources/call-selectors.json` (`CallSelectors`):
 /// - Zoom — контейнер с `AXDescription` «Closed caption subtitles», строки `AXRow` → ячейки →
 ///   тексты [говорящий, текст…]; пока показывают экран, субтитров в дереве нет;
 /// - Teams — DOM-класс `fui-ChatMessageCompact__body`, тексты [говорящий, текст];
@@ -20,10 +21,11 @@ public enum CallCaptions {
 
     public enum Kind: String, Sendable { case zoom, meet, teams, slack }
 
-    public static let zoomContainer = "Closed caption subtitles"
-    static let meetContainer = "Captions"
-    static let teamsClass = "fui-ChatMessageCompact__body"
-    static let slackClass = "p-huddle_closed_caption_event__wrapper"
+    /// Подписи и классы — из реестра селекторов (`CallSelectors`, VKS-3), все языки сразу.
+    public static let zoomContainers = CallSelectors.current.values(CallSelectors.zoomCaptionsContainer)
+    public static let meetContainers = CallSelectors.current.values(CallSelectors.meetCaptionsContainer)
+    static let teamsClasses = CallSelectors.current.values(CallSelectors.teamsCaptions)
+    static let slackClasses = CallSelectors.current.values(CallSelectors.slackCaptions)
 
     /// Строки Zoom: тексты ячеек строки по порядку → реплика.
     public static func zoom(rows: [[String]]) -> [Caption] {
@@ -36,10 +38,10 @@ public enum CallCaptions {
         case .zoom: return nil
         case .meet: return meet(root)
         case .teams:
-            let bodies = root.all.filter { $0.has(teamsClass) }
+            let bodies = root.all.filter { node in teamsClasses.contains(where: node.has) }
             return bodies.isEmpty ? nil : bodies.compactMap { caption($0.longTexts) }
         case .slack:
-            let events = root.all.filter { $0.has(slackClass) }
+            let events = root.all.filter { node in slackClasses.contains(where: node.has) }
             return events.isEmpty ? nil : events.compactMap { caption($0.longTexts.filter { $0 != ":" }) }
         }
     }
@@ -54,7 +56,9 @@ public enum CallCaptions {
     }
 
     static func meet(_ root: WebCallSpeakers.Node) -> [Caption]? {
-        guard let container = root.all.first(where: { $0.label == meetContainer && !$0.children.isEmpty }) else { return nil }
+        guard let container = root.all.first(where: { node in
+            node.label.map { meetContainers.contains($0) } == true && !node.children.isEmpty
+        }) else { return nil }
         let blocks = container.children.map(\.longTexts)
         let isName = nameBlocks(blocks.indices.map { (lines: blocks[$0].count, height: container.children[$0].height ?? 0) })
         var result: [Caption] = []

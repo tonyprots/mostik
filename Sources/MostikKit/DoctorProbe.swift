@@ -20,6 +20,7 @@ public enum DoctorProbe {
         f.postEvents = CGPreflightPostEventAccess()
         f.systemAudio = Permissions.systemAudioGranted
         f.systemAudioSilent = Permissions.systemAudioSilent
+        f.screenCapture = Permissions.screenCaptureGranted
         f.holdKey = holdKey
         f.fnUsage = fnUsageType()
         f.keyGrabbers = runningKeyGrabbers()

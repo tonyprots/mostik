@@ -22,8 +22,9 @@ cd engine
 - `MOSTIK_MODELS_BASE_URL` — сервер моделей для загрузки по кнопке (по умолчанию huggingface.co);
 - `MOSTIK_IMPORT_TRANSCRIBER=0` — не забирать словари transcriber при первом запуске.
 
-Модели только из кэша Hugging Face, без сети: GigaAM v4 E2E (ru), Parakeet TDT v3
-(en), Silero VAD, Whisper Turbo MLX (проверяющая, отдельный процесс). Недостающее
+Модели только из кэша Hugging Face, без сети: основные — GigaAM v4 E2E (ru) и Whisper Turbo
+MLX (en, отдельный процесс); проверяющие — Whisper Turbo MLX (ru, тот же процесс) и Parakeet TDT v3
+(en); Silero VAD. Недостающее
 качается только командой `models_download` по кнопке в приложении (`model_store.py`,
 манифест `models_manifest.json` с размерами и SHA256, докачка через Range).
 
@@ -34,7 +35,7 @@ cd engine
 | `server.py` | цикл протокола, рабочая очередь с приоритетом, полоса встреч, уборка простоя |
 | `session.py` | сессия: буфер PCM, VAD по хвосту, окна, `final` |
 | `models.py` | пул моделей, загрузка один раз, выгрузка через 10 мин простоя |
-| `verifier_worker.py` | процесс Whisper Turbo MLX и клиент к нему, выгрузка через 3 мин |
+| `verifier_worker.py` | процессы проверяющих (Whisper Turbo MLX для ru, Parakeet TDT v3 для en) и клиент к ним, выгрузка через 3 мин |
 | `doubts.py` | сомнения: фильтр терминов, ранжирование, top-N, правки по канону |
 | `project_glossary.py` | словарь проекта из репозитория с кэшем по mtime |
 | `personal_glossary.py` | личный словарь, `remember` / `forget` / список, импорт из transcriber |
@@ -54,4 +55,7 @@ cd engine
 .venv/bin/python -m pytest tests -q -m "not slow"  # без настоящих моделей, секунды
 .venv/bin/python bench/run_bench.py --batch 0:5   # свои записи пачками, итог в bench/out/
 .venv/bin/python bench/run_bench.py --report      # сводка в bench/out/report.md
+.venv/bin/python bench/meeting_bench.py build     # стенд встреч: синтетические звонки (docs/bench-meetings.md)
+.venv/bin/python bench/meeting_bench.py run --variant none
+.venv/bin/python bench/echo_signal_bench.py         # эхо по сигналу: ветки REC-4 вне корпуса встреч
 ```

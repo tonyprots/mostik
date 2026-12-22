@@ -518,6 +518,8 @@ struct SettingsTab: View {
             ArchiveSettingsSection(model: model)
             FormDivider()
             MeetingAssistSettingsSection(model: model)  // П7: подсказки во время встречи
+            FormDivider()
+            AssistantSettingsSection(model: model, part: .meetings)  // бриф, предложения, облачный ответ
         }
         FormGroup(title: L("Управление записью", "Recording controls")) {
             MeetingLiveSettingsSection(model: model, part: .more)
@@ -561,6 +563,8 @@ struct SettingsTab: View {
 
     @ViewBuilder private var agentsPane: some View {
         AgentToolsSection(model: model, part: .connect)
+
+        AssistantSettingsSection(model: model, part: .agents)  // G3+: агент предлагает, человек решает
 
         AgentVoiceSection(model: model, part: .main)
 
@@ -613,6 +617,8 @@ struct SettingsTab: View {
                        isOn: bind(\.keepAudio))
             FormDivider()
             MeetingAudioRow(model: model)
+            FormDivider()
+            MeetingAudioStorageRow(model: model)  // REC-8: FLAC, компактно или WAV
         }
 
         FormGroup(title: L("Доступ", "Access")) {
@@ -628,7 +634,8 @@ struct SettingsTab: View {
                           model.permissions.screenRecording)
             FormDivider()
             permissionRow(.screenCapture, L("Запись экрана", "Screen Recording"),
-                          L("Для слайдов со встречи. Включается на каждую встречу.", "For meeting slides. Turned on per meeting."),
+                          L("Имена с плиток Телемоста, рамка говорящего в Zoom, слайды со встречи.",
+                            "Names from Telemost tiles, the Zoom speaker frame, meeting slides."),
                           model.permissions.screenCapture)
         }
 
@@ -901,8 +908,11 @@ struct PrivacyLedger: View {
                  hint ? (s.agentContext.includeAttendees
                          ? L("Название и участники — агенту на старте, он шлёт их в облако.", "Title and attendees go to the agent at start, and on to its cloud.")
                          : L("Название — агенту на старте, он шлёт его в облако.", "The title goes to the agent at start, and on to its cloud."))
-                      : L("Выключено: агенты не видят ваш календарь.", "Off: agents don’t see your calendar."),
-                 out: hint, pane: .agents)
+                      // По MCP календарь агент читает и без хука; имена участников — по той же настройке.
+                      : (s.agentContext.includeAttendees
+                         ? L("На старте — нет; подключённый по MCP агент видит календарь с именами участников.", "Not at start; an agent connected over MCP sees the calendar with attendees’ names.")
+                         : L("На старте — нет; подключённый по MCP агент видит календарь без имён участников.", "Not at start; an agent connected over MCP sees the calendar without attendees’ names.")),
+                 out: hint || s.agentContext.includeAttendees, pane: .agents)
             // Пока лента обновлений не задана, строки нет.
             if model.updatesConfigurable, let updates {
                 FormDivider()

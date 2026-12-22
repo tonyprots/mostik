@@ -5,7 +5,8 @@ import Foundation
 /// Zoom подписывает плитку участника в `AXDescription` строкой «Имя, Computer audio, active speaker»:
 /// имя — до состояния звука (в самом имени бывает запятая), дальше — состояние звука и пометка активного говорящего. Так читают
 /// имена Granola и открытый meeting-notes. Строки английского интерфейса подтверждены чужим кодом;
-/// русские — догадка до снятия дерева на живом звонке (`AXTreeDump`).
+/// русские — догадка до снятия дерева на живом звонке (`AXTreeDump`). Сами строки — в реестре
+/// `Resources/call-selectors.json` (`CallSelectors`).
 public enum ZoomSpeakers {
     public static let bundleID = "us.zoom.xos"
 
@@ -67,23 +68,21 @@ public enum ZoomSpeakers {
         return nil
     }
 
-    static let muteMeMarkers = ["mute my audio", "mute", "выключить звук", "выключить микрофон"]
-    static let unmuteMeMarkers = ["unmute my audio", "unmute", "включить звук", "включить микрофон"]
+    // Строки подписей — из реестра селекторов (`CallSelectors`, VKS-3): английские и русские вместе.
+    static let muteMeMarkers = CallSelectors.current.values(CallSelectors.zoomMuteMe)
+    static let unmuteMeMarkers = CallSelectors.current.values(CallSelectors.zoomUnmuteMe)
 
     /// Пометка «сейчас говорит».
-    static let activeMarkers = ["active speaker", "активный докладчик", "активный оратор", "говорит"]
+    static let activeMarkers = CallSelectors.current.values(CallSelectors.zoomActive)
     /// Состояние звука: по нему подпись узнаётся как плитка участника, а не кнопка.
-    static let audioMarkers = [
-        "computer audio", "no audio connected", "phone audio", "device audio", "telephone", "call me",
-        "звук компьютера", "звук не подключен", "звук не подключён", "звук телефона", "звук устройства", "телефон",
-    ]
+    static let audioMarkers = CallSelectors.current.values(CallSelectors.zoomAudio)
     /// Состояние микрофона в той же части подписи: «Computer audio muted / unmuted» (Zoom 7.2, проверено).
-    static let mutedMarkers = ["muted", "выключен", "выкл"]
-    static let unmutedMarkers = ["unmuted", "включен", "включён", "вкл"]
+    static let mutedMarkers = CallSelectors.current.values(CallSelectors.zoomMuted)
+    static let unmutedMarkers = CallSelectors.current.values(CallSelectors.zoomUnmuted)
     /// Своя плитка: Zoom дописывает к имени «(Me)» или «(Я)».
-    static let selfMarkers = ["(me)", "(я)"]
+    static let selfMarkers = CallSelectors.current.values(CallSelectors.zoomSelf)
     /// Роли в скобках — не часть имени.
-    static let roleMarkers = ["(host)", "(co-host)", "(guest)", "(организатор)", "(соорганизатор)", "(гость)"]
+    static let roleMarkers = CallSelectors.current.values(CallSelectors.zoomRole)
 
     static func key(_ name: String) -> String {
         name.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()

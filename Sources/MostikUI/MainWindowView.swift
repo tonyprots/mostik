@@ -89,12 +89,12 @@ public struct MainWindowView: View {
         .frame(maxWidth: .infinity)
         .overlay(alignment: .trailing) {
             Button { model.lookupScope = .archive } label: {
-                Image(systemName: "magnifyingglass")
+                Image(systemName: "text.bubble")
             }
             .buttonStyle(.mostik(.secondary, compact: true))
             .keyboardShortcut("k", modifiers: .command)
-            .accessibilityLabel(L("Найти реплику", "Find a transcript passage"))
-            .help(L("Найти реплику (⌘K)", "Find a transcript passage (⌘K)"))
+            .accessibilityLabel(L("Спросить про встречи", "Ask about your meetings"))
+            .help(L("Спросить про встречи (⌘K)", "Ask about your meetings (⌘K)"))
             .padding(.trailing, DS.Space.m)
         }
         .padding(.vertical, DS.Space.s)
@@ -220,6 +220,10 @@ struct HistoryRow: View {
                     .lineLimit(1)
                     .layoutPriority(1)
                 Spacer(minLength: 4)
+                if entry.isCancelled {
+                    // Решение 6: отменённая диктовка видна в истории, пока её можно вернуть.
+                    DoubtChip(text: L("отменена", "cancelled"), tone: Palette.inkSecondary)
+                }
                 if !entry.doubts.isEmpty {
                     DoubtChip(text: L("\(entry.doubts.count) под вопросом", "\(entry.doubts.count) unsure"),
                               tone: Palette.doubtStrong)
@@ -263,6 +267,7 @@ struct DictationDetail: View {
             VStack(alignment: .leading, spacing: DS.Space.l) {
                 VStack(alignment: .leading, spacing: DS.Space.xs) {
                     header
+                    cancelledNote
                     audioGoneNote
                 }
                 VStack(alignment: .leading, spacing: DS.Space.s) {
@@ -348,8 +353,15 @@ struct DictationDetail: View {
 
     /// «Копировать» — главное действие; «Распознать снова» — вторичное; редкое — в «…».
     /// «Запомнить написание» для слова без сомнений тоже там: у слов под вопросом своя «Запомнить».
+    /// Отменённая диктовка (решение 6): «Вставить» — главное, «Копировать», «Восстановить в историю».
     private var actions: some View {
         HStack(spacing: DS.Space.xs) {
+            if entry.isCancelled {
+                Button { model.onPasteEntry(entry) } label: {
+                    Label(L("Вставить", "Paste"), systemImage: "text.insert")
+                }
+                .buttonStyle(.mostik(.primary, compact: true))
+            }
             Button {
                 model.onCopy(insertedBody)
                 withAnimation(Motion.quick) { copied = true }
@@ -357,13 +369,21 @@ struct DictationDetail: View {
                 Label(copied ? L("Скопировано", "Copied") : L("Копировать", "Copy"),
                       systemImage: copied ? "checkmark" : "doc.on.doc")
             }
-            .buttonStyle(.mostik(.primary, compact: true))
-            Button { model.onRetranscribe(entry) } label: {
-                Label(L("Распознать снова", "Re-transcribe"), systemImage: "arrow.clockwise")
+            .buttonStyle(.mostik(entry.isCancelled ? .secondary : .primary, compact: true))
+            if !entry.isCancelled {
+                Button { model.onRetranscribe(entry) } label: {
+                    Label(L("Распознать снова", "Re-transcribe"), systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(.mostik(.secondary, compact: true))
+                .disabled(entry.audioPath == nil)
             }
-            .buttonStyle(.mostik(.secondary, compact: true))
-            .disabled(entry.audioPath == nil)
             MoreMenu(help: L("Ещё для диктовки", "More for this dictation")) {
+                if entry.isCancelled, entry.audioPath != nil {
+                    Button { model.onRetranscribe(entry) } label: {
+                        Label(L("Распознать снова", "Re-transcribe"), systemImage: "arrow.clockwise")
+                    }
+                    Divider()
+                }
                 Button {
                     withAnimation(Motion.quick) { model.glossaryLearning.spellingEntryID = entry.id }
                 } label: {
@@ -390,9 +410,27 @@ struct DictationDetail: View {
         }
     }
 
+    /// Отменённая диктовка: сколько ещё хранится и что с ней можно сделать.
+    @ViewBuilder private var cancelledNote: some View {
+        if entry.isCancelled {
+            VStack(alignment: .leading, spacing: DS.Space.xs) {
+            Text(L("Диктовка отменена. Текст хранится \(Fmt.days(min(model.settings.retentionDays, MostikSettings.cancelledDictationDays))) — вставьте, скопируйте или верните его в историю.",
+                   "Dictation cancelled. The text is kept for \(Fmt.days(min(model.settings.retentionDays, MostikSettings.cancelledDictationDays))) — paste it, copy it or restore it to history."))
+                .font(TType.caption)
+                .foregroundStyle(Palette.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { model.onRestoreEntry(entry) } label: {
+                Label(L("Восстановить в историю", "Restore to history"), systemImage: "arrow.uturn.backward")
+            }
+            .buttonStyle(.mostik(.secondary, compact: true))
+            .fixedSize()
+            }
+        }
+    }
+
     /// У неактивной кнопки macOS подсказку не показывает — причина словами под шапкой.
     @ViewBuilder private var audioGoneNote: some View {
-        if entry.audioPath == nil {
+        if entry.audioPath == nil, !entry.isCancelled {
             Text(model.settings.keepAudio
                  ? L("Распознать снова нельзя: звук хранится сутки, у этой записи его уже нет",
                      "Can’t re-transcribe: audio is kept for a day and this one’s is gone")
@@ -573,6 +611,7 @@ struct DictationDetail: View {
         return switch entry.outcome {
         case "inserted": L("вставлено", "inserted")
         case "cancelled": L("отменено", "cancelled")
+        case "restored": L("отменено, возвращено в историю", "cancelled, restored to history")
         case "command": L("действие голосом — черновик", "voice action — draft")
         case "undone": L("вставка отменена", "insertion undone")
         case "clipboard": L("в буфере обмена", "on the clipboard")
