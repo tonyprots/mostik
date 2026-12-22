@@ -4,7 +4,7 @@
 
 ## Где лежит и как загружается
 
-- Источник — `Resources/call-selectors.json` в репозитории. `scripts/bundle.sh` проверяет, что файл разбирается, и кладёт его в `Mostik.app/Contents/Resources/call-selectors.json`.
+- Источник — `Resources/call-selectors.json` в репозитории. `scripts/bundle.sh` проверяет его через `scripts/call-selectors-sync.py --check` и кладёт в `Mostik.app/Contents/Resources/call-selectors.json`. Скрипт применяет те же правила, что `CallSelectors.decode` (поля и номер схемы он читает из `CallSelectors.swift`), и сверяет встроенную копию. Если файл не проходит проверку или копия отстала, сборка останавливается. Что скрипт и `decode` отвергают одно и то же, проверяет тест `runCallSelectorsTests`.
 - Встроенная копия — `Sources/MostikCore/CallSelectorsBuiltIn.swift`, тот же текст. Её пишет `scripts/call-selectors-sync.py` (`--check` только сверяет), а тест `runCallSelectorsTests` проверяет, что копия совпадает с файлом.
 - При запуске `CallSelectors.current` читает файл бандла один раз. Если файла нет (запуск из `.build`, тесты) или он не прошёл проверку, работает встроенная копия, а в журнал пишется `call-selectors.json rejected` с причинами. Поведение при этом прежнее.
 - Какой набор использовался, видно в манифесте каждой встречи: `call_canary.selectors` (`version`, `schema_version`, `origin`: `bundle` или `built_in`). Подробнее — в `docs/meeting-folder.md`.
@@ -34,6 +34,7 @@
 - `selectors` — значения, которые не зависят от языка: DOM-классы и префиксы классов.
 - `locales.<язык>` — строки интерфейса на этом языке. `status`: `verified` — сняты с живого дерева или взяты из проверенного чужого кода; `unverified` — догадка по переводу; `empty` — строки не сняты, полей с данными нет. `source` и `note` — откуда значения и что сделать.
 - Язык интерфейса клиента Мостик не знает. Поэтому значения всех языков объединяются: сначала `selectors`, затем `en`, затем остальные языки по алфавиту, без повторов. Порядок важен для маркеров Zoom: разбор идёт по списку.
+- Почти все поля — списки «любой из»: подходит узел с любым значением. Исключение — `meet.name_slot_classes`: это один набор, и у подписи с именем должны быть **все** классы сразу. Если Meet сменил один класс, его заменяют в наборе, а не дописывают третьим: с лишним классом совпадений не будет совсем. Такие поля (`CallSelectors.Key.allOf`) допускаются только в `selectors`, в `locales` проверка их отвергает.
 
 Поля, которые читает код (`CallSelectors.keys`):
 
@@ -42,7 +43,7 @@
 | `zoom` | `captions_container` | `AXDescription` контейнера субтитров |
 | `zoom` | `mute_me`, `unmute_me` | Подпись своей кнопки микрофона (начало строки) |
 | `zoom` | `active`, `audio`, `muted`, `unmuted`, `self`, `role` | Части подписи плитки участника |
-| `meet` | `tile_class`, `name_slot_classes`, `signal_classes`, `speaking_classes` | DOM-классы плитки, подписи с именем и значка «говорит» |
+| `meet` | `tile_class`, `name_slot_classes`, `signal_classes`, `speaking_classes` | DOM-классы плитки, подписи с именем (все классы набора сразу) и значка «говорит» |
 | `meet` | `self`, `people_list`, `captions_container` | Пометка «(You)», подпись списка участников, подпись группы субтитров |
 | `telemost-web` | `speaking_class_prefix` | Префикс класса обводки говорящего |
 | `teams` | `captions_class` | DOM-класс реплики субтитров |

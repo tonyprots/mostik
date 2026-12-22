@@ -46,7 +46,7 @@ extension CallSelectors {
       }
     },
     "meet": {
-      "note": "Google Meet во вкладке Chromium: DOM-классы страницы (генерируются сборкой Meet и меняются с выкладками) и подписи.",
+      "note": "Google Meet во вкладке Chromium: DOM-классы страницы (генерируются сборкой Meet и меняются с выкладками) и подписи. name_slot_classes — не «любой из», а набор: у подписи с именем должны быть все классы сразу; сменившийся класс заменяют, а не дописывают, и в locales это поле не кладут.",
       "selectors": {
         "tile_class": ["oZRSLe"],
         "name_slot_classes": ["XEazBc", "adnwBd"],

@@ -3,8 +3,9 @@ import Foundation
 /// Что очередь встреч шлёт процессу движка (ARCH-6). `EngineClient` подписывается под этот договор
 /// в приложении; тесты подставляют поддельный движок.
 public protocol MeetingPipelineEngine: AnyObject {
-    /// Процесс движка жив: команда уйдёт ему сразу, а не будет ждать запуска.
-    var isRunning: Bool { get }
+    /// Номер живого процесса движка (не повторяется за жизнь приложения); nil — процесса нет и команда
+    /// `meeting` никуда не уйдёт. По номеру `engineRunning()` не шлёт задание второй раз тому же процессу.
+    var liveProcess: Int? { get }
     /// Команда `meeting`; ответ — id команды, по нему приходят `meeting_done` и `error`.
     func meeting(mic: URL, system: URL, outDir: URL, language: String, speakers: Int?,
                  marks: [MeetingMarkPayload], title: String?, attendees: [String], diarize: Bool) -> Int
@@ -27,12 +28,15 @@ public struct MeetingJob: Equatable {
     public var attempts: Int
     /// false — повтор после нехватки памяти: без модели голосов (R3a).
     public var diarize: Bool
+    /// Процесс движка, которому ушла последняя команда задания (`liveProcess`); nil — процесса не было.
+    public var process: Int?
 
     public init(command: Int, meeting: String, mic: URL, system: URL, outDir: URL, language: String,
-                marks: [MeetingMarkPayload], title: String?, attendees: [String], attempts: Int = 1, diarize: Bool = true) {
+                marks: [MeetingMarkPayload], title: String?, attendees: [String], attempts: Int = 1, diarize: Bool = true,
+                process: Int? = nil) {
         self.command = command; self.meeting = meeting; self.mic = mic; self.system = system; self.outDir = outDir
         self.language = language; self.marks = marks; self.title = title; self.attendees = attendees
-        self.attempts = attempts; self.diarize = diarize
+        self.attempts = attempts; self.diarize = diarize; self.process = process
     }
 }
 
@@ -125,12 +129,12 @@ public final class MeetingPipeline {
     public func enqueueRecorded(meeting: String, mic: URL, system: URL, outDir: URL, language: String,
                                 marks: [MeetingMarkPayload], title: String?, attendees: [String]) {
         update(meeting, .processing(UIText.pick("В очереди", "Queued"), progress: nil, clearFailure: false))
-        let live = engine().isRunning
+        let process = engine().liveProcess
         let command = engine().meeting(mic: mic, system: system, outDir: outDir, language: language, speakers: nil,
                                        marks: marks, title: title, attendees: attendees, diarize: true)
         queue.append(MeetingJob(command: command, meeting: meeting, mic: mic, system: system, outDir: outDir,
                                 language: language, marks: marks, title: title, attendees: attendees,
-                                attempts: MeetingRetryPolicy.initialAttempts(engineLive: live)))
+                                attempts: MeetingRetryPolicy.initialAttempts(engineLive: process != nil), process: process))
         // Движок окончательно не запустился — команда никуда не ушла, не держим «В очереди» вечно.
         failIfEngineDown()
     }
@@ -143,12 +147,12 @@ public final class MeetingPipeline {
         let mic = folder.appendingPathComponent("mic.wav")
         let system = folder.appendingPathComponent("system.wav")
         let marks = MeetingMarksFile.load(from: folder)  // пометки брошенной записи — с диска
-        let live = engine().isRunning
+        let process = engine().liveProcess
         let command = engine().meeting(mic: mic, system: system, outDir: folder, language: language, speakers: nil,
                                        marks: marks, title: title, attendees: [], diarize: true)
         queue.append(MeetingJob(command: command, meeting: id, mic: mic, system: system, outDir: folder,
                                 language: language, marks: marks, title: title, attendees: [],
-                                attempts: MeetingRetryPolicy.initialAttempts(engineLive: live)))
+                                attempts: MeetingRetryPolicy.initialAttempts(engineLive: process != nil), process: process))
         update(id, .processing(UIText.pick("Дорасшифровка", "Resuming"), progress: nil, clearFailure: false))
     }
 
@@ -164,12 +168,13 @@ public final class MeetingPipeline {
         let marks = failed?.marks ?? MeetingMarksFile.load(from: folder)
         let title = failed?.title ?? title
         let attendees = failed?.attendees ?? []
-        let live = engine().isRunning
+        let process = engine().liveProcess
         let command = engine().meeting(mic: mic, system: system, outDir: folder, language: language, speakers: nil,
                                        marks: marks, title: title, attendees: attendees, diarize: diarize)
         queue.append(MeetingJob(command: command, meeting: id, mic: mic, system: system, outDir: folder,
                                 language: language, marks: marks, title: title, attendees: attendees,
-                                attempts: MeetingRetryPolicy.initialAttempts(engineLive: live), diarize: diarize))
+                                attempts: MeetingRetryPolicy.initialAttempts(engineLive: process != nil), diarize: diarize,
+                                process: process))
         let label = diarize ? UIText.pick("В очереди", "Queued")
                             : UIText.pick("В очереди, без разделения по голосам", "Queued, without splitting by voice")
         update(id, .processing(label, progress: nil, clearFailure: true))
@@ -177,7 +182,7 @@ public final class MeetingPipeline {
     }
 
     private func failIfEngineDown() {
-        if let message = engineFailure(), !engine().isRunning { failAll(message) }
+        if let message = engineFailure(), engine().liveProcess == nil { failAll(message) }
     }
 
     // MARK: движок
@@ -192,10 +197,17 @@ public final class MeetingPipeline {
     /// Движок упал посреди расшифровки: процесс новый, его очередь встреч пуста — шлём заново.
     /// Один повтор: встреча, которая сама роняет движок, не должна гонять его по кругу.
     /// Задание, отданное, пока процесса не было, уходит здесь впервые и повтора не тратит (S7).
+    /// Задание, уже отданное этому процессу (поставлено между его запуском и доставкой `.running` на главный
+    /// поток), второй раз не шлём: иначе движок расшифровал бы встречу дважды и потратил бы её повтор.
     public func engineRunning() {
         guard !queue.isEmpty else { return }
+        let current = engine().liveProcess
         var kept: [MeetingJob] = []
         for var job in queue {
+            if let current, job.process == current {
+                kept.append(job)
+                continue
+            }
             // Отмена ждала ответа, а процесс сменился: новый о задании не знает — снимаем сами, не шлём заново.
             if cancelling.contains(job.meeting) {
                 dropCancelled(job)
@@ -207,6 +219,7 @@ public final class MeetingPipeline {
                 continue
             }
             job.attempts += 1
+            job.process = current
             job.command = engine().meeting(mic: job.mic, system: job.system, outDir: job.outDir,
                                            language: job.language, speakers: nil, marks: job.marks,
                                            title: job.title, attendees: job.attendees, diarize: job.diarize)

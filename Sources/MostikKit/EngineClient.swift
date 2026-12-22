@@ -72,6 +72,10 @@ public final class EngineClient: @unchecked Sendable {
     private var statusHandler: ((Status) -> Void)?
     private var lastStatus: Status = .stopped
     private var process: Process?
+    /// Номер процесса `process` (`liveProcess`), уникальный на всё приложение.
+    private var processSerial = 0
+    private static let serialLock = NSLock()
+    nonisolated(unsafe) private static var lastSerial = 0
     private var stdinHandle: FileHandle?
     private var logHandle: FileHandle?
     private var stdoutBuffer = Data()
@@ -100,6 +104,13 @@ public final class EngineClient: @unchecked Sendable {
     }
 
     public var isRunning: Bool { lock.withLock { process?.isRunning ?? false } }
+
+    /// Номер живого процесса движка; nil — процесса нет. Номера не повторяются ни между запусками,
+    /// ни между клиентами (плановый перезапуск создаёт новый `EngineClient`): по номеру очередь встреч
+    /// узнаёт, ушло ли задание уже тому процессу, о запуске которого пришёл `.running`.
+    public var liveProcess: Int? {
+        lock.withLock { process?.isRunning == true ? processSerial : nil }
+    }
 
     // MARK: процесс
 
@@ -206,6 +217,7 @@ public final class EngineClient: @unchecked Sendable {
                                      "Couldn’t start the engine: \(error.localizedDescription)"))
         }
         process = proc
+        processSerial = Self.serialLock.withLock { Self.lastSerial += 1; return Self.lastSerial }
         let stdin = inPipe.fileHandleForWriting
         stdinHandle = stdin
         stdoutBuffer.removeAll()

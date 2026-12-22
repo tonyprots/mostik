@@ -15,7 +15,14 @@ private final class FakeMeetingEngine: MeetingPipelineEngine {
         var language: String
     }
 
-    var isRunning = true
+    /// Номер живого процесса; `isRunning = true` и `relaunch()` — новый процесс с новым номером.
+    var liveProcess: Int? = 1
+    private var launches = 1
+    var isRunning: Bool {
+        get { liveProcess != nil }
+        set { if newValue { relaunch() } else { liveProcess = nil } }
+    }
+    func relaunch() { launches += 1; liveProcess = launches }
     var sent: [Sent] = []
     private var next = 100
     // `meetingCancel` идёт вне главного потока (async без изоляции): общие с ним поля — под замком.
@@ -37,9 +44,10 @@ private final class FakeMeetingEngine: MeetingPipelineEngine {
     }
 
     func meetingCancel(outDir: URL) async throws -> String? {
-        lock.lock(); defer { lock.unlock() }
-        cancelled.append(outDir)
-        return reply
+        lock.withLock {
+            cancelled.append(outDir)
+            return reply
+        }
     }
 }
 
@@ -222,14 +230,34 @@ func runMeetingPipelineTests() {
         check(Set(h.pipeline.queue.map(\.command)).isDisjoint(with: before), "у заданий новые id команд")
         equal(h.engine.sent.suffix(3).map(\.diarize), [true, true, false], "повтор помнит «без голосов»")
         // Повторное падение: встреча, которая сама роняет движок, по кругу не ходит.
+        h.engine.relaunch()
         h.pipeline.engineRunning()
         equal(h.pipeline.queuedMeetings, [b.lastPathComponent, c.lastPathComponent], "первая снята")
         equal(h.rows[a.lastPathComponent]?.state, "failed:Расшифровка прервалась из-за сбоя", "с понятной причиной")
         // Перезапуск затеяли мы (Настройки, «Проверка»): попытка возвращается.
         h.pipeline.engineRestartPlanned()
         equal(h.pipeline.queue.map(\.attempts), [1, 1], "плановый перезапуск не тратит попытку")
+        h.engine.relaunch()
         h.pipeline.engineRunning()
         equal(h.pipeline.queuedMeetings.count, 2, "обе ушли заново")
+        // Задание отдано новому процессу между его запуском и доставкой `.running` на главный поток:
+        // этому процессу второй раз не шлём и повтор после падения не тратим.
+        let race = PipelineHarness()
+        race.engine.isRunning = false
+        record(race, a)                 // процесса нет — задание ждёт запуска
+        race.engine.relaunch()          // процесс поднялся, `.running` ещё в пути
+        record(race, b)                 // ушло живому процессу сразу
+        let raced = race.pipeline.queue[1].command
+        race.pipeline.engineRunning()   // `.running` дошёл
+        equal(race.engine.sent.map(\.outDir), [a, b, a], "заново ушла только ждавшая встреча")
+        equal(race.pipeline.queue.map(\.attempts), [1, 1], "у отданной живому процессу повтор цел")
+        equal(race.pipeline.queue[1].command, raced, "id команды прежний: её meeting_done сопоставится")
+        // Тот процесс упал, поднялся следующий — теперь обе уходят заново, каждая со вторым заходом.
+        race.engine.relaunch()
+        race.pipeline.engineRunning()
+        equal(race.engine.sent.count, 5, "новому процессу — обе")
+        equal(race.pipeline.queue.map(\.attempts), [2, 2], "второй заход у обеих")
+
         // Пустая очередь — ничего не шлём.
         let empty = PipelineHarness()
         empty.pipeline.engineRunning()
@@ -313,6 +341,7 @@ func runMeetingPipelineTests() {
         h.pipeline.cancel(x.lastPathComponent)
         spin { !h.engine.cancels.isEmpty }
         let sent = h.engine.sent.count
+        h.engine.relaunch()
         h.pipeline.engineRunning()
         equal(h.engine.sent.count, sent + 1, "заново ушла только неотменяемая встреча")
         equal(h.engine.sent.last?.outDir, y, "это вторая встреча")

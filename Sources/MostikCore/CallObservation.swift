@@ -7,7 +7,9 @@ import Foundation
 /// Теперь кандидаты — приложения ВКС и браузеры, у которых идёт звук: держат микрофон или дольше
 /// `listenHold` выводят звук (слушатель вебинара). Порядок:
 /// 1. звонок, который выбрал детектор (`CallPrecedence`: известный клиент, браузер, похожее на звонок);
-/// 2. остальные по тому же порядку видов — известный клиент, затем браузер;
+/// 2. остальные по тому же порядку видов — известный клиент, затем браузер; слушатель Teams или Slack
+///    (`captionApps`) — после браузера: звук они выводят и без звонка (уведомления, голосовые, видео),
+///    а окно, из которого читаются только субтитры, не должно перебивать вебинар Meet во вкладке;
 /// 3. при равенстве — тот, кто держит микрофон;
 /// 4. дальше — порядок процессов Core Audio.
 /// Наблюдатель идёт по списку и берёт первое приложение, окно которого умеет читать: Telegram и
@@ -16,6 +18,25 @@ public enum CallObservation {
     /// Столько секунд подряд приложение выводит звук без микрофона — и это слушатель звонка, а не
     /// звук уведомления: иначе короткий звук простаивающего Zoom перетягивал бы цель с Meet.
     public static let listenHold: Double = 8
+
+    /// Приложения, из окна которых читаются только субтитры: новый Teams (WebView2) и Slack (Electron,
+    /// созвоны huddle). Признака звонка без микрофона у них нет — слушатель из них идёт после браузера.
+    public static let captionApps: [(prefix: String, kind: CallCaptions.Kind)] = [
+        ("com.microsoft.teams2", .teams), ("com.tinyspeck.slackmacgap", .slack),
+    ]
+
+    /// Почему приложение попало в список: звонок детектора, держит микрофон или только слушает
+    /// (выводит звук дольше `listenHold`). Слушатель — самый слабый признак: вкладку с заголовком
+    /// звонка и звук браузера из другой вкладки не отличить, поэтому канарейка пишет и это.
+    public enum Via: String, Equatable, Sendable {
+        case call, microphone, listener
+    }
+
+    public struct Pick: Equatable, Sendable {
+        public var bundleID: String
+        public var via: Via
+        public init(bundleID: String, via: Via) { self.bundleID = bundleID; self.via = via }
+    }
 
     /// Звуковой процесс известного приложения ВКС или браузера.
     public struct Candidate: Equatable, Sendable {
@@ -97,6 +118,11 @@ public enum CallObservation {
         /// Кандидаты по порядку выбора; на приложение — один bundle id (процесс с микрофоном, если есть).
         /// `detected` — bundle id звонка от детектора; nil — выбрать по тому же правилу из кандидатов.
         public mutating func rank(_ candidates: [Candidate], detected: String?, at t: Double) -> [String] {
+            ranked(candidates, detected: detected, at: t).map(\.bundleID)
+        }
+
+        /// То же, что `rank`, с причиной выбора каждого приложения.
+        public mutating func ranked(_ candidates: [Candidate], detected: String?, at t: Double) -> [Pick] {
             struct App { var bundleID: String; var family: String; var kind: CallPrecedence.Kind
                          var input: Bool; var output: Bool; var index: Int }
             var apps: [App] = []
@@ -117,8 +143,14 @@ public enum CallObservation {
             let eligible = apps.filter { app in
                 app.input || (since[app.family].map { t - $0 >= CallObservation.listenHold } ?? false)
             }
-            func kindRank(_ kind: CallPrecedence.Kind) -> Int {
-                switch kind { case .known: return 0; case .browser: return 1; case .generic: return 2 }
+            func kindRank(_ app: App, isCall: Bool) -> Int {
+                switch app.kind {
+                case .known:
+                    let captionsOnly = CallObservation.captionApps.contains { app.bundleID.hasPrefix($0.prefix) }
+                    return captionsOnly && !isCall && !app.input ? 2 : 0
+                case .browser: return 1
+                case .generic: return 3
+                }
             }
             // Приложение звонка — то, чьё семейство точнее всех покрывает bundle id звонка: Chrome Beta,
             // а не обычный Chrome, хотя `com.google.Chrome` — тоже префикс.
@@ -128,9 +160,11 @@ public enum CallObservation {
             }
             func key(_ app: App) -> (Int, Int, Int, Int) {
                 let isCall = callFamily == app.family
-                return (isCall ? 0 : 1, kindRank(app.kind), app.input ? 0 : 1, app.index)
+                return (isCall ? 0 : 1, kindRank(app, isCall: isCall), app.input ? 0 : 1, app.index)
             }
-            return eligible.sorted { key($0) < key($1) }.map(\.bundleID)
+            return eligible.sorted { key($0) < key($1) }.map { app in
+                Pick(bundleID: app.bundleID, via: callFamily == app.family ? .call : (app.input ? .microphone : .listener))
+            }
         }
     }
 }
@@ -142,6 +176,9 @@ public struct CallCanary: Equatable, Sendable {
     public struct Client: Equatable, Sendable {
         public var bundleID: String?
         public var version: String?
+        /// Почему наблюдатель взял это окно (`CallObservation.Via`): `listener` — звонка детектора и
+        /// микрофона нет, только звук. Ноль плиток у слушателя — скорее не звонок, а не сломанные селекторы.
+        public var via: String?
         /// Клиент реестра `CallSelectors`; nil — читатель не берёт строк из реестра (десктопный Телемост).
         public var selectorSet: String?
         /// Языки реестра, давшие значения этому клиенту.
@@ -183,10 +220,11 @@ public struct CallCanary: Equatable, Sendable {
     }
 
     /// Наблюдатель взялся за клиент: версия приложения и набор селекторов.
-    public mutating func attach(source: String, bundleID: String?, version: String?) {
+    public mutating func attach(source: String, bundleID: String?, version: String?, via: CallObservation.Via? = nil) {
         var client = clients[source] ?? Client()
         client.bundleID = bundleID ?? client.bundleID
         client.version = version ?? client.version
+        client.via = via?.rawValue ?? client.via
         let set = Self.selectorSet(source: source)
         client.selectorSet = set?.rawValue
         client.locales = set.map(selectors.locales) ?? []
@@ -235,6 +273,7 @@ public struct CallCanary: Equatable, Sendable {
             ]
             if let bundle = client.bundleID { value["bundle_id"] = bundle }
             if let version = client.version { value["version"] = version }
+            if let via = client.via { value["via"] = via }
             if let first = client.firstAt { value["first_at_seconds"] = (first * 100).rounded() / 100 }
             if let last = client.lastAt { value["last_at_seconds"] = (last * 100).rounded() / 100 }
             out[source] = value

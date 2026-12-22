@@ -192,10 +192,11 @@ final class CallSpeakerObserver {
             let detectedCall = detectedCall
             let box = orderBox
             queue.async { [weak self] in
-                let ranked = box.order.rank(MeetingDetector.observationCandidates(), detected: detectedCall(),
+                let ranked = box.order.ranked(MeetingDetector.observationCandidates(), detected: detectedCall(),
                                             at: ProcessInfo.processInfo.systemUptime)
-                let next = ranked.lazy.compactMap { Self.target(for: $0) }.first
-                let client = next.map { Self.clientInfo(pid: $0.pid) }
+                let picked = ranked.lazy.compactMap { pick in Self.target(for: pick.bundleID).map { ($0, pick.via) } }.first
+                let next = picked?.0
+                let client = picked.map { target, via in (info: Self.clientInfo(pid: target.pid), via: via) }
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         guard let self else { return }
@@ -354,9 +355,18 @@ final class CallSpeakerObserver {
     }
 
     /// Выбранное окно звонка → что читать. Приложение сменилось — прежний источник закрывается тишиной.
-    private func retarget(to next: Target?, client: (bundleID: String?, version: String?)?, at: Double) {
-        guard next != target else { return }
-        if let next, let client { canary.attach(source: next.source, bundleID: client.bundleID, version: client.version) }
+    private func retarget(to next: Target?, client: (info: (bundleID: String?, version: String?), via: CallObservation.Via)?,
+                          at: Double) {
+        guard next != target else {
+            // То же окно, но причина сменилась (слушатель → звонок детектора): канарейка пишет последнюю.
+            if let next, let client, canary.clients[next.source]?.via != client.via.rawValue {
+                canary.attach(source: next.source, bundleID: client.info.bundleID, version: client.info.version, via: client.via)
+            }
+            return
+        }
+        if let next, let client {
+            canary.attach(source: next.source, bundleID: client.info.bundleID, version: client.info.version, via: client.via)
+        }
         if let old = target, let at = elapsed() { observe(ZoomSpeakers.Snapshot(tiles: []), source: old.source, at: at) }
         if let old = target { finishCaptions(old.source) }
         frames.reset()  // плашки прежнего окна к новому не относятся
@@ -402,9 +412,7 @@ final class CallSpeakerObserver {
 
     nonisolated static let telemostBundleID = TelemostDesktop.bundleID
     /// Приложения, где читаем только субтитры: новый Teams (WebView2) и Slack (Electron, созвоны huddle).
-    nonisolated static let captionApps: [(String, CallCaptions.Kind)] = [
-        ("com.microsoft.teams2", .teams), ("com.tinyspeck.slackmacgap", .slack),
-    ]
+    nonisolated static let captionApps = CallObservation.captionApps
     /// Браузеры на Chromium: у них страница видна в Accessibility с DOM-классами. Safari и Firefox — нет.
     nonisolated static let chromiumBrowsers = [
         "com.google.Chrome", "com.google.Chrome.beta", "ru.yandex.desktop.yandex-browser", "company.thebrowser.Browser",

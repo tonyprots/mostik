@@ -3,6 +3,13 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English summary follows each release.
 
+## 0.1.12 — 2026-12-22
+
+- Встреча больше не уходит на расшифровку дважды, если движок перезапустился в момент отправки: раньше она расшифровывалась два раза, а повтор после сбоя сгорал.
+- Субтитры Teams или Slack, где вы только слушаете, больше не перебивают звонок Meet во вкладке браузера при выборе окна для «кто говорит».
+
+English: A meeting is no longer sent twice to the engine after a restart. Listen-only Teams or Slack windows no longer override a Meet call in the browser when picking the call window.
+
 ## 0.1.11 — 2026-12-22
 
 - Эхо собеседников из колонок вычитается из записи микрофона после встречи: их слова больше не попадают в ваши реплики. Если посреди встречи сменить вывод звука, запись следует за ним.

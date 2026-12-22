@@ -129,6 +129,13 @@ func runCallSelectorsTests() {
             json["clients"] = clients
         }).isEmpty, "неизвестный клиент пропускается")
         check(!problems(CallSelectors.decode(Data("[]".utf8), origin: .file)).isEmpty, "не объект")
+        // Набор «все классы сразу» живёт только в selectors: по языкам он дописывался бы и не совпадал.
+        check(problems(registry { json in locale(&json, "meet", "en") { entry in
+            var fields = entry["fields"] as! [String: Any]
+            fields["name_slot_classes"] = ["XEazBc"]
+            entry["fields"] = fields
+        } }).contains { $0.contains("meet.locales.en.fields.name_slot_classes: all-of field") }, "all-of поле в языке — ошибка")
+        check(CallSelectors.meetNameSlot.allOf && !CallSelectors.meetTile.allOf, "семантика полей Meet")
         // Новый язык дополняет значения после английского, порядок языков — en, затем по алфавиту.
         if case .success(let r) = registry({ json in
             locale(&json, "zoom", "de") { $0["status"] = "unverified"; $0["fields"] = ["active": ["aktiver sprecher"]] }
@@ -149,6 +156,57 @@ func runCallSelectorsTests() {
             check(p.messages.first?.hasPrefix("unreadable") == true)
         } else {
             check(false, "нет файла — ошибка")
+        }
+    }
+
+    // bundle.sh проверяет файл скриптом (scripts/call-selectors-sync.py): он должен отвергать то же, что decode.
+    do {
+        let script = root.appendingPathComponent("scripts/call-selectors-sync.py")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mostik-selectors-py-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func pythonAccepts(_ json: [String: Any]) -> Bool? {
+            let file = dir.appendingPathComponent("\(UUID().uuidString).json")
+            guard (try? JSONSerialization.data(withJSONObject: json).write(to: file)) != nil else { return nil }
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+            process.arguments = ["python3", "-I", script.path, "--validate", file.path]
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            guard (try? process.run()) != nil else { return nil }
+            process.waitUntilExit()
+            return process.terminationStatus == 0
+        }
+        let base = (try? JSONSerialization.jsonObject(with: Data(contentsOf: resource))) as? [String: Any] ?? [:]
+        let edits: [(String, (inout [String: Any]) -> Void)] = [
+            ("без правок", { _ in }),
+            ("маркер с заглавными", { json in locale(&json, "zoom", "en") { $0["fields"] = ["active": ["Active Speaker"]] } }),
+            ("опечатка в поле", { json in client(&json, "teams") { $0["selectors"] = ["captions_klass": ["x"]] } }),
+            ("поле без значений", { json in client(&json, "teams") { $0["selectors"] = [String: Any]() } }),
+            ("пробелы по краям", { json in locale(&json, "zoom", "en") { $0["fields"] = ["active": [" active speaker"]] } }),
+            ("пустой статус с данными", { json in locale(&json, "teams", "ru") { $0["fields"] = ["captions_class": ["x"]] } }),
+            ("язык без данных", { json in locale(&json, "zoom", "de") { $0["status"] = "verified" } }),
+            ("код языка", { json in locale(&json, "zoom", "DE") { $0["status"] = "empty" } }),
+            ("чужая схема", { $0["schema_version"] = 2 }),
+            ("all-of в языке", { json in locale(&json, "meet", "en") { entry in
+                var fields = entry["fields"] as! [String: Any]
+                fields["name_slot_classes"] = ["XEazBc"]
+                entry["fields"] = fields
+            } }),
+            ("неизвестный клиент", { json in
+                var clients = json["clients"] as! [String: Any]
+                clients["ktalk"] = ["selectors": ["tile": ["x"]]]
+                json["clients"] = clients
+            }),
+        ]
+        for (name, edit) in edits {
+            var json = base
+            edit(&json)
+            let swift = (try? JSONSerialization.data(withJSONObject: json)).map { data -> Bool in
+                if case .success = CallSelectors.decode(data, origin: .file) { return true }
+                return false
+            }
+            equal(pythonAccepts(json), swift, "скрипт bundle.sh и decode согласны: \(name)")
         }
     }
 
@@ -360,5 +418,47 @@ private func runCallReviewFixTests() {
         var both = CallObservation.Order()
         equal(both.rank([chromeMic, betaMic], detected: "com.google.Chrome.beta.helper", at: 0),
               ["com.google.Chrome.beta.helper", "com.google.Chrome.helper"])
+    }
+
+    // Вебинар Meet во вкладке без микрофона, рядом Teams или Slack просто выводит звук (уведомления,
+    // голосовое, видео): звонка у детектора нет, и окно субтитров не должно перебивать вкладку.
+    do {
+        typealias C = CallObservation.Candidate
+        let teamsOut = C(bundleID: "com.microsoft.teams2", family: "com.microsoft.teams2", kind: .known, input: false, output: true)
+        let slackOut = C(bundleID: "com.tinyspeck.slackmacgap.helper", family: "com.tinyspeck.slackmacgap", kind: .known,
+                         input: false, output: true)
+        let chromeOut = C(bundleID: "com.google.Chrome.helper", family: "com.google.Chrome", kind: .browser, input: false, output: true)
+        let zoomOut = C(bundleID: "us.zoom.xos", family: "us.zoom.", kind: .known, input: false, output: true)
+        var order = CallObservation.Order()
+        _ = order.ranked([teamsOut, slackOut, chromeOut, zoomOut], detected: nil, at: 0)
+        equal(order.ranked([teamsOut, slackOut, chromeOut, zoomOut], detected: nil, at: 9).map(\.bundleID),
+              ["us.zoom.xos", "com.google.Chrome.helper", "com.microsoft.teams2", "com.tinyspeck.slackmacgap.helper"],
+              "слушатели Teams и Slack — после браузера; Zoom-слушатель (вебинар в Zoom) — как раньше, первым")
+        check(order.ranked([teamsOut, chromeOut], detected: nil, at: 10).allSatisfy { $0.via == .listener }, "все — слушатели")
+        // Нет вкладки звонка — наблюдатель пропустит браузер и возьмёт Teams: вебинар в Teams без микрофона читается.
+        var teamsOnly = CallObservation.Order()
+        _ = teamsOnly.rank([teamsOut], detected: nil, at: 0)
+        equal(teamsOnly.rank([teamsOut], detected: nil, at: 9), ["com.microsoft.teams2"])
+        // Teams с микрофоном или звонок детектора в Teams — прежний порядок: известный клиент первым.
+        let teamsMic = C(bundleID: "com.microsoft.teams2", family: "com.microsoft.teams2", kind: .known, input: true, output: true)
+        var mic = CallObservation.Order()
+        _ = mic.ranked([chromeOut, teamsMic], detected: "ru.example.other", at: 0)
+        equal(mic.ranked([chromeOut, teamsMic], detected: "ru.example.other", at: 9),
+              [CallObservation.Pick(bundleID: "com.microsoft.teams2", via: .microphone),
+               CallObservation.Pick(bundleID: "com.google.Chrome.helper", via: .listener)])
+        var call = CallObservation.Order()
+        _ = call.ranked([chromeOut, teamsOut], detected: "com.microsoft.teams2", at: 0)
+        equal(call.ranked([chromeOut, teamsOut], detected: "com.microsoft.teams2", at: 9),
+              [CallObservation.Pick(bundleID: "com.microsoft.teams2", via: .call),
+               CallObservation.Pick(bundleID: "com.google.Chrome.helper", via: .listener)])
+
+        // Канарейка пишет, почему взято окно: ноль плиток у слушателя — не обязательно сломанные селекторы.
+        var canary = CallCanary(selectors: .builtIn)
+        canary.attach(source: "meet", bundleID: "com.google.Chrome", version: "131.0", via: .listener)
+        canary.attach(source: "meet", bundleID: nil, version: nil)
+        let meet = (canary.manifestValue["clients"] as? [String: [String: Any]])?["meet"]
+        equal(meet?["via"] as? String, "listener", "attach без причины прежнюю не стирает")
+        canary.attach(source: "meet", bundleID: nil, version: nil, via: .call)
+        equal((canary.manifestValue["clients"] as? [String: [String: Any]])?["meet"]?["via"] as? String, "call")
     }
 }

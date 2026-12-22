@@ -101,7 +101,7 @@ func runManifestSchemaTests() {
         ("черновик убран", ["live_draft": NSNull()]),
         ("канарейка селекторов", ["call_canary": { () -> [String: Any] in
             var canary = CallCanary()
-            canary.attach(source: "zoom", bundleID: "us.zoom.xos", version: "6.4.0 (100)")
+            canary.attach(source: "zoom", bundleID: "us.zoom.xos", version: "6.4.0 (100)", via: .microphone)
             canary.snapshot(source: "zoom", tiles: 3, active: false, frameTiles: 3, frameActive: true, captions: false, at: 1.5)
             canary.snapshot(source: "telemost-desktop", tiles: 0, active: false, captions: false, at: 2)
             canary.captionEvents(source: "zoom", count: 2)

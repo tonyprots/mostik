@@ -36,10 +36,10 @@ if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
   cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 fi
 # Реестр селекторов окон ВКС (VKS-3, docs/call-selectors.md): подписи и DOM-классы Zoom, Meet, Teams, Slack —
-# данные, а не код. Без файла приложение берёт встроенную копию; битый файл в бандл не кладём.
-python3 -I -c 'import json, sys; d = json.load(open(sys.argv[1])); assert d["schema_version"] and d["version"] and d["clients"]' \
-  "$ROOT/Resources/call-selectors.json" \
-  || { echo "bundle.sh: Resources/call-selectors.json не разбирается" >&2; exit 1; }
+# данные, а не код. Без файла приложение берёт встроенную копию. Файл, который приложение отвергнет
+# (те же правила, что `CallSelectors.decode`), или встроенная копия, отставшая от файла, сборку останавливают.
+python3 -I "$ROOT/scripts/call-selectors-sync.py" --check \
+  || { echo "bundle.sh: Resources/call-selectors.json не проходит проверку или встроенная копия отстала (scripts/call-selectors-sync.py)" >&2; exit 1; }
 cp "$ROOT/Resources/call-selectors.json" "$APP/Contents/Resources/call-selectors.json"
 
 # CLI для агентов (G1) и файлы скилла и хука (G4): обёртка находит движок как ../engine.

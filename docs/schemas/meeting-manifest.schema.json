@@ -92,6 +92,7 @@
             "properties": {
               "bundle_id": {"type": "string"},
               "version": {"type": "string", "description": "Версия приложения звонка; у вкладки — версия браузера."},
+              "via": {"enum": ["call", "microphone", "listener"], "description": "Почему взято окно (последняя причина): звонок детектора, держит микрофон или только выводит звук (слушатель)."},
               "selector_set": {"type": ["string", "null"], "description": "Клиент реестра селекторов; null — читатель строк из реестра не берёт (десктопный Телемост)."},
               "locales": {"type": "array", "items": {"type": "string"}},
               "snapshots": {"type": "integer", "minimum": 0, "description": "Сколько раз прочитано окно."},

@@ -12,6 +12,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bench"))
 
+# Стенд — инструмент разработки, scipy нужен только ему; в CI (requirements-test.txt) его нет.
+pytest.importorskip("scipy")
+
 from meetbench import reference, render, scenario, score  # noqa: E402
 
 

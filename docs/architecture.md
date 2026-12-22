@@ -45,7 +45,7 @@ MostikCore ──┬── MostikKit ──┐
 
 Зависимости очереди — за швами:
 
-- движок — протокол `MeetingPipelineEngine` (`isRunning`, `meeting`, `meetingCancel`); `EngineClient` подписан под него в `Sources/Mostik/MeetingPipelineWiring.swift`;
+- движок — протокол `MeetingPipelineEngine` (`liveProcess` — номер живого процесса, `meeting`, `meetingCancel`); `EngineClient` подписан под него в `Sources/Mostik/MeetingPipelineWiring.swift`;
 - строка встречи в интерфейсе — замыкание `update` с изменением `MeetingPipeline.Change`; что меняет каждое изменение, решает `Change.apply(to:progressLabel:)` в ядре над протоколом `MeetingPipelineRow`, под который `AppModel.MeetingItem` подписан в том же файле;
 - готовая расшифровка, список отменяемых встреч, статус «движок не поднимется», журнал — замыкания `transcriptDone`, `cancellableChanged`, `engineFailure`, `log`.
 

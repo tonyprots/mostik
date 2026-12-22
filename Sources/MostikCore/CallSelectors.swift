@@ -41,8 +41,12 @@ public struct CallSelectors: Equatable, Sendable {
         public let name: String
         /// Сравнивается со строкой в нижнем регистре — и в файле должно быть в нижнем.
         public let lowercase: Bool
-        public init(_ client: Client, _ name: String, lowercase: Bool = false) {
-            self.client = client; self.name = name; self.lowercase = lowercase
+        /// Значения — один набор «все сразу» (у узла должны быть все классы), а не список «любой из».
+        /// Такое поле живёт только в `selectors`: объединение по языкам дописало бы классы в набор,
+        /// и совпадений не стало бы вовсе. Сменился класс — его заменяют, а не дописывают.
+        public let allOf: Bool
+        public init(_ client: Client, _ name: String, lowercase: Bool = false, allOf: Bool = false) {
+            self.client = client; self.name = name; self.lowercase = lowercase; self.allOf = allOf
         }
         public var description: String { "\(client.rawValue).\(name)" }
     }
@@ -98,7 +102,7 @@ public struct CallSelectors: Equatable, Sendable {
     public static let zoomSelf = Key(.zoom, "self", lowercase: true)
     public static let zoomRole = Key(.zoom, "role", lowercase: true)
     public static let meetTile = Key(.meet, "tile_class")
-    public static let meetNameSlot = Key(.meet, "name_slot_classes")
+    public static let meetNameSlot = Key(.meet, "name_slot_classes", allOf: true)
     public static let meetSignal = Key(.meet, "signal_classes")
     public static let meetSpeaking = Key(.meet, "speaking_classes")
     public static let meetSelf = Key(.meet, "self", lowercase: true)
@@ -181,12 +185,13 @@ public struct CallSelectors: Equatable, Sendable {
             guard let client = Client(rawValue: name) else { continue }
             guard let object = raw as? [String: Any] else { problems.append("\(name): not an object"); continue }
             let fieldsOf = known[client] ?? [:]
-            func strings(_ value: Any?, _ path: String) -> [String: [String]] {
+            func strings(_ value: Any?, _ path: String, locale: Bool = false) -> [String: [String]] {
                 guard let value else { return [:] }
                 guard let dict = value as? [String: Any] else { problems.append("\(path): not an object"); return [:] }
                 var out: [String: [String]] = [:]
                 for (field, list) in dict {
                     guard let key = fieldsOf[field] else { problems.append("\(path).\(field): unknown field"); continue }
+                    if key.allOf, locale { problems.append("\(path).\(field): all-of field, allowed only in selectors"); continue }
                     guard let items = list as? [Any], items.allSatisfy({ $0 is String }) else {
                         problems.append("\(path).\(field): not a list of strings"); continue
                     }
@@ -216,7 +221,7 @@ public struct CallSelectors: Equatable, Sendable {
                     guard let statusText = locale["status"] as? String, let status = Status(rawValue: statusText) else {
                         problems.append("\(path).status: expected one of \(Status.allCases.map(\.rawValue))"); continue
                     }
-                    let fields = strings(locale["fields"], "\(path).fields")
+                    let fields = strings(locale["fields"], "\(path).fields", locale: true)
                     let filled = fields.values.contains { !$0.isEmpty }
                     if status == .empty, filled { problems.append("\(path): status empty, but fields have values") }
                     if status != .empty, !filled { problems.append("\(path): no values, status must be empty") }
