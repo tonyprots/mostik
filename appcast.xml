@@ -11,7 +11,7 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <!-- items -->
         <item>
             <title>Mostik 0.1.11</title>
-            <pubDate>Tue, 22 Dec 2026 01:51:23 GMT</pubDate>
+            <pubDate>Tue, 22 Dec 2026 02:41:47 GMT</pubDate>
             <sparkle:version>533</sparkle:version>
             <sparkle:shortVersionString>0.1.11</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
@@ -19,35 +19,25 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
             <enclosure url="https://github.com/tonyprots/mostik/releases/download/v0.1.11/Mostik-0.1.11.dmg" length="198142553" type="application/octet-stream" sparkle:edSignature="vADrh+yFfreyKq71y9+mxugk1JkLepZwZ2GsvoAyYTrbf8CE6IC1H8xajQGi6k4PnAPIYr3UIlHo6nARomzqAw==" />
         </item>
         <item>
-            <title>Mostik 0.1.6</title>
-            <pubDate>Fri, 20 Nov 2026 10:44:36 GMT</pubDate>
-            <sparkle:version>435</sparkle:version>
-            <sparkle:shortVersionString>0.1.6</sparkle:shortVersionString>
+            <title>Mostik 0.1.10</title>
+            <pubDate>Fri, 11 Dec 2026 00:02:59 GMT</pubDate>
+            <sparkle:version>447</sparkle:version>
+            <sparkle:shortVersionString>0.1.10</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
             <mostik:designatedRequirement>designated =&gt; identifier "app.mostik.mac" and certificate leaf = H"bb63a4c6a7b9af545dd12faeebd7b979dbd7c864"</mostik:designatedRequirement>
-            <enclosure url="https://github.com/tonyprots/mostik/releases/download/v0.1.6/Mostik-0.1.6.dmg" length="196157902" type="application/octet-stream" sparkle:edSignature="iFnhfSk4NVU/jG9CpmLahk42RNUCLjEWQANMsZKeC3MHGKe57AuB8pGr9igEvGvELT9DBbNE/DV2cjI/JWTVDg==" />
+            <enclosure url="https://github.com/tonyprots/mostik/releases/download/v0.1.10/Mostik-0.1.10.dmg" length="197072658" type="application/octet-stream" sparkle:edSignature="JTOYXWG/uZRRScAMpfJe9cfWZlFQR6p/Pn5+gU5YUFbp1UP2m3rUKDMuc/OwRncEeIZB6XElYLbyB25AJ31mCg==" />
         </item>
         <item>
-            <title>Mostik 0.1.5</title>
-            <pubDate>Fri, 20 Nov 2026 10:09:56 GMT</pubDate>
-            <sparkle:version>431</sparkle:version>
-            <sparkle:shortVersionString>0.1.5</sparkle:shortVersionString>
+            <title>Mostik 0.1.9</title>
+            <pubDate>Thu, 10 Dec 2026 23:22:45 GMT</pubDate>
+            <sparkle:version>445</sparkle:version>
+            <sparkle:shortVersionString>0.1.9</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
             <mostik:designatedRequirement>designated =&gt; identifier "app.mostik.mac" and certificate leaf = H"bb63a4c6a7b9af545dd12faeebd7b979dbd7c864"</mostik:designatedRequirement>
-            <enclosure url="https://github.com/tonyprots/mostik/releases/download/v0.1.5/Mostik-0.1.5.dmg" length="196061311" type="application/octet-stream" sparkle:edSignature="fsPayssuX5fg+HMx+9dWPQ/x9jh9OJDAqsjHihyoLOHQbhNqDhdBDvL7G2k0wJ5DvyrI+c0j1wS1MGm31MrmAA==" />
-        </item>
-        <item>
-            <title>Mostik 0.1.4</title>
-            <pubDate>Sun, 15 Nov 2026 00:21:00 GMT</pubDate>
-            <sparkle:version>421</sparkle:version>
-            <sparkle:shortVersionString>0.1.4</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
-            <mostik:designatedRequirement>designated =&gt; identifier "app.mostik.mac" and certificate leaf = H"bb63a4c6a7b9af545dd12faeebd7b979dbd7c864"</mostik:designatedRequirement>
-            <enclosure url="https://github.com/tonyprots/mostik/releases/download/v0.1.4/Mostik-0.1.4.dmg" length="196012993" type="application/octet-stream" sparkle:edSignature="c8SHm8OA68Hsr+TM5l1Lh/NTHAIq5qZTt3tTJn9I1U0QfhurWzLdbJLJ0NzyRv788q4pk03iTSCIAsbPaRTgBA=="></enclosure>
+            <enclosure url="https://github.com/tonyprots/mostik/releases/download/v0.1.9/Mostik-0.1.9.dmg" length="197052667" type="application/octet-stream" sparkle:edSignature="80mXs7NPPHjRjuDI2HbFk/j+E0GrNCvowT4tuFVLg0/ncuxIxlzGhJMKGsLMR314ktefwkntLY2aIdvC09LBDQ=="></enclosure>
         </item>
     </channel>
-</rss>
-<!-- sparkle-signatures:
-edSignature: MDmvM7wqTYxud5nOhRO7chstMxxrcsvo5spt1hPnLlPGMs5vfWLR64iLlAPMP8EVqHmsCDpGKvL4d9JesUUJBg==
-length: 4345
+</rss><!-- sparkle-signatures:
+edSignature: kxsc3sWB3TTemqUGxE7ciOnjl0hawhqBeuKViMyQAIpYnWP+pdDHZsd6Q/EFV6KbQlpIA0qahR+A80mmhY6wCw==
+length: 3555
 -->
