@@ -832,17 +832,13 @@ final class AppController {
         micStartShown = false
         micStartedAt = Perf.now
         micStartTask = Task { [weak self] in
-            var shown = MicStartWatch.Stage.quiet
+            var progress = MicStartWatch.Progress(at: Perf.now)
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 200_000_000)
                 guard !Task.isCancelled, let self, self.session?.id == id, !self.micHeard,
                       case .recording = self.machine.state else { return }
                 // На паузе звук и не должен идти.
-                if self.model.dictationPaused { continue }
-                let stage = MicStartWatch.stage(after: Perf.now - self.micStartedAt)
-                guard stage != shown else { continue }
-                shown = stage
-                self.micStartStage(stage)
+                if let stage = progress.tick(at: Perf.now, paused: self.model.dictationPaused) { self.micStartStage(stage) }
             }
         }
     }
@@ -871,7 +867,10 @@ final class AppController {
             guard let self else { return }
             self.replacingRecorder = false
             // Пока создавали, старый ответил, запись закрывается или микрофон занят голосовой правкой.
-            guard !self.recorderReady, self.closingAudio == nil, !self.voiceEdit.isActive else { return }
+            // «Запустился», но звука не дал — тоже меняем.
+            var silent = false
+            if case .recording = self.machine.state { silent = !self.micHeard }
+            guard !self.recorderReady || silent, self.closingAudio == nil, !self.voiceEdit.isActive else { return }
             let stuck = self.recorder
             self.wireRecorder(fresh)
             self.recorder = fresh
@@ -880,7 +879,6 @@ final class AppController {
             self.updateWarm()
             AppLog.shared.event("mic", "recorder replaced: start hung")
             guard let current = self.session, let gate = self.startGate, case .recording = self.machine.state else { return }
-            self.recorderAttempt += 1
             let wav = self.paths.recordings.appendingPathComponent("\(current.id)-\(self.recorderAttempt).wav")
             self.session?.wav = wav
             fresh.onPCM = { pcm in gate.push(pcm) }
@@ -891,11 +889,14 @@ final class AppController {
     private func startRecorder(_ id: String, wav: URL) {
         let recorder = self.recorder
         recorderReady = false
+        recorderAttempt += 1
+        let attempt = recorderAttempt
         recorder.beginAsync(to: wav) { [weak self] error in
             DispatchQueue.main.async {
                 // Ответ брошенного рекордера к этой записи уже не относится.
                 guard let self, self.recorder === recorder else { return }
-                self.recorderReady = true
+                // Опоздавший ответ прошлой записи не значит, что вход готов для этой.
+                if self.recorderAttempt == attempt { self.recorderReady = true }
                 self.recorderStarted(id, error: error)
             }
         }
