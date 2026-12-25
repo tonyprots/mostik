@@ -1,10 +1,14 @@
 import SwiftUI
 import MostikCore
+import UniformTypeIdentifiers
 
 /// Вкладка «Встречи»: большая кнопка записи, список встреч, расшифровка по голосам.
 struct MeetingsTab: View {
     @ObservedObject var model: AppModel
     @State private var selectedID: String?
+    /// Над колонкой встреч держат файлы — подсветить место, куда их отпустить.
+    @State private var dropTargeted = false
+    @Environment(\.mostikSnapshot) private var snapshot
 
     init(model: AppModel, initial: String?) {
         self.model = model
@@ -18,6 +22,10 @@ struct MeetingsTab: View {
                 RecordPanel(model: model)
                     .padding(.horizontal, DS.Space.m)
                     .padding(.top, DS.Space.m)
+                    .padding(.bottom, DS.Space.xxs)
+                // Готовая запись с диска: диктофон, звонок, голосовое (импорт).
+                MeetingImportRow(model: model)
+                    .padding(.horizontal, DS.Space.m)
                     .padding(.bottom, DS.Space.s)
                 // Ближайшая встреча календаря: ссылка, повестка, заметка до встречи (M13, W2).
                 UpcomingSlot(model: model, extras: model.meetingExtras)
@@ -55,6 +63,23 @@ struct MeetingsTab: View {
                 }
             }
             .frame(width: 380)
+            // Файлы можно бросить на колонку встреч — тот же импорт, что «Открыть запись…».
+            // В снимке приёмника нет: ImageRenderer не рисует его и закрывает колонку заглушкой.
+            .modifier(MeetingImportDropTarget(enabled: !snapshot, targeted: $dropTargeted) { urls in
+                model.onImportMeetingFiles(urls)
+            })
+            .overlay {
+                if dropTargeted {
+                    RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous)
+                        .strokeBorder(Palette.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                        .background(Palette.accentSoft.opacity(0.5),
+                                    in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
+                        .overlay(Text(L("Отпустите — Mostik расшифрует запись", "Drop to transcribe the recording"))
+                            .font(TType.bodyStrong).foregroundStyle(Palette.ink))
+                        .padding(DS.Space.xs)
+                        .allowsHitTesting(false)
+                }
+            }
             Rectangle().fill(Palette.edge).frame(width: 1)
             Group {
                 if let meeting = model.meetings.first(where: { $0.id == selectedID }) {
@@ -188,6 +213,78 @@ struct RecordPanel: View {
         // «Только текст» задаётся в Настройках (D4); здесь — только состояние, без переключателя.
         guard model.settings.meetingLive.textOnlyDefault else { return base }
         return base + " " + L("Звук не сохранится, останется текст.", "Audio isn’t kept, only the text.")
+    }
+}
+
+/// «Открыть запись…» под кнопкой записи: импорт готового файла; под ней — итог последнего импорта.
+struct MeetingImportRow: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.xxs) {
+            Button { model.onPickMeetingFiles() } label: {
+                Label(L("Открыть запись…", "Open recording…"), systemImage: "square.and.arrow.down")
+            }
+            .buttonStyle(.mostik(.quiet, compact: true))
+            .help(L("Аудио или видео с диска: диктофон, запись звонка, голосовое. Файлы можно и перетащить в список встреч.",
+                    "Audio or video from disk: a voice memo, a call recording. You can also drop files onto the meetings list."))
+            if let note = model.meetingImportNote {
+                HStack(alignment: .firstTextBaseline, spacing: DS.Space.xs) {
+                    Text(note)
+                        .font(TType.callout)
+                        .foregroundStyle(Palette.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button { model.meetingImportNote = nil } label: {
+                        Image(systemName: "xmark").font(.system(size: 10, weight: .semibold))
+                            .frame(width: 24, height: 24).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Palette.inkTertiary)
+                    .help(L("Скрыть", "Dismiss"))
+                    .accessibilityLabel(L("Скрыть", "Dismiss"))
+                }
+                .padding(.horizontal, DS.Space.xxs)
+            }
+        }
+    }
+}
+
+/// Приём файлов, брошенных на колонку встреч.
+private struct MeetingImportDropTarget: ViewModifier {
+    let enabled: Bool
+    @Binding var targeted: Bool
+    let open: @MainActor ([URL]) -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
+                MeetingImportDrop.load(providers, open)
+                return !providers.isEmpty
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/// Файлы из перетаскивания: адреса приходят из `NSItemProvider` по одному, собираем все и отдаём разом.
+enum MeetingImportDrop {
+    static func load(_ providers: [NSItemProvider], _ done: @escaping @MainActor ([URL]) -> Void) {
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var urls: [URL] = []
+        for provider in providers where provider.canLoadObject(ofClass: URL.self) {
+            group.enter()
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                if let url, url.isFileURL { lock.withLock { urls.append(url) } }
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) {
+            let found = lock.withLock { urls }
+            MainActor.assumeIsolated { if !found.isEmpty { done(found) } }
+        }
     }
 }
 
@@ -437,10 +534,31 @@ struct MeetingDetail: View {
             .background(MeetingAIScrollDriver(ai: model.meetingAI, meeting: meeting.id, lines: lines, proxy: proxy))
             .task(id: meeting.id) { model.onShowMeetingDetails(meeting) }
             // Ссылка на реплику (подсказка встречи, архив): прокрутить к ней.
+            // Расшифровка идёт за звуком проигрывателя.
+            .background(MeetingPlayerScrollDriver(live: model.meetingLive, meeting: meeting.id, proxy: proxy))
             .onAppear { if let id = focusLine { proxy.scrollTo(id, anchor: .center) } }
             .onChange(of: focusLine) { _, id in if let id { proxy.scrollTo(id, anchor: .center) } }
             .onDisappear { if focusLine != nil { model.meetingFocus = nil } }
         }
+        // Проигрыватель встречи: звук целиком, связанный с текстом.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if meeting.state == .done && !snapshot {
+                MeetingPlayerBar(live: model.meetingLive, meeting: meeting.id)
+            }
+        }
+        .onAppear { preparePlayer() }
+        .onChange(of: meeting.id) { old, _ in
+            model.meetingLive.onPlayerClose(old)
+            preparePlayer()
+        }
+        .onChange(of: meeting.state) { _, _ in preparePlayer() }
+        .onDisappear { model.meetingLive.onPlayerClose(meeting.id) }
+    }
+
+    /// Готовая встреча: открыть её звук, чтобы показать полосу и таймкоды-кнопки.
+    private func preparePlayer() {
+        guard meeting.state == .done, !snapshot else { return }
+        model.meetingLive.onPlayerPrepare(meeting.id)
     }
 
     // MARK: Шапка: время, название, сведения; справа расшифровка и «…»
@@ -672,6 +790,9 @@ struct MeetingDetail: View {
                         .buttonStyle(.mostik(.quiet, compact: true))
                         .help(L("Выбрать реплики и сохранить отрывок: звук и текст", "Pick turns and save a clip: audio and text"))
                 }
+                if meeting.state == .done && clip == nil {
+                    SpeakerUndoButton(speakers: model.meetingSpeakers, meeting: meeting.id)
+                }
             }
             if let clip {
                 ClipBar(extras: model.meetingExtras, meeting: meeting.id, selected: clip.lines(in: lines)) {
@@ -700,6 +821,7 @@ struct MeetingDetail: View {
                             .meetingFocus(line.id == focusLine)
                             .meetingTurnHighlight(model.meetingAI, meeting: meeting.id, line: line.id)
                             .meetingTurnRepair(model.meetingLive, meeting: meeting.id, line: line)
+                            .meetingPlayingLine(model.meetingLive, meeting: meeting.id, line: line.id)
                             .id(line.id)
                     }
                 }
@@ -711,10 +833,9 @@ struct MeetingDetail: View {
         let index = speakers.firstIndex(of: line.speaker) ?? 0
         return HStack(alignment: .firstTextBaseline, spacing: DS.Space.s) {
             // Таймкоды вкладки — одной колонкой: 12 pt, моноширинные цифры, вторичный цвет (R3a).
-            Text(Fmt.clock(line.start))
-                .font(TType.figure(12, .regular))
-                .foregroundStyle(Palette.inkSecondary)
-                .frame(width: 40, alignment: .trailing)
+            // У готовой встречи со звуком таймкод — «Слушать с …» в проигрывателе.
+            MeetingTimecode(live: model.meetingLive, meeting: meeting.id, start: line.start,
+                            interactive: !snapshot && selectable && meeting.state == .done)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     StatusDot(color: Palette.speakers[index % Palette.speakers.count], size: 7)

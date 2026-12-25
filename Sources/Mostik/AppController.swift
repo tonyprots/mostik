@@ -180,6 +180,7 @@ final class AppController {
     private var glossaryLearning: GlossaryLearningController!
     /// Встреча по ходу записи и ремонт после (W10, W15–W20, W24, V6, A1) — `MeetingLiveController.swift`.
     private var meetingLive: MeetingLiveController!
+    private var meetingImport: MeetingImportController!
     /// Вопросы, подсказки и кадры окна звонка по ходу встречи (M19, M9, W26) — `MeetingAssistController.swift`.
     private var meetingAssist: MeetingAssistController!
     /// Лента предложений и тихие подсказки (G3+).
@@ -305,6 +306,10 @@ final class AppController {
             return (clock.elapsed(at: Date().timeIntervalSince1970), clock.isPaused)
         }
         meetingFolders.enqueue = { [weak self] folder, title in self?.enqueueMeeting(folder: folder, title: title) }
+        meetingImport = MeetingImportController(model: model, root: paths.meetings)
+        meetingImport.enqueue = { [weak self] folder, title in
+            self?.enqueueMeeting(folder: folder, title: title, imported: true)
+        }
         meetingAI.finished = { [weak self] id in self?.meetingFolders.summaryDone(meeting: id) }
         speakersController = SpeakersController(model: model, engine: { [unowned self] in self.engine })
         glossaryLearning = GlossaryLearningController(model: model, engine: { [unowned self] in self.engine })
@@ -348,6 +353,7 @@ final class AppController {
         // П10: данные и журналы — только владельцу (0700); склейки встреч после SIGKILL — прочь.
         StorageHygiene.secure([paths.root, MostikLogPaths.standard.root, MostikLogPaths.standard.crashes])
         StorageHygiene.cleanStaleTemp(in: FileManager.default.temporaryDirectory)
+        meetingImport.sweepStale()
         CrashReporter.install()
         AppLog.shared.event("app", "start \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)")
         MeetingFolder.lockLog = { AppLog.shared.error("meeting", $0) }  // ARCH-2: запись манифеста без замка — в лог
@@ -507,6 +513,27 @@ final class AppController {
                                  outcome: "cancelled", verifier: "off")
         _ = history.record(entry)
         AppLog.shared.event("app", "quit mid-dictation: audio kept")
+    }
+
+    /// Выход посреди записи, расшифровки или импорта встречи — сначала спросить (`QuitGuard`).
+    /// Выключение Mac не спрашиваем. Запись в обоих случаях закрывает `mayQuitAfterMeeting`; пока он ждёт
+    /// звуковое устройство, повторный ⌘Q второй раз не спрашивает.
+    func confirmQuit(systemQuit: Bool) -> Bool {
+        guard meetingQuitReply == nil else { return true }
+        let decision = QuitGuard.decide(recording: meetingRecorder != nil || meetingAudioChange != nil,
+                                        transcribing: meetingPipeline.queue.count,
+                                        importing: meetingImport.active, systemQuit: systemQuit)
+        guard case let .ask(question) = decision else { return true }
+        let copy = QuitGuard.copy(question)
+        let alert = NSAlert()
+        alert.messageText = copy.title
+        alert.informativeText = copy.message
+        alert.addButton(withTitle: copy.quit)
+        alert.addButton(withTitle: copy.stay).keyEquivalent = "\u{1b}"
+        MenuBarPanel.activateApp()
+        let quit = alert.runModal() == .alertFirstButtonReturn
+        AppLog.shared.event("app", quit ? "quit confirmed" : "quit cancelled")
+        return quit
     }
 
     // MARK: движок
@@ -2503,9 +2530,10 @@ final class AppController {
     }
 
     /// Брошенная встреча (M12): приложение упало посреди записи или до конца расшифровки — в очередь заново.
-    private func enqueueMeeting(folder: URL, title: String?) {
+    /// `imported` — готовая запись с диска: в строке «В очереди», а не «Дорасшифровка».
+    private func enqueueMeeting(folder: URL, title: String?, imported: Bool = false) {
         meetingPipeline.recover(folder: folder, title: title, language: model.settings.language,
-                                recordingID: recordingMeeting?.id)
+                                recordingID: recordingMeeting?.id, imported: imported)
     }
 
     /// Повтор после нехватки памяти на модели голосов (R3a): та же встреча, собеседники одним голосом.

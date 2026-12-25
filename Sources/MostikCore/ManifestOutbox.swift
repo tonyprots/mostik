@@ -59,6 +59,17 @@ public enum ManifestOutbox {
         return entry
     }
 
+    /// Патч только в журнал, без команды движку: папка ещё временная и сменит имя (`MeetingImport`).
+    /// Движок разберёт строку с первым `submit` по настоящей папке.
+    @discardableResult
+    public static func stage(_ folder: URL, _ patch: [String: Any], now: Date = Date()) -> Bool {
+        let object: [String: Any] = ["id": UUID().uuidString.lowercased(), "patch": patch, "replace": [String](),
+                                     "at": MeetingFolder.iso(now)]
+        guard JSONSerialization.isValidJSONObject(object),
+              let line = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) else { return false }
+        return append(folder, Entry(id: object["id"] as? String ?? "", line: line))
+    }
+
     /// Дописать строку под замком манифеста: движок вычёркивает строки под тем же замком.
     static func append(_ folder: URL, _ entry: Entry) -> Bool {
         MeetingFolder.withManifestLock(folder) {

@@ -60,8 +60,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.shutdown()
     }
 
+    /// Выход посреди записи или расшифровки встречи — вопрос; выключение Mac и выход из учётной
+    /// записи (`kAEQuitReason` в событии выхода) — без вопроса. Идущую запись закрываем до выхода.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        controller.mayQuitAfterMeeting { allow in sender.reply(toApplicationShouldTerminate: allow) } ? .terminateNow : .terminateLater
+        let reason = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: kAEQuitReason)
+        guard controller.confirmQuit(systemQuit: reason != nil) else { return .terminateCancel }
+        return controller.mayQuitAfterMeeting { allow in sender.reply(toApplicationShouldTerminate: allow) } ? .terminateNow : .terminateLater
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

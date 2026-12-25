@@ -5,10 +5,17 @@ English summary follows each release.
 
 ## Не выпущено
 
+### Диктовка
 - Короткая диктовка, отменённая по Esc, больше не пропадает: Мостик распознаёт её после отмены и кладёт в историю с пометкой «отменена», откуда текст можно скопировать. Раньше сохранялось только то, что успело распознаться до отмены.
 - Плашка снизу говорит, где искать отменённое: диктовку — в истории, запись встречи после отмены расшифровки — во «Встречах».
 
-English: A short dictation cancelled with Esc is no longer lost: it is transcribed after the cancel and kept in History, ready to copy. The pill now says where a cancelled dictation or meeting recording is.
+### Встречи
+- Проигрыватель под расшифровкой. Встречу можно слушать целиком: пауза, ±15 секунд, ползунок, скорость до 2× без «мультяшного» голоса. Таймкод реплики запускает звук с этого места, звучащая реплика подсвечена, и расшифровка прокручивается за ней. Прокрутку можно выключить кнопкой «Следить за текстом».
+- Импорт записей. «Открыть запись…» под кнопкой записи или перетаскивание файлов на список встреч: аудио или видео с диска (M4A, MP3, WAV, FLAC, OGG, MP4, MOV и другие) расшифровывается как обычная встреча, с разделением по голосам и сводкой. Несколько файлов встают в очередь. Из видео берётся только звук, исходник не меняется. WebM и MKV macOS не открывает — Mostik так и скажет.
+- «Отменить правку» у говорящих. Переименование, объединение и перенос реплики можно отменить по шагам, до 20 шагов назад, в том числе после перезапуска.
+- Вопрос при выходе. Если идёт запись, Mostik спрашивает «Остановить и выйти?», а если расшифровываются или импортируются встречи — предупреждает об этом. При выключении Mac вопроса нет: запись сохраняется и Mostik выходит.
+
+English: A short dictation cancelled with Esc is no longer lost: it is transcribed after the cancel and kept in History, ready to copy. The pill now says where a cancelled dictation or meeting recording is. Also a player under the transcript (seek, ±15 s, up to 2× without pitch change; click a timestamp to play from there, the current turn is highlighted and followed). Import audio or video files as meetings, by button or drag and drop, with a queue. Undo for speaker edits, up to 20 steps, survives restarts. Quitting during a recording or while meetings are processing now asks first.
 
 ## 0.1.12 — 2026-12-22
 

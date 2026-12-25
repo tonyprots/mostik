@@ -426,6 +426,11 @@ public final class AppModel: ObservableObject {
     /// Встречи, которые можно отменить сейчас (`MeetingCancel.cancellable`): кнопка не обещает отмену
     /// там, где задания ещё нет или отмена уже идёт.
     @Published public var cancellableMeetings: Set<String> = []
+    /// Импорт записей во «Встречи» (`MeetingImportController`): выбор в окне Finder и перетаскивание.
+    public var onPickMeetingFiles: () -> Void = {}
+    public var onImportMeetingFiles: ([URL]) -> Void = { _ in }
+    /// Итог импорта строкой под кнопкой: пропущенные файлы, причина отказа.
+    @Published public var meetingImportNote: String? = nil
     public var onQuit: () -> Void = {}
     public var onCheckForUpdates: () -> Void = {}
     /// «Записать голос» / «Остановить запись»: меню закрывает и фокус возвращает controller.
