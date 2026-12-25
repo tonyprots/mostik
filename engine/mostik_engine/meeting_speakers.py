@@ -120,10 +120,11 @@ def undo(folder: Path) -> dict[str, Any]:
 
 
 def _keep_event(folder: Path, document: dict[str, Any]) -> None:
-    """Название и событие календаря меняют не правкой говорящих: после отмены они остаются нынешними."""
+    """Название, событие календаря и пометки меняют не правкой говорящих: после отмены они остаются нынешними."""
     current = folder_contract.read_json(transcript_path(folder))
-    if isinstance(current, dict) and "title" in current:
-        document["title"] = current["title"]
+    for key in ("title", "marks"):
+        if isinstance(current, dict) and key in current:
+            document[key] = current[key]
     manifest = folder_contract.read_manifest(folder)
     if manifest is not None:
         folder_contract._sync_calendar_people(document, manifest)

@@ -59,6 +59,8 @@ public enum AudioFileImporter {
                         writer.append(data)
                     }
                 }
+                // Диск заполнился: дальше писать некуда, а обрезанная запись не должна сойти за целую.
+                if writer.failed { throw MeetingImport.Failure.notWritten }
                 if total > 0 {
                     let at = CMSampleBufferGetPresentationTimeStamp(buffer).seconds
                     let share = min(max(at / total, 0), 1)
@@ -71,6 +73,7 @@ public enum AudioFileImporter {
             throw error
         }
         writer.close()
+        guard !writer.failed else { throw MeetingImport.Failure.notWritten }
         guard reader.status == .completed else { throw failure(for: source, reader.error) }
         progress(1)
         let seconds = Double(writer.dataBytes) / Double(sampleRate * 2)

@@ -147,6 +147,20 @@ def test_undo_keeps_current_title(tmp_path):
     assert json.loads((folder / "transcript.json").read_text(encoding="utf-8"))["title"] == "Новое название"
 
 
+def test_undo_keeps_edited_mark(tmp_path):
+    folder = write_meeting(tmp_path / "m")
+    path = folder / "transcript.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["marks"] = [{"at": 1.0, "text": "старая пометка"}]
+    ms.save(folder, document)
+    ms.snapshot(folder)
+    document["marks"] = [{"at": 1.0, "text": "новая пометка"}]
+    ms.save(folder, document)
+    ms.undo(folder)
+    assert json.loads(path.read_text(encoding="utf-8"))["marks"][0]["text"] == "новая пометка"
+    assert "новая пометка" in (folder / "transcript.md").read_text(encoding="utf-8")
+
+
 def test_new_transcript_clears_undo(tmp_path):
     folder = write_meeting(tmp_path / "m")
     ms.snapshot(folder)

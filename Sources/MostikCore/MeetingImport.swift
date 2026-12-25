@@ -68,6 +68,7 @@ public enum MeetingImport {
         case unsupported(ext: String)
         case unreadable
         case tooShort
+        case notWritten
 
         public var text: String {
             switch self {
@@ -78,6 +79,9 @@ public enum MeetingImport {
                                    "macOS can’t open \(name) — save the recording as M4A, MP3 or WAV")
             case .unreadable: return UIText.pick("Файл не читается", "The file can’t be read")
             case .tooShort: return UIText.pick("Запись короче секунды", "The recording is under a second long")
+            case .notWritten:
+                return UIText.pick("Не удалось записать звук на диск — проверьте свободное место",
+                                   "Couldn’t write the audio to disk — check free space")
             }
         }
     }
