@@ -170,7 +170,7 @@ struct DictationTab: View {
                             .padding(.bottom, DS.Space.xxs)
                         ForEach(group.entries) { entry in
                             Button { selectedID = entry.id } label: {
-                                HistoryRow(entry: entry)
+                                HistoryRow(entry: entry, recognizing: model.recognizingCancelled.contains(entry.id))
                             }
                             .buttonStyle(RowButtonStyle(selected: entry.id == selectedID))
                         }
@@ -202,14 +202,21 @@ struct DictationTab: View {
     }
 }
 
+/// Отменённая диктовка без текста: ещё распознаётся или распознать не вышло. nil — текст есть.
+func cancelledPlaceholder(_ entry: HistoryEntry, recognizing: Bool) -> String? {
+    guard entry.isCancelled, entry.text.isEmpty else { return nil }
+    return recognizing ? L("Распознаю текст…", "Transcribing…") : L("Текст не распознан", "Not transcribed")
+}
+
 struct HistoryRow: View {
     let entry: HistoryEntry
+    var recognizing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(entry.text)
+            Text(cancelledPlaceholder(entry, recognizing: recognizing) ?? entry.text)
                 .font(TType.body)
-                .foregroundStyle(Palette.ink)
+                .foregroundStyle(entry.text.isEmpty ? Palette.inkSecondary : Palette.ink)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -271,6 +278,9 @@ struct DictationDetail: View {
                     audioGoneNote
                 }
                 VStack(alignment: .leading, spacing: DS.Space.s) {
+                    if let emptyCancelled {
+                        Text(emptyCancelled).font(TType.reading).foregroundStyle(Palette.inkSecondary)
+                    }
                     // SF 15, межстрочный ≈ 1,35: 18 pt своей строки + 2 pt.
                     // Щелчок по подсвеченному слову — к его строке в «Словах под вопросом».
                     DoubtHighlightedText(text: insertedBody, doubts: entry.doubts) { index in
@@ -342,6 +352,10 @@ struct DictationDetail: View {
     /// Текст записи; у старых записей агентам — без блока слов под вопросом, его больше не вставляем (C4).
     private var insertedBody: String { entry.agent ? DoubtResolution.legacyBody(inserted) : inserted }
 
+    private var emptyCancelled: String? {
+        cancelledPlaceholder(entry, recognizing: model.recognizingCancelled.contains(entry.id))
+    }
+
     /// Сырой текст модели — только если он отличается от вставленного.
     private var rawVersion: String? {
         guard let raw = entry.rawText?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
@@ -361,6 +375,7 @@ struct DictationDetail: View {
                     Label(L("Вставить", "Paste"), systemImage: "text.insert")
                 }
                 .buttonStyle(.mostik(.primary, compact: true))
+                .disabled(emptyCancelled != nil)
             }
             Button {
                 model.onCopy(insertedBody)
@@ -370,6 +385,7 @@ struct DictationDetail: View {
                       systemImage: copied ? "checkmark" : "doc.on.doc")
             }
             .buttonStyle(.mostik(entry.isCancelled ? .secondary : .primary, compact: true))
+            .disabled(emptyCancelled != nil)
             if !entry.isCancelled {
                 Button { model.onRetranscribe(entry) } label: {
                     Label(L("Распознать снова", "Re-transcribe"), systemImage: "arrow.clockwise")

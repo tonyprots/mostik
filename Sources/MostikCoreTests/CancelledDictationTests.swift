@@ -18,6 +18,16 @@ func runCancelledDictationTests() {
         equal(m.handle(.abort), [.abandonTranscription(session: "c1")], "Esc в расшифровке — как раньше, текст в историю")
     }
 
+    // Короткая диктовка без черновика: текст распознаётся после отмены, случайное нажатие следа не оставляет.
+    do {
+        check(CancelledDictation.keeps(draft: "", seconds: 1), "секунда речи без черновика — сохраняем")
+        check(!CancelledDictation.keeps(draft: " \n", seconds: 0.9), "⌥+буква — без следа")
+        check(CancelledDictation.keeps(draft: "слово", seconds: 0.5), "черновик есть — сохраняем всегда")
+        equal(CancelledDictation.outcome(recognized: "полный текст", current: "полный"), .update, "текст по файлу полнее черновика")
+        equal(CancelledDictation.outcome(recognized: " ", current: "черновик"), .keepText, "пустой итог черновик не затирает")
+        equal(CancelledDictation.outcome(recognized: "", current: ""), .drop, "тишина — в истории не остаётся")
+    }
+
     // История: отменённые живут не дольше своего срока, восстановленные — как обычные.
     do {
         let fm = FileManager.default

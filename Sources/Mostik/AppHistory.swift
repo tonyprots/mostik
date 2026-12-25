@@ -25,8 +25,7 @@ final class AppHistory {
 
     /// Esc принят до того, как Core Audio отдал хвост. Очередь хранения переживёт
     /// следующую диктовку, а flush при выходе дождётся закрытия именно этого WAV.
-    /// `keepAudio: false` — звук диктовок не хранится (Настройки): WAV удаляется, в истории только текст.
-    func recordCancelled(_ entry: HistoryEntry, after stop: RecordingStop, keepAudio: Bool = true,
+    func recordCancelled(_ entry: HistoryEntry, after stop: RecordingStop,
                          publish: @escaping @MainActor (HistoryEntry?, Bool) -> Void) {
         revision += 1
         io.async { [store] in
@@ -34,7 +33,7 @@ final class AppHistory {
             if saved.isCancelled, saved.cancelledAt == nil { saved.cancelledAt = Date() }
             if let file = stop.wait() {
                 saved.audioSeconds = file.seconds
-                if keepAudio { saved.audioPath = file.retryPath } else { try? FileManager.default.removeItem(at: file.url) }
+                saved.audioPath = file.retryPath
             }
             guard saved.audioPath != nil || !saved.text.isEmpty else {
                 DispatchQueue.main.async { publish(nil, false) }

@@ -3,6 +3,13 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English summary follows each release.
 
+## Не выпущено
+
+- Короткая диктовка, отменённая по Esc, больше не пропадает: Мостик распознаёт её после отмены и кладёт в историю с пометкой «отменена», откуда текст можно скопировать. Раньше сохранялось только то, что успело распознаться до отмены.
+- Плашка снизу говорит, где искать отменённое: диктовку — в истории, запись встречи после отмены расшифровки — во «Встречах».
+
+English: A short dictation cancelled with Esc is no longer lost: it is transcribed after the cancel and kept in History, ready to copy. The pill now says where a cancelled dictation or meeting recording is.
+
 ## 0.1.12 — 2026-12-22
 
 - Встреча больше не уходит на расшифровку дважды, если движок перезапустился в момент отправки: раньше она расшифровывалась два раза, а повтор после сбоя сгорал.

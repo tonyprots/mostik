@@ -170,6 +170,8 @@ public final class AppModel: ObservableObject {
     /// Потоковый черновик: запасной текст для истории, на экране не показывается — не публикуется.
     public var partialText: String = ""
     @Published public var history: [HistoryEntry] = []
+    /// Отменённые диктовки, чей текст ещё распознаётся по записи.
+    @Published public var recognizingCancelled: Set<String> = []
     @Published public var meetings: [MeetingItem] = [] {
         didSet { syncMenuMeeting() }
     }

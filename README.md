@@ -312,7 +312,7 @@ In `~/Library/Application Support/Mostik/`: history, meetings, glossaries and se
 |---|---|
 | Right ⌥ (hold) | Dictate while you hold it |
 | ⌥Space | Start or stop dictation without holding |
-| Esc | Cancel at any stage; within 3 s after a paste, restore the field |
+| Esc | Cancel at any stage; within 3 s after a paste, restore the field. A cancelled dictation stays in History for 7 days, ready to copy |
 | ⌃⌘Y | Next polish style |
 | ⌃⌘E | Translate the next dictation to English |
 | ⌃⌘J | Make the next dictation a task for an agent |
