@@ -114,6 +114,14 @@ public final class Recorder: @unchecked Sendable {
     /// Хвост записи: `end()` ждёт буфер, накрывающий момент отпускания клавиши (`TailDrain`).
     private var tail: TailDrain?
     private var tailSignal: DispatchSemaphore?
+    /// Вход ещё открыт после короткого тапа: второй тап двойного нажатия продолжит на нём (`lingerSeconds`).
+    private var lingerGeneration = 0
+    /// Сколько держать вход после первого тапа: чуть дольше паузы двойного нажатия (`DictationMachine.tapGap`).
+    static let lingerSeconds: TimeInterval = 0.6
+    /// Запуск завис, и приложение перешло на новый рекордер: этот молчит и закрывается, как только сможет.
+    private let abandonLock = NSLock()
+    private var abandonedFlag = false
+    private var abandoned: Bool { abandonLock.lock(); defer { abandonLock.unlock() }; return abandonedFlag }
 
     public init() {
         observe(engine)
@@ -213,7 +221,17 @@ public final class Recorder: @unchecked Sendable {
         }
     }
 
+    /// Запуск входа завис внутри Core Audio (2026-12-25: до 48 с), прервать его нельзя. Рекордер больше
+    /// не отдаёт ни звука, ни событий, новые записи не начинает, а зависшую закроет, когда система ответит.
+    public func abandon(file: URL?) {
+        abandonLock.lock(); abandonedFlag = true; abandonLock.unlock()
+        discardAsync(file: file)
+        setWarm(false)
+    }
+
     private func beginOnQueue(_ url: URL, sink: ((Data) -> Void)?) throws {
+        guard !abandoned else { throw CancellationError() }
+        lingerGeneration += 1
         guard Permissions.microphoneAuthorized else { throw RecorderError.notAuthorized }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         writer = try WAVWriter(url: url, sampleRate: Int(Recorder.sampleRate))
@@ -236,7 +254,10 @@ public final class Recorder: @unchecked Sendable {
             if staleProcessing || (current != nil && boundDevice != nil && boundDevice != current) { rebuildEngine() }
             do {
                 // Старый движок мог остаться привязан к ушедшему входу — вторая попытка на новом.
-                do { try startEngine() } catch { rebuildEngine(); try startEngine() }
+                do { try startEngine() } catch {
+                    guard !abandoned else { throw error }
+                    rebuildEngine(); try startEngine()
+                }
             } catch {
                 stopEngine()
                 recording = false; paused = false
@@ -269,7 +290,7 @@ public final class Recorder: @unchecked Sendable {
         queue.sync { tail = nil; tailSignal = nil }
     }
 
-    private func finish(drain: Bool) -> RecordingFile? {
+    private func finish(drain: Bool, linger: Bool = false) -> RecordingFile? {
         if drain, drainsTail { drainTail() }
         return queue.sync {
             guard recording, let writer else { return nil }
@@ -279,9 +300,21 @@ public final class Recorder: @unchecked Sendable {
             activePCM = nil
             writer.close()
             self.writer = nil
-            if !warmActive { stopEngine() }
+            if !warmActive {
+                if linger, engineRunning, !abandoned { stopAfterLinger() } else { stopEngine() }
+            }
             return RecordingFile(url: writer.url, seconds: Double(capturedBytes) / 2 / Recorder.sampleRate,
                                  complete: !writer.failed)
+        }
+    }
+
+    /// Второй запуск входа через доли секунды после остановки — лишний риск зависнуть: ждём второй тап.
+    private func stopAfterLinger() {
+        lingerGeneration += 1
+        let generation = lingerGeneration
+        queue.asyncAfter(deadline: .now() + Self.lingerSeconds) { [weak self] in
+            guard let self, self.lingerGeneration == generation, !self.recording, !self.warmActive else { return }
+            self.stopEngine()
         }
     }
 
@@ -290,7 +323,8 @@ public final class Recorder: @unchecked Sendable {
         operations.sync { discardOnQueue() }
     }
 
-    public func discardAsync(file expected: URL? = nil) {
+    /// `linger` — это мог быть первый тап двойного нажатия: вход закрывается чуть позже.
+    public func discardAsync(file expected: URL? = nil, linger: Bool = false) {
         operations.async {
             guard let expected else {
                 self.discardOnQueue()
@@ -299,7 +333,7 @@ public final class Recorder: @unchecked Sendable {
             // План может отклонить поле после закрытия WAV. Удаляем именно его,
             // даже если очередь уже закрыла файл или открыла следующую запись.
             if self.queue.sync(execute: { self.writer?.url == expected }) {
-                _ = self.finish(drain: false)
+                _ = self.finish(drain: false, linger: linger)
             }
             try? FileManager.default.removeItem(at: expected)
         }
@@ -339,6 +373,7 @@ public final class Recorder: @unchecked Sendable {
 
     private func startEngine() throws {
         if let fault = startFault?() { throw fault }
+        let began = Perf.now
         let input = engine.inputNode
         // Выбранный микрофон — только этому движку, до формата и тапа; системный вход не трогаем.
         let chosen = currentInput()
@@ -356,7 +391,19 @@ public final class Recorder: @unchecked Sendable {
             self?.process(buffer, at: when)
         }
         tapInstalled = true
+        let prepared = Perf.now
         engine.prepare()
+        let starting = Perf.now
+        defer {
+            // Где именно система задержала запуск: без этого причину зависаний не найти.
+            let total = Perf.now - began
+            if total >= 1 {
+                func ms(_ seconds: Double) -> Int { Int(seconds * 1000) }
+                let transport = chosen.map { String(describing: $0.transport) } ?? "none"
+                AppLog.shared.event("mic", "slow start \(ms(total)) ms: setup \(ms(prepared - began)) · prepare \(ms(starting - prepared))"
+                    + " · start \(ms(Perf.now - starting)) input=\(transport) processing=\(voiceProcessing) abandoned=\(abandoned)")
+            }
+        }
         try engine.start()
         engineRunning = true
         boundDevice = chosen?.device
@@ -371,7 +418,7 @@ public final class Recorder: @unchecked Sendable {
     private func startFailed(_ error: Error, _ what: String) {
         NSLog("Mostik recorder: \(what) failed: \(error)")
         stopEngine()
-        guard recording || warmActive else { return }
+        guard !abandoned, recording || warmActive else { return }
         guard let plan = retry.next() else {
             if recording, let writer {
                 troubleShown = true
@@ -413,6 +460,11 @@ public final class Recorder: @unchecked Sendable {
     /// Формат мог смениться и на том же устройстве, поэтому запущенный движок
     /// после уведомления всё равно пересобирает тап и конвертер.
     private func reconfigure(formatChanged: Bool = false) {
+        guard !abandoned else {
+            // Только закрыть; идущую запись закроет `discardAsync`.
+            if !recording { stopEngine() }
+            return
+        }
         // Выбранный микрофон закреплён: смена системного входа его не переключает (`MicChoice`).
         let input = currentInput()
         let authorized = Permissions.microphoneAuthorized
@@ -476,6 +528,7 @@ public final class Recorder: @unchecked Sendable {
         }
 
         queue.async {
+            if self.abandoned { return }
             if self.recording, self.paused {
                 self.onLevel?(0)
             } else if self.recording {

@@ -106,7 +106,7 @@ func runSecureDictationHistoryTests() {
     let begin = body("beginRecording"), plan = body("planRecording")
     check(begin.components(separatedBy: "SecureDictation.refusal(").count - 1 >= 1
           && (begin.range(of: "SecureDictation.refusal(")?.lowerBound ?? begin.endIndex)
-             < (begin.range(of: "recorder.begin")?.lowerBound ?? begin.startIndex),
+             < (begin.range(of: "startRecorder(")?.lowerBound ?? begin.startIndex),
           "Р4-4л: beginRecording проверяет поле пароля до записи")
     check((plan.range(of: "SecureDictation.refusal(")?.lowerBound ?? plan.endIndex)
              < (plan.range(of: "engine.startSession(")?.lowerBound ?? plan.startIndex),
