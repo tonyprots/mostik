@@ -23,7 +23,12 @@ from .models import log as _log
 from .replace_rules import apply_rules
 from .seams import join_windows
 
-from audio_transcription.fillers import fix_punctuation_spacing, foreign_only, strip_fillers  # noqa: E402
+from audio_transcription.fillers import (  # noqa: E402
+    fix_punctuation_spacing,
+    foreign_only,
+    strip_fillers,
+    strip_foreign_interjections,
+)
 from audio_transcription.glossary import GlossaryEntry  # noqa: E402
 from audio_transcription.models import Segment  # noqa: E402
 
@@ -692,9 +697,11 @@ class Session:
         glossary_fixes = []
         pack_of_segment: list[Pack] = []
         # До склейки: на стыке «Завтра.» + «Okay.» точка снимается, и паразит уже не отдельная фраза.
-        foreign = self._foreign_windows()
-        spoken = [("" if junk else strip_fillers(window.text, self.language)[0])
-                  for window, junk in zip(self.windows, foreign)]
+        # Русские филлеры здесь не трогаем: «5» + «мм.» — единица, и видно это только после склейки.
+        spoken = [window.text for window in self.windows]
+        if self.language == "ru":
+            spoken = ["" if junk else strip_foreign_interjections(text)[0]
+                      for text, junk in zip(spoken, self._foreign_windows())]
         for pack in self.packs:
             # Стыки окон без ложных точек: «у Acme. И у Globex» → «у Acme и у Globex».
             text = join_windows(spoken[i] for i in pack.windows if spoken[i])

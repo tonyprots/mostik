@@ -99,10 +99,10 @@ def foreign_only(parts: list[str], words: frozenset[str] = _FOREIGN_WORDS) -> li
     Соседи (ближайшие куски, которые сами не паразиты) должны быть русскими: внутри английской
     цитаты «Okay.» остаётся, как и диктовка, где кроме него ничего нет.
     """
+    parts = [_strip_tokens(part, _FOREIGN_SOUND)[0] for part in parts]  # «Mhm. Okay.» — тоже паразиты
     junk = [_is_foreign(part, words) for part in parts]
     # Сосед из одних звуков или паразитов ничего о языке речи не говорит — смотрим дальше него.
-    solid = [bool(rest.strip()) and not _is_foreign(rest)
-             for rest in (_strip_tokens(part, _FOREIGN_SOUND)[0] for part in parts)]
+    solid = [bool(part) and not _is_foreign(part) for part in parts]
     result = []
     for index, flag in enumerate(junk):
         around = [next((parts[i] for i in order if solid[i]), None)
@@ -113,7 +113,8 @@ def foreign_only(parts: list[str], words: frozenset[str] = _FOREIGN_WORDS) -> li
 
 
 def strip_foreign_interjections(text: str) -> tuple[str, int]:
-    """Русский текст без английских слов-паразитов, которые модель услышала в паузе или шуме."""
+    """Русский текст без английских звуков и слов-паразитов, которые модель услышала в паузе или шуме."""
+    text, sounds = _strip_tokens(text, _FOREIGN_SOUND)
     sentences = [match.group(0) for match in _SENTENCE.finditer(text) if match.group(0)]
     junk = foreign_only(sentences)
     removed = sum(junk)
@@ -122,7 +123,7 @@ def strip_foreign_interjections(text: str) -> tuple[str, int]:
     last = _LAST_AFTER_COMMA.search(out)
     if last and _CYRILLIC.search(re.split(r"[.!?…]", out[:last.start()])[-1]):
         out, removed = out[:last.start()] + out[last.end():], removed + 1
-    return out, removed
+    return out, removed + sounds
 
 
 def strip_fillers(text: str, language: str | None = None) -> tuple[str, int]:
@@ -130,9 +131,8 @@ def strip_fillers(text: str, language: str | None = None) -> tuple[str, int]:
     out, removed = _strip_tokens(text, _TOKEN)
     if language != "ru":
         return out, removed
-    out, sounds = _strip_tokens(out, _FOREIGN_SOUND)
-    out, words = strip_foreign_interjections(out)
-    return out, removed + sounds + words
+    out, foreign = strip_foreign_interjections(out)
+    return out, removed + foreign
 
 
 def _strip_tokens(text: str, pattern: re.Pattern[str]) -> tuple[str, int]:
