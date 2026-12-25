@@ -323,10 +323,18 @@ struct DictationDetail: View {
 
     /// Шапка: куда и когда слева, действия справа (решение автора: кнопки — наверх, в плашку).
     private var header: some View {
+        // В узком окне «Распознать снова» уходит в «…», чтобы место и время не обрезались.
+        ViewThatFits(in: .horizontal) {
+            headerRow(compact: false)
+            headerRow(compact: true)
+        }
+    }
+
+    private func headerRow(compact: Bool) -> some View {
         HStack(alignment: .center, spacing: DS.Space.s) {
             place
             Spacer(minLength: DS.Space.s)
-            actions
+            actions(compact: compact || entry.isCancelled)
         }
     }
 
@@ -365,18 +373,17 @@ struct DictationDetail: View {
 
     // MARK: Действия — одна строка
 
-    /// «Копировать» — главное действие; «Распознать снова» — вторичное; редкое — в «…».
+    /// «Вставить» — главное действие: текст уходит в поле, где работали до Mostik, и остаётся в буфере.
+    /// «Копировать» — только в буфер, окно остаётся впереди; «Распознать снова» — вторичное; редкое — в «…».
     /// «Запомнить написание» для слова без сомнений тоже там: у слов под вопросом своя «Запомнить».
-    /// Отменённая диктовка (решение 6): «Вставить» — главное, «Копировать», «Восстановить в историю».
-    private var actions: some View {
+    private func actions(compact: Bool) -> some View {
         HStack(spacing: DS.Space.xs) {
-            if entry.isCancelled {
-                Button { model.onPasteEntry(entry) } label: {
-                    Label(L("Вставить", "Paste"), systemImage: "text.insert")
-                }
-                .buttonStyle(.mostik(.primary, compact: true))
-                .disabled(emptyCancelled != nil)
+            Button { model.onPasteEntry(entry) } label: {
+                Label(L("Вставить", "Paste"), systemImage: "text.insert")
             }
+            .buttonStyle(.mostik(.primary, compact: true))
+            .disabled(entry.deliverableText.isEmpty)
+            .help(L("Вставить туда, где стоял курсор, и скопировать", "Paste where the cursor was, and copy"))
             Button {
                 model.onCopy(insertedBody)
                 withAnimation(Motion.quick) { copied = true }
@@ -384,9 +391,9 @@ struct DictationDetail: View {
                 Label(copied ? L("Скопировано", "Copied") : L("Копировать", "Copy"),
                       systemImage: copied ? "checkmark" : "doc.on.doc")
             }
-            .buttonStyle(.mostik(entry.isCancelled ? .secondary : .primary, compact: true))
+            .buttonStyle(.mostik(.secondary, compact: true))
             .disabled(emptyCancelled != nil)
-            if !entry.isCancelled {
+            if !compact {
                 Button { model.onRetranscribe(entry) } label: {
                     Label(L("Распознать снова", "Re-transcribe"), systemImage: "arrow.clockwise")
                 }
@@ -394,7 +401,7 @@ struct DictationDetail: View {
                 .disabled(entry.audioPath == nil || model.recognizingCancelled.contains(entry.id))
             }
             MoreMenu(help: L("Ещё для диктовки", "More for this dictation")) {
-                if entry.isCancelled, entry.audioPath != nil {
+                if compact, entry.audioPath != nil {
                     Button { model.onRetranscribe(entry) } label: {
                         Label(L("Распознать снова", "Re-transcribe"), systemImage: "arrow.clockwise")
                     }

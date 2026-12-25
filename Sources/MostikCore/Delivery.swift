@@ -88,6 +88,8 @@ public enum DeliveryReason: String, Equatable, Sendable {
     case notEditable = "not_editable"
     case noAccessibility = "no_accessibility"
     case notInserted = "not_inserted"
+    /// В поле выделен текст, а вставка из истории его бы стёрла.
+    case selection
 }
 
 public enum DeliveryDecision: Equatable, Sendable {
@@ -103,8 +105,10 @@ public enum DeliveryPlanner {
     ///   - start: снимок поля в начале записи; `now` — перед вставкой.
     ///   - expectedBundleID: приложение, которое было впереди в начале записи; nil — не сверяем (H3).
     ///   - canPost: есть Accessibility и право слать нажатия.
+    ///   - keepsSelection: не заменять выделенный в поле текст — вставка из истории по щелчку.
     public static func decide(text: String, start: FieldSnapshot?, now: FieldSnapshot?, expectedBundleID: String?,
-                              frontBundleID: String?, secureInput: Bool, canPost: Bool) -> DeliveryDecision {
+                              frontBundleID: String?, secureInput: Bool, canPost: Bool,
+                              keepsSelection: Bool = false) -> DeliveryDecision {
         if secureInput || now?.isSecure == true { return .secureField }
         if let expected = expectedBundleID, !expected.isEmpty, frontBundleID != expected { return .clipboard(.focusChanged) }
         guard canPost else { return .clipboard(.noAccessibility) }
@@ -113,6 +117,7 @@ public enum DeliveryPlanner {
             return .clipboard(.focusChanged)
         }
         if now?.editable == .no { return .clipboard(.notEditable) }
+        if keepsSelection, let selection = now?.selection, selection.length > 0 { return .clipboard(.selection) }
         return .paste(text: Joint.join(text, after: now?.characterBeforeCaret))
     }
 }

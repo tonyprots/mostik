@@ -60,6 +60,16 @@ func runDeliveryTests() {
         equal(decide(nil), .paste(text: "дальше"), "фокус не прочитан — вставляем как раньше")
         equal(DeliveryPlanner.decide(text: "x", start: nil, now: nil, expectedBundleID: nil, frontBundleID: "z",
                                      secureInput: false, canPost: true), .paste(text: "x"), "H3: без ожидаемого приложения")
+        // Вставка из истории: выделенное в поле не заменяем, диктовка — как раньше.
+        var selected = start; selected.selection = CaretRange(location: 0, length: 2)
+        func fromHistory(_ now: FieldSnapshot, secure: Bool = false) -> DeliveryDecision {
+            DeliveryPlanner.decide(text: "дальше", start: nil, now: now, expectedBundleID: "app", frontBundleID: "app",
+                                   secureInput: secure, canPost: true, keepsSelection: true)
+        }
+        equal(fromHistory(selected), .clipboard(.selection), "из истории: выделение не трогаем")
+        equal(fromHistory(start), .paste(text: " дальше"), "из истории: каретка без выделения — вставляем")
+        equal(fromHistory(selected, secure: true), .secureField, "из истории: пароль важнее")
+        equal(decide(selected), .paste(text: "дальше"), "диктовка заменяет выделенное, как раньше")
     }
 
     // MARK: R2 — проверка вставки

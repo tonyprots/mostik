@@ -93,5 +93,17 @@ func runCancelledDictationTests() {
         let inserted = HistoryEntry(id: "i", text: "a", insertedText: "b")
         equal(inserted.restoredFromCancel().outcome, "inserted", "обычную запись не трогает")
         equal(inserted.deliverableText, "b", "вставленный текст важнее")
+        equal(HistoryEntry(id: "j", text: "a", insertedText: " a").deliverableText, "a", "без пробела на стыке с прежним местом")
+        equal(HistoryEntry(id: "k", text: "a", insertedText: "Сделай.\n\n[Слова под вопросом: «a»?]", agent: true).deliverableText,
+              "Сделай.", "без блока слов под вопросом у старых записей агентам")
+    }
+
+    // «Скопировать» на плашке отмены: черновик не отдаём за полный текст.
+    do {
+        equal(CancelledDictation.copyStep(text: "готово", recognizing: false), .now)
+        equal(CancelledDictation.copyStep(text: "черновик", recognizing: true), .whenReady, "ждём полный текст")
+        equal(CancelledDictation.copyStep(text: "", recognizing: true), .whenReady)
+        equal(CancelledDictation.copyStep(text: nil, recognizing: false), .whenReady, "файл ещё закрывается")
+        equal(CancelledDictation.copyStep(text: " ", recognizing: false), .nothing, "копировать нечего")
     }
 }

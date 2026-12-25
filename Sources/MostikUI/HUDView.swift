@@ -38,8 +38,8 @@ public struct HUDView: View {
                 done(summary: summary, doubts: doubts, agent: agent, spelling: spelling).transition(.phase)
             case let .error(message):
                 error(message).transition(.phase)
-            case let .notice(title, detail):
-                notice(title: title, detail: detail).transition(.phase)
+            case let .notice(title, detail, copy):
+                notice(title: title, detail: detail, copy: copy).transition(.phase)
             }
             }
         }
@@ -261,7 +261,8 @@ public struct HUDView: View {
     }
 
     /// Карточка доставки в той же пилюле: что случилось и где теперь текст.
-    private func notice(title: String, detail: String) -> some View {
+    /// У отменённой диктовки справа — «Скопировать».
+    private func notice(title: String, detail: String, copy: String?) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "doc.on.clipboard")
                 .font(.system(size: 14, weight: .medium))
@@ -278,8 +279,18 @@ public struct HUDView: View {
             .lineLimit(1)
             .minimumScaleFactor(0.85)
             Spacer(minLength: 0)
+            if let copy {
+                Button(L("Скопировать", "Copy")) {
+                    guard !dragging, Date().timeIntervalSince(dragEndedAt) > 0.3 else { return }
+                    model.onCopyCancelled(copy)
+                }
+                .buttonStyle(.mostik(.secondary, compact: true))
+                .fixedSize()
+                .help(L("Скопировать текст отменённой диктовки", "Copy the cancelled dictation’s text"))
+            }
         }
-        .padding(.horizontal, 18)
+        .padding(.leading, 18)
+        .padding(.trailing, copy == nil ? 18 : 6)
         .frame(maxWidth: .infinity)
     }
 

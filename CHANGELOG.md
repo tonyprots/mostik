@@ -3,6 +3,14 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English summary follows each release.
 
+## Не выпущено / Unreleased
+
+### Диктовка
+- Щелчок по диктовке в меню Мостика вставляет её в поле, где вы работали, а не только копирует. В окне у каждой диктовки есть «Вставить», рядом осталось «Копировать». Правила те же, что у обычной вставки: поля паролей не трогаются. Если в поле выделен текст, он не затирается. Текст в любом случае остаётся в буфере.
+- На плашке после отмены диктовки есть кнопка «Скопировать». Если текст ещё распознаётся, Мостик скопирует его, как только он будет готов.
+
+English: Clicking a dictation in the menu now pastes it into the field you were working in, and every dictation in the window has a Paste button next to Copy. Password fields and selected text are left alone, and the text always stays on the clipboard. The pill shown after cancelling a dictation has a Copy button; if the text is still being transcribed, it is copied as soon as it is ready.
+
 ## 0.1.13 — 2026-12-26
 
 ### Диктовка

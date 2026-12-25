@@ -78,6 +78,9 @@ public final class Paster {
         return .inserted
     }
 
+    /// Счётчик изменений буфера: по нему видно, что после щелчка скопировали что-то другое.
+    public var changeCount: Int { pasteboard.changeCount }
+
     /// Положить текст в буфер; возвращает changeCount после записи.
     @discardableResult
     public func write(_ text: String) -> Int {
@@ -94,15 +97,18 @@ public final class Paster {
     /// Только ⌘V и никакой AX-записи — так одинаково для Cocoa, Electron и Gecko.
     /// `start` — снимок поля в начале записи; `expectedBundleID` nil — не сверять приложение (H3).
     /// `onPosted` — ⌘V ушёл (замер `paste.posted`; шаг 1, п. 3 — машина свободна, дальше проверка в фоне).
-    public func deliver(text: String, expectedBundleID: String?, start: FieldSnapshot?,
+    /// `copies` — вставка из истории: текст остаётся и в буфере, выделенное в поле не заменяется.
+    public func deliver(text: String, expectedBundleID: String?, start: FieldSnapshot?, copies: Bool = false,
                         onPosted: (() -> Void)? = nil) async -> DeliveryReport {
         let canPost = AXIsProcessTrusted() && CGPreflightPostEventAccess()
         let now = FocusedField.snapshot()
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         let decision = DeliveryPlanner.decide(text: text, start: start, now: now, expectedBundleID: expectedBundleID,
-                                              frontBundleID: front, secureInput: IsSecureEventInputEnabled(), canPost: canPost)
+                                              frontBundleID: front, secureInput: IsSecureEventInputEnabled(), canPost: canPost,
+                                              keepsSelection: copies)
         switch decision {
         case .secureField:
+            if copies { write(text) }  // текст попросили скопировать — в поле пароля не вставляем, но в буфер кладём
             return DeliveryReport(outcome: .secureInput, before: now, sent: text)
         case .clipboard(let reason):
             write(text)
@@ -133,7 +139,7 @@ public final class Paster {
             }
             // «Неизвестно» — поле не прочитать: прежний буфер не возвращаем, диктовка остаётся для ⌘V.
             if pasteboard.changeCount == ourChange {
-                if PasteVerifier.restoresClipboard(after: check) { restore(snapshot) } else { write(text) }
+                if !copies, PasteVerifier.restoresClipboard(after: check) { restore(snapshot) } else { write(text) }
             }
             return DeliveryReport(outcome: .inserted, check: check, before: now, after: second ?? first, sent: sent)
         }

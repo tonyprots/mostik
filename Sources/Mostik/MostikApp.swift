@@ -195,6 +195,8 @@ final class WindowManager: NSObject, NSWindowDelegate {
         switch phase {
         case let .done(_, doubts, _, spelling) where doubts > 0 || spelling != nil:
             panel.ignoresMouseEvents = false
+        case let .notice(_, _, copy) where copy != nil:
+            panel.ignoresMouseEvents = false
         case .recording:
             panel.ignoresMouseEvents = model.voiceEdit.isShowing
         case .transcribing:

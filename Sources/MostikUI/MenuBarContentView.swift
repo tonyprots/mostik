@@ -4,7 +4,6 @@ import MostikCore
 /// Окно меню-бара (MenuBarExtra в стиле .window), ширина 320.
 public struct MenuBarContentView: View {
     @ObservedObject var model: AppModel
-    @State private var copiedID: String?
 
     public init(model: AppModel) { self.model = model }
 
@@ -298,8 +297,8 @@ public struct MenuBarContentView: View {
         Button {
             MenuWindow.close()
             if entry.text.isEmpty { model.onRetranscribe(entry); return }
-            model.onCopy(entry.text)
-            withAnimation(Motion.quick) { copiedID = entry.id }
+            // Щелчок по тексту — вставить туда, где работали; в буфере он тоже остаётся.
+            model.onPasteEntry(entry)
         } label: {
             HStack(spacing: DS.Space.s) {
                 Text(entry.text.isEmpty ? L("Не расшифровано — повторить", "Not transcribed — retry") : entry.text)
@@ -308,21 +307,23 @@ public struct MenuBarContentView: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: DS.Space.xs)
-                if let tag = deliveryTag(entry), copiedID != entry.id {
+                if let tag = deliveryTag(entry) {
                     Text(tag)
                         .font(TType.caption)
                         .foregroundStyle(Palette.doubt)
                         .lineLimit(1)
                         .fixedSize()
                 }
-                Text(copiedID == entry.id ? L("Скопировано", "Copied") : Fmt.time(entry.createdAt))
+                Text(Fmt.time(entry.createdAt))
                     .font(TType.figure(11, .regular))
-                    .foregroundStyle(copiedID == entry.id ? Palette.accent : Palette.inkSecondary)
+                    .foregroundStyle(Palette.inkSecondary)
             }
             .padding(.horizontal, DS.Space.xs)
             .frame(height: DS.hit)
         }
         .buttonStyle(RowButtonStyle(radius: DS.Radius.control))
+        .help(entry.text.isEmpty ? L("Распознать запись снова", "Transcribe the recording again")
+              : L("Вставить туда, где стоял курсор, и скопировать", "Paste where the cursor was, and copy"))
     }
 
     /// Встреча за сутки: клик открывает её на вкладке «Встречи».
