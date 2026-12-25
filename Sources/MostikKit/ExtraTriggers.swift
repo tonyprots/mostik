@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import MostikCore
 
 /// Дополнительные триггеры диктовки (H5): боковая кнопка мыши — как клавиша удержания,
 /// кнопка гарнитуры ▶︎⏸ — как переключатель. Оба выключены по умолчанию.
@@ -18,7 +19,8 @@ public final class ExtraTriggerMonitor {
     public private(set) var mouseButton: Int64 = 0
     public private(set) var headset = false
 
-    private let handler: (Event) -> Void
+    /// Второй аргумент — время самого нажатия (`PressTime`).
+    private let handler: (Event, Double) -> Void
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var mouseDown = false
@@ -29,7 +31,7 @@ public final class ExtraTriggerMonitor {
     /// Сырой тип NX_SYSDEFINED у CGEvent.
     private static let systemDefinedType: UInt32 = 14
 
-    public init(handler: @escaping (Event) -> Void) { self.handler = handler }
+    public init(handler: @escaping (Event, Double) -> Void) { self.handler = handler }
 
     /// "off" | "back" | "forward" и кнопка гарнитуры. Перехват ставится только при включённом триггере.
     public func configure(mouse: String, headset: Bool) {
@@ -79,6 +81,10 @@ public final class ExtraTriggerMonitor {
         mouseDown = false
     }
 
+    private static func time(of event: CGEvent) -> Double {
+        PressTime.resolve(event: NSEvent(cgEvent: event)?.timestamp ?? 0, now: Perf.now)
+    }
+
     /// true — событие наше, дальше не пускаем.
     private func handle(type: CGEventType, event: CGEvent) -> Bool {
         switch type {
@@ -87,11 +93,11 @@ public final class ExtraTriggerMonitor {
             return false
         case .otherMouseDown:
             guard mouseButton != 0, event.getIntegerValueField(.mouseEventButtonNumber) == mouseButton else { return false }
-            if !mouseDown { mouseDown = true; handler(.holdBegan) }
+            if !mouseDown { mouseDown = true; handler(.holdBegan, Self.time(of: event)) }
             return true
         case .otherMouseUp:
             guard mouseButton != 0, event.getIntegerValueField(.mouseEventButtonNumber) == mouseButton else { return false }
-            if mouseDown { mouseDown = false; handler(.holdEnded) }
+            if mouseDown { mouseDown = false; handler(.holdEnded, Self.time(of: event)) }
             return true
         default:
             guard headset, type.rawValue == Self.systemDefinedType,
@@ -101,7 +107,7 @@ public final class ExtraTriggerMonitor {
             guard key == Self.keyTypePlay else { return false }
             let state = (data & 0xFF00) >> 8   // 0xA — нажата, 0xB — отпущена
             let isRepeat = data & 0x1 != 0
-            if state == 0xA, !isRepeat { handler(.togglePressed) }
+            if state == 0xA, !isRepeat { handler(.togglePressed, Self.time(of: event)) }
             return true
         }
     }

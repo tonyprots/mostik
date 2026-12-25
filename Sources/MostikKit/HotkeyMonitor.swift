@@ -22,7 +22,8 @@ public final class HotkeyMonitor {
     /// Контроллер сообщает, идёт ли запись: только тогда Esc отменяет.
     public var isRecording = false
 
-    private let handler: (Event) -> Void
+    /// Второй аргумент — когда клавишу нажали (`PressTime`), а не когда до события дошла очередь.
+    private let handler: (Event, Double) -> Void
     private var monitors: [Any] = []
     /// Удержание, тап, ⌥+буква и защёлка (H1, H4) — чистая логика в MostikCore.
     private var gesture = HoldGesture()
@@ -38,7 +39,7 @@ public final class HotkeyMonitor {
     private static let rightOptionMask: UInt = 0x40
     private static let rightCommandMask: UInt = 0x10
 
-    public init(handler: @escaping (Event) -> Void) { self.handler = handler }
+    public init(handler: @escaping (Event, Double) -> Void) { self.handler = handler }
 
     public func start() {
         guard !isStarted else { return }
@@ -124,7 +125,7 @@ public final class HotkeyMonitor {
             let down = isHoldDown(event.modifierFlags)
             let wasRecording = isRecording
             if down, heldKey == nil { heldKey = holdKey }
-            run(gesture.handle(down ? .holdDown(otherModifiers: other != 0) : .holdUp))
+            run(gesture.handle(down ? .holdDown(otherModifiers: other != 0) : .holdUp), at: Self.time(of: event))
             if down {
                 // Считаем по факту: запись могла не начаться (идёт расшифровка, нет микрофона).
                 // Иначе ⌥+клавиша или ⌥Space во время расшифровки шлёт `cancel`, машина молча
@@ -134,17 +135,19 @@ public final class HotkeyMonitor {
                 heldKey = nil
             }
         } else if added != 0 {
-            run(gesture.handle(.modifierDown))
+            run(gesture.handle(.modifierDown), at: Self.time(of: event))
         }
     }
 
-    private func run(_ actions: [HoldGesture.Action]) {
+    private static func time(of event: NSEvent) -> Double { PressTime.resolve(event: event.timestamp, now: Perf.now) }
+
+    private func run(_ actions: [HoldGesture.Action], at time: Double = Perf.now) {
         for action in actions {
             switch action {
-            case .begin: handler(.holdBegan)
-            case .end: handler(.holdEnded)
-            case .cancel: handler(.cancel)
-            case .latch: handler(.latch)
+            case .begin: handler(.holdBegan, time)
+            case .end: handler(.holdEnded, time)
+            case .cancel: handler(.cancel, time)
+            case .latch: handler(.latch, time)
             }
         }
     }
@@ -206,6 +209,6 @@ public final class HotkeyMonitor {
     private func togglePressed() {
         // Правый ⌥ + Space: удержание уже началось — превращаем его в переключатель.
         run(gesture.handle(.toggle))
-        handler(.togglePressed)
+        handler(.togglePressed, Perf.now)
     }
 }
