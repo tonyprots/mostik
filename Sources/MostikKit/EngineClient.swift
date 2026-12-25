@@ -665,7 +665,8 @@ public final class EngineClient: @unchecked Sendable {
                                     fields: ["wait_verifier_ms": .number(Double(waitVerifierMs))], timeout: timeout)
     }
 
-    /// Как в движке (`LONG_DICTATION_S`, `LONG_WAIT_CAP_S`): длинная диктовка ждёт вторую модель до конца.
+    /// Как в движке (`LONG_DICTATION_S`, `LONG_WAIT_CAP_S`): длинная диктовка ждёт вторую модель дольше короткой.
+    /// Обычно движок сдаётся раньше, вскоре после прогноза; здесь — его потолок.
     public static let longDictationSeconds: Double = 30
     public static let longVerifierWaitSeconds: Double = 180
 

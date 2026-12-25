@@ -28,6 +28,13 @@ func runCancelledDictationTests() {
         equal(CancelledDictation.outcome(recognized: "", current: ""), .drop, "тишина — в истории не остаётся")
     }
 
+    // Слов не нашлось: длинная запись остаётся со звуком, короткая и немой микрофон — нет.
+    do {
+        check(EmptyDictation.keepsAudio(seconds: 5, silentInput: false), "длинная запись без слов — звук в истории")
+        check(!EmptyDictation.keepsAudio(seconds: 4.9, silentInput: false), "короткая тишина — без следа")
+        check(!EmptyDictation.keepsAudio(seconds: 60, silentInput: true), "микрофон молчал — хранить нечего")
+    }
+
     // История: отменённые живут не дольше своего срока, восстановленные — как обычные.
     do {
         let fm = FileManager.default

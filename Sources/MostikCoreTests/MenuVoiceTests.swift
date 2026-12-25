@@ -46,7 +46,15 @@ func runMenuVoiceTests() {
         var f = DictationMachine(minimumHold: 0.25, makeSessionID: { "f" })
         f.handle(.togglePressed(at: 0)); f.handle(.failure("x"))
         equal(MenuVoice.phase(f.state), .idle, "ошибка — снова можно записать")
-        equal(MenuVoice.inputs(f.state, at: 1), [.togglePressed(at: 1)])
+        equal(MenuVoice.inputs(f.state, at: 1), [.startHandsFree(at: 1)])
+
+        // Запись из меню останавливает и клавиша диктовки: плашка обещает «Стоп ⌥».
+        var k = DictationMachine(minimumHold: 0.25, makeSessionID: { "k" })
+        for input in MenuVoice.inputs(k.state, at: 0) { k.handle(input) }
+        equal(k.handle(.holdEnded(at: 0.5)), [], "отпускание чужого нажатия ничего не значит")
+        equal(k.handle(.holdBegan(at: 5)), [.stopRecording(session: "k")], "меню → стоп клавишей")
+        equal(k.handle(.holdEnded(at: 5.1)), [], "отпускание после стопа")
+        check(!k.isHandsFree, "режим без рук сброшен")
     }
 
     // MARK: подпись и таймер

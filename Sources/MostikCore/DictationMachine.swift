@@ -22,6 +22,8 @@ public enum DictationInput: Equatable, Sendable {
     case holdBegan(at: Double)
     case holdEnded(at: Double)
     case togglePressed(at: Double)
+    /// «Записать голос» в меню: запись без рук, как после двойного нажатия, — её остановит и клавиша диктовки.
+    case startHandsFree(at: Double)
     /// Кнопка «Вставить» на плашке: закончить запись в любом режиме — с удержанием, без рук, на паузе.
     case finish(at: Double)
     /// Защёлка (H4): идущая по удержанию запись продолжается без рук.
@@ -104,6 +106,12 @@ public struct DictationMachine: Sendable {
             state = .recording(session: id, startedAt: t, toggled: false)
             return [.startRecording(session: id)]
         case (.idle, .togglePressed(let t)), (.failed, .togglePressed(let t)):
+            let id = makeSessionID()
+            state = .recording(session: id, startedAt: t, toggled: true)
+            return [.startRecording(session: id)]
+        case (.idle, .startHandsFree(let t)), (.failed, .startHandsFree(let t)):
+            clearTaps()
+            isHandsFree = true
             let id = makeSessionID()
             state = .recording(session: id, startedAt: t, toggled: true)
             return [.startRecording(session: id)]

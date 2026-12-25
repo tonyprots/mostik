@@ -49,10 +49,14 @@ FINAL_TAIL_LEVEL = 0.3
 FINAL_TAIL_FRAMES = 3
 # Пачка для проверяющей: уходит, набрав 8 с, и не длиннее 24 с.
 PACK_MIN_S = 8.0
-# Длинная диктовка ждёт проверяющую до конца: на минутах речи быстрый текст одной модели
+# Длинная диктовка ждёт проверяющую дольше короткой: на минутах речи быстрый текст одной модели
 # заметно хуже, а ждать 20–60 с ради него не жалко. Пользователь может не ждать — skip_wait().
 LONG_DICTATION_S = 30.0
 LONG_WAIT_CAP_S = 180.0
+# Но не намного дольше прогноза: проверяющая, опоздавшая вдвое и ещё на 10 с, скорее всего
+# зависла (в логах ждали 54 с при прогнозе 8). Прогноза нет — только потолок.
+LONG_WAIT_RATIO = 2.0
+LONG_WAIT_SLACK_S = 10.0
 # Основная модель отстала от речи больше чем на столько (звук пришёл, пока шёл прошлый шаг):
 # машина не справляется, и проверяющая до конца записи не нужна — она отнимает у основной
 # процессор и память, а на 8 ГБ очередь росла до минут после отпускания клавиши.
@@ -722,7 +726,8 @@ class Session:
                on_wait: Callable[[int, int], None] | None = None) -> dict:
         """Остаток → словарь → проверяющая (с ожиданием) → сомнения → `final`.
 
-        Диктовка от `LONG_DICTATION_S` ждёт проверяющую до конца (не дольше `LONG_WAIT_CAP_S`),
+        Диктовка от `LONG_DICTATION_S` ждёт проверяющую не намного дольше прогноза
+        (`LONG_WAIT_RATIO`, `LONG_WAIT_SLACK_S`) и не дольше `LONG_WAIT_CAP_S`,
         сообщая `on_wait(проверено пачек, всего)`; `skip_wait()` прерывает ожидание.
         """
         stop_at = time.monotonic() if stop_at is None else stop_at
@@ -790,6 +795,9 @@ class Session:
             forecast = self.verifier_forecast_s()
             forecast_ms = None if forecast is None else round(forecast * 1000, 1)
             waited = time.monotonic()
+            if long and forecast is not None:
+                deadline = min(deadline, max(stop_at + wait_s,
+                                             waited + forecast * LONG_WAIT_RATIO + LONG_WAIT_SLACK_S))
             if not long and forecast is not None and forecast > 0 and time.monotonic() + forecast > deadline:
                 # Заведомо не успеет: сомнения по уже готовым пачкам, без ожидания (было 1,2 с впустую).
                 complete = False

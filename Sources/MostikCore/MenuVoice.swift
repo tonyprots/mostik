@@ -65,11 +65,11 @@ public enum MenuVoice {
         }
     }
 
-    /// Что сказать машине записи. Старт и стоп — `togglePressed`, как у двойного нажатия;
+    /// Что сказать машине записи. Старт — запись без рук, как у двойного нажатия, стоп — `togglePressed`;
     /// запись по удержанию сначала защёлкивается, иначе машина переключатель не примет.
     public static func inputs(_ state: DictationState, at time: Double) -> [DictationInput] {
         switch state {
-        case .idle, .failed: return [.togglePressed(at: time)]
+        case .idle, .failed: return [.startHandsFree(at: time)]
         case .recording(_, _, true): return [.togglePressed(at: time)]
         case .recording(_, _, false): return [.latch, .togglePressed(at: time)]
         case .transcribing, .inserting: return []

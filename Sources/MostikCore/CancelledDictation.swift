@@ -1,5 +1,17 @@
 import Foundation
 
+/// Диктовка кончилась, а слов в ней не нашлось.
+public enum EmptyDictation {
+    /// От этой длины тишина подозрительна: вероятнее, речь не распознали. Звук остаётся в истории
+    /// и без «Хранить звук» — как у любого сбоя (R5), его уберёт обычный срок хранения.
+    public static let keepSeconds: TimeInterval = 5
+
+    /// `silentInput` — вход не дал звука: распознавать там нечего.
+    public static func keepsAudio(seconds: TimeInterval, silentInput: Bool) -> Bool {
+        !silentInput && seconds >= keepSeconds
+    }
+}
+
 /// Отмена идущей записи: что из неё остаётся в истории. Потоковый черновик появляется только после паузы
 /// в речи, поэтому у короткой диктовки к моменту Esc его обычно нет — текст распознаём по файлу уже после отмены.
 public enum CancelledDictation {

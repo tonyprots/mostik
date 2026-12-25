@@ -1,4 +1,4 @@
-"""Длинная диктовка ждёт проверяющую до конца; «Вставить быструю версию» прерывает ожидание; стыки окон."""
+"""Длинная диктовка ждёт проверяющую, но не намного дольше прогноза; «Вставить быструю версию» прерывает ожидание; стыки окон."""
 from __future__ import annotations
 
 import threading
@@ -54,6 +54,20 @@ def test_skip_wait_inserts_fast_version(monkeypatch):
     assert result["verifier"] == "late"
     assert time.monotonic() - started < 2.0
     assert verifier.cancelled == ["skip"]
+
+
+def test_hung_verifier_is_dropped_soon_after_forecast(monkeypatch):
+    """Проверяющая зависла: ждём чуть дольше прогноза, а не до потолка, и вставляем текст основной модели."""
+    _long(monkeypatch, cap_s=30.0)
+    monkeypatch.setattr(session_mod, "LONG_WAIT_SLACK_S", 0.3)
+    verifier = Silent(ema=0.2)
+    session = Session("hung", "ru", pool=FakePool(), verifier=verifier)
+    _feed(session, np.concatenate([tone(2), silence(1)]))
+    started = time.monotonic()
+    result = session.finish(wait_verifier_ms=0)
+    assert 0.25 < time.monotonic() - started < 3.0
+    assert result["verifier"] == "late" and "слово" in result["text"]
+    assert verifier.cancelled == ["hung"]
 
 
 def test_short_dictation_keeps_old_deadline(monkeypatch):
