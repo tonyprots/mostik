@@ -678,6 +678,7 @@ runLinkedFileTests()  // И5 — AuditLifeTests.swift
 runQuarantineDecisionTests()  // Н2 — AuditLifeTests.swift
 runCalendarCommandPinTests()  // Н6 — AuditLifeTests.swift
 runCallPageOriginTests()  // Н9 — AuditLifeTests.swift
+runPressTimeTests()  // двойное нажатие при занятом главном потоке — PressTimeTests.swift
 runArchHygieneTests()  // ARCH-2…ARCH-9 — ArchHygieneTests.swift
 MainActor.assumeIsolated { runMeetingPipelineTests() }  // ARCH-6: очередь встреч в MostikCore — MeetingPipelineTests.swift
 runRecordingRemindersTests()  // GAP-4: два часа записи и 15 минут тишины — RecordingRobustnessTests.swift
