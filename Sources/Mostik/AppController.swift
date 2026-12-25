@@ -130,6 +130,8 @@ final class AppController {
     private var delivery: DeliveryController!
     /// Расшифровки, брошенные по Esc (H2): их текст уходит в историю как «отменено».
     private var abandonedSessions: Set<String> = []
+    /// Отменённые диктовки, чей текст попросили скопировать до конца распознавания, и счётчик буфера в тот момент.
+    private var copyWhenReady: [String: Int] = [:]
     /// Сессии, где вместо итога вставлен запасной черновик: их аудио не удаляем.
     private var draftSessions: Set<String> = []
     /// Вставки, отменённые по Esc посреди вставки (A7).
@@ -1425,13 +1427,15 @@ final class AppController {
         model.partialText = ""
         let hasDraft = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let entry = HistoryEntry(id: id, text: draft, language: current.language, outcome: HistoryEntry.cancelledOutcome, verifier: "off")
-        delivery.notice(L10n.isRussian ? "Отменено" : "Cancelled", hasDraft ? Self.cancelledKept : Self.cancelledRecognizing, session: id)
+        delivery.notice(L10n.isRussian ? "Отменено" : "Cancelled", hasDraft ? Self.cancelledKept : Self.cancelledRecognizing,
+                        session: id, copy: id)
         let keepAudio = model.settings.keepAudio
         // Звук нужен до конца распознавания; не хранить его (Настройки) — дело `recognizeCancelled`.
         history.recordCancelled(entry, after: stop) { [weak self] saved, _ in
             guard let self else { return }
             guard let saved else {
-                if self.ownsHUD(id), !hasDraft { self.cancelledNotice(L10n.isRussian ? "Запись не сохранилась" : "Recording was not saved", id) }
+                let wanted = self.copyWhenReady.removeValue(forKey: id) != nil
+                if self.ownsHUD(id), !hasDraft || wanted { self.cancelledNotice(L10n.isRussian ? "Запись не сохранилась" : "Recording was not saved", id) }
                 return
             }
             self.insertCancelled(saved)
@@ -1441,14 +1445,41 @@ final class AppController {
     }
 
     private static var cancelledKept: String {
-        L10n.isRussian ? "Текст в истории — его можно скопировать" : "Text is in History — you can copy it"
+        L10n.isRussian ? "Текст в истории" : "Text is in History"
     }
     private static var cancelledRecognizing: String {
         L10n.isRussian ? "Распознаю текст для истории…" : "Transcribing it for History…"
     }
 
-    private func cancelledNotice(_ detail: String, _ id: String) {
-        delivery.notice(L10n.isRussian ? "Отменено" : "Cancelled", detail, session: id)
+    /// `copy` — на плашке есть «Скопировать»: текст уже есть или вот-вот будет.
+    private func cancelledNotice(_ detail: String, _ id: String, copy: Bool = false) {
+        delivery.notice(L10n.isRussian ? "Отменено" : "Cancelled", detail, session: id, copy: copy ? id : nil)
+    }
+
+    /// «Скопировать» на плашке отмены. Только в буфер: вставку человек сам же и отменил, а курсор остался в поле.
+    private func copyCancelled(_ id: String) {
+        let entry = model.history.first { $0.id == id }
+        switch CancelledDictation.copyStep(text: entry?.text, recognizing: model.recognizingCancelled.contains(id)) {
+        case .now:
+            if let entry { finishCopy(entry, unchangedSince: nil) }
+        case .whenReady:
+            copyWhenReady[id] = delivery.clipboardChangeCount
+            cancelledNotice(L10n.isRussian ? "Скопирую, когда распознаю" : "Will copy once transcribed", id)
+        case .nothing:
+            cancelledNotice(L10n.isRussian ? "Текст не распознан" : "Text not transcribed", id)
+        }
+    }
+
+    private func finishCopy(_ entry: HistoryEntry, unchangedSince: Int?) {
+        Task {
+            if await self.delivery.copy(entry.deliverableText, unchangedSince: unchangedSince) {
+                self.delivery.notice(L10n.isRussian ? "Текст скопирован" : "Text copied",
+                                     L10n.isRussian ? "Вставьте ⌘V там, где нужно" : "Paste with ⌘V where you need it", session: entry.id)
+            } else {
+                // Пока распознавали, скопировали другое: не затираем, кнопка остаётся.
+                self.cancelledNotice(Self.cancelledKept, entry.id, copy: true)
+            }
+        }
     }
 
     private func insertCancelled(_ entry: HistoryEntry) {
@@ -1462,6 +1493,7 @@ final class AppController {
     private func recognizeCancelled(_ entry: HistoryEntry, session current: Session, keepAudio: Bool) {
         let id = entry.id
         guard let path = entry.audioPath else {
+            if let since = copyWhenReady.removeValue(forKey: id), !entry.text.isEmpty { finishCopy(entry, unchangedSince: since) }
             if entry.text.isEmpty, ownsHUD(id) { cancelledNotice(L10n.isRussian ? "Текст не распознан" : "Text not transcribed", id) }
             return
         }
@@ -1489,11 +1521,13 @@ final class AppController {
     /// Итог говорим в плашке, только если текста до этого не было: иначе она уже сказала, что он в истории.
     private func finishCancelled(_ id: String, result: DictationResult?, keepAudio: Bool) {
         model.recognizingCancelled.remove(id)
+        let copySince = copyWhenReady.removeValue(forKey: id)
         // Пока распознавали, запись могли удалить или вернуть в историю: берём её текущее состояние.
         guard var latest = model.history.first(where: { $0.id == id }) else { return }
         let announce = latest.text.isEmpty && ownsHUD(id)
         guard let result else {
             // Звук остаётся и без «Хранить звук»: по нему ещё можно распознать снова (R5).
+            if let copySince, !latest.text.isEmpty { finishCopy(latest, unchangedSince: copySince) }  // есть хотя бы черновик
             if announce {
                 cancelledNotice(L10n.isRussian ? "Текст не распознан, звук в истории" : "Not transcribed, audio is in History", id)
             }
@@ -1520,7 +1554,11 @@ final class AppController {
             latest.audioPath = nil
         }
         replaceEntry(latest)
-        if announce { cancelledNotice(Self.cancelledKept, id) }
+        if let copySince {
+            finishCopy(latest, unchangedSince: copySince)
+        } else if announce {
+            cancelledNotice(Self.cancelledKept, id, copy: true)
+        }
     }
 
     /// Esc во время расшифровки (H2): машина уже свободна, движок досчитывает. Сразу пишем
@@ -1558,7 +1596,7 @@ final class AppController {
                 let detail = persisted
                     ? (L10n.isRussian ? "Запись в истории" : "Recording in history")
                     : (L10n.isRussian ? "Не удалось сохранить запись на диск" : "Could not save recording to disk")
-                self.delivery.notice(title, detail, session: id)
+                self.delivery.notice(title, detail, session: id, copy: self.model.recognizingCancelled.contains(id) ? id : nil)
             }
             return
         }
@@ -1567,7 +1605,7 @@ final class AppController {
         model.history.insert(history.record(entry), at: 0)  // Р5-1л: в памяти — то, что в файле
         session = nil
         model.partialText = ""
-        cancelledNotice(entry.text.isEmpty ? Self.cancelledRecognizing : Self.cancelledKept, id)
+        cancelledNotice(entry.text.isEmpty ? Self.cancelledRecognizing : Self.cancelledKept, id, copy: true)
     }
 
     private func insert(_ id: String) async {
@@ -1646,7 +1684,7 @@ final class AppController {
                                      audioPath: file.retryPath, outcome: "cancelled", verifier: result.verifier,
                                      rawText: result.rawTextForHistory)
             model.history.insert(history.record(entry), at: 0)  // Р5-1л: в памяти — то, что в файле
-            delivery.notice(ru ? "Отменено" : "Cancelled", Self.cancelledKept, session: id)
+            delivery.notice(ru ? "Отменено" : "Cancelled", Self.cancelledKept, session: id, copy: id)
             finishSession(id)
             return
         }
@@ -1694,7 +1732,7 @@ final class AppController {
             finishSession(id)
             // В панель tmux откатить нечем: запись отката — от прошлой вставки ⌘V.
             if outcome == .inserted, route.pane == nil { await delivery.revert(.cancel, session: id) } else {
-                delivery.notice(ru ? "Отменено" : "Cancelled", Self.cancelledKept, session: id)
+                delivery.notice(ru ? "Отменено" : "Cancelled", Self.cancelledKept, session: id, copy: id)
             }
             return
         }
@@ -2813,6 +2851,11 @@ final class AppController {
             }
         }
         delivery.isBusy = { [unowned self] in self.machine.currentSession != nil || self.voiceEdit.isActive }
+        delivery.pasteTarget = { [unowned self] in
+            let target = MenuVoice.target(remembered: self.frontMemory.last, isRunning: FocusReturn.isRunning)
+            guard case .app(let app) = target else { return (target, nil) }
+            return (target, FocusReturn.focusedElement(pid: app.pid))
+        }
         delivery.replaceEntry = { [unowned self] entry in self.replaceEntry(entry) }
     }
 
@@ -2937,7 +2980,8 @@ final class AppController {
         model.onRetranscribe = { [weak self] entry in MenuBarPanel.dismiss(); self?.retranscribe(entry) }
         model.onDeleteEntry = { [weak self] entry in self?.deleteEntry(entry) }
         model.onCopy = { [weak self] text in self?.paster.write(text) }
-        // Решение 6: отменённая диктовка — «Вставить» туда, где был курсор, и «Восстановить в историю».
+        model.onCopyCancelled = { [weak self] id in self?.copyCancelled(id) }
+        // «Вставить» — в поле, где работали до Mostik; «Восстановить в историю» — у отменённой (решение 6).
         model.onPasteEntry = { [weak self] entry in Task { await self?.delivery.pasteEntry(entry) } }
         model.onRestoreEntry = { [weak self] entry in self?.replaceEntry(entry.restoredFromCancel()) }
         model.onInsertFast = { [weak self] in

@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Foundation
 import MostikCore
 import MostikKit
@@ -25,6 +26,8 @@ final class DeliveryController {
     /// Идёт запись или голосовая правка — сочетания доставки молчат.
     var isBusy: () -> Bool = { false }
     var replaceEntry: (HistoryEntry) -> Void = { _ in }
+    /// Приложение и поле, где работали до окна или меню Mostik.
+    var pasteTarget: () -> (MenuPasteTarget, AXUIElement?) = { (.clipboard(.noApp), nil) }
     /// Вставка дошла: обучение на правках (L1) и «Запомнить написание» (L2).
     var onInserted: (InsertionRecord) -> Void = { _ in }
     /// ⌃⌘Y, ⌃⌘E, ⌃⌘J — стиль по кругу и разовые режимы причёсывания (P4, V3, A4).
@@ -65,14 +68,16 @@ final class DeliveryController {
 
     /// Вставить и запомнить для отката. `raw` — исходник для замены и буфера.
     func deliver(text: String, raw: String, entryID: String, expectedBundleID: String?,
-                 start: FieldSnapshot?, onPosted: (() -> Void)? = nil, notify: Bool = true) async -> DeliveryReport {
+                 start: FieldSnapshot?, copies: Bool = false, onPosted: (() -> Void)? = nil,
+                 notify: Bool = true) async -> DeliveryReport {
         // Шаг 1, п. 3: машина свободна сразу после ⌘V, и следующая вставка может прийти, пока
         // прошлая ещё проверяет поле и возвращает буфер. Вставки идут строго по очереди.
         let previous = tail
         let paster = self.paster
         let task = Task { @MainActor in
             await previous?.value
-            return await paster.deliver(text: text, expectedBundleID: expectedBundleID, start: start, onPosted: onPosted)
+            return await paster.deliver(text: text, expectedBundleID: expectedBundleID, start: start,
+                                        copies: copies, onPosted: onPosted)
         }
         tail = Task { _ = await task.value }
         let report = await task.value
@@ -199,24 +204,49 @@ final class DeliveryController {
         show(report, summary: t("Вставлено ещё раз", "Pasted again"))
     }
 
-    /// Решение 6: «Вставить» у записи истории (отменённой диктовки). Окно Mostik впереди — прячем его,
-    /// чтобы курсор вернулся туда, где был; не вернулся — текст в буфер.
+    /// Щелчок по записи истории (меню, «Вставить» в окне): вернуть фокус полю, где работали до Mostik, и вставить
+    /// туда по правилам диктовки. Текст в любом случае остаётся в буфере. Выделенное в поле не заменяем,
+    /// в поле пароля не вставляем.
     func pasteEntry(_ entry: HistoryEntry) async {
         let text = entry.deliverableText
         guard !text.isEmpty else { return }
-        let ours = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Bundle.main.bundleIdentifier }
-        if ours() {
-            NSApp.hide(nil)
-            try? await Task.sleep(nanoseconds: 350_000_000)
-        }
-        if ours() {
-            paster.write(text)
-            notice(t("Текст в буфере", "Text on clipboard"), t("Вставьте ⌘V там, где нужно", "Paste with ⌘V where you need it"))
+        // Идёт запись или правка: фокус и плашка заняты ими, только копируем.
+        guard !isBusy() else { await copy(text); return }
+        let (target, element) = pasteTarget()
+        guard case .app(let app) = target, await FocusReturn.activate(app, element: element), !isBusy() else {
+            await copy(text)
+            notice(t("Текст скопирован", "Text copied"), t("Вставьте ⌘V там, где нужно", "Paste with ⌘V where you need it"))
             return
         }
-        let report = await deliver(text: text, raw: entry.rawText ?? text, entryID: entry.id, expectedBundleID: nil, start: nil)
-        show(report, summary: t("Вставлено", "Pasted"))
+        let report = await deliver(text: text, raw: entry.rawText ?? text, entryID: entry.id,
+                                   expectedBundleID: app.bundleID, start: nil, copies: true)
+        switch report.outcome {
+        case .inserted where report.check == .confirmed: done(t("Вставлено", "Pasted"))
+        // Поле не прочитать: могло и не дойти — говорим, что текст есть в буфере.
+        case .inserted: done(t("Вставлено · текст и в буфере", "Pasted · also on clipboard"))
+        case .secureInput: notice(t("Поле пароля", "Password field"), t("Не вставлено · текст скопирован", "Not pasted · text copied"))
+        case .clipboard, .failed: show(report, summary: "")
+        }
     }
+
+    /// Положить текст в буфер, не вклиниваясь в идущую вставку: она сама держит в буфере свой текст.
+    /// `unchangedSince` — счётчик буфера в момент просьбы: с тех пор скопировали другое — не затираем.
+    @discardableResult
+    func copy(_ text: String, unchangedSince: Int? = nil) async -> Bool {
+        // В той же очереди, что и вставки: следующая начнётся только после записи в буфер.
+        let previous = tail
+        let paster = self.paster
+        let task = Task { @MainActor () -> Bool in
+            await previous?.value
+            if let unchangedSince, paster.changeCount != unchangedSince { return false }
+            paster.write(text)
+            return true
+        }
+        tail = Task { _ = await task.value }
+        return await task.value
+    }
+
+    var clipboardChangeCount: Int { paster.changeCount }
 
     /// R4 и A7: откатить последнюю вставку, при желании — вставить вместо неё сырую расшифровку.
     /// Поле изменили, сменили или не прочитать — не трогаем его, исходник в буфер.
@@ -250,7 +280,7 @@ final class DeliveryController {
                 done(t("Вставка отменена", "Insertion undone"))
             case .cancel:
                 mark(record, outcome: "cancelled")
-                notice(t("Отменено", "Cancelled"), t("Текст в истории — его можно скопировать", "Text is in History — you can copy it"), session: session)
+                notice(t("Отменено", "Cancelled"), t("Текст в истории", "Text is in History"), session: session, copy: record.entryID)
             case .replaceWithRaw:
                 let raw = record.rawText.isEmpty ? record.insertedText : record.rawText
                 let report = await deliver(text: raw, raw: raw, entryID: record.entryID, expectedBundleID: record.bundleID,
@@ -298,14 +328,16 @@ final class DeliveryController {
         case .focusChanged: t("Окно сменилось", "Window changed")
         case .notEditable: t("Курсор не в текстовом поле", "Cursor isn't in a text field")
         case .notInserted: t("Текст не вставлен", "Text not inserted")
+        case .selection: t("В поле выделен текст", "Text is selected in the field")
         case .noAccessibility, .none: t("Нужен Универсальный доступ", "Needs Accessibility")
         }
     }
 
-    func notice(_ title: String, _ detail: String, session: String? = nil, autoHide: Bool = true) {
-        let phase = AppModel.HUDPhase.notice(title: title, detail: detail)
+    /// `copy` — id отменённой диктовки: справа кнопка «Скопировать», плашка держится дольше, чтобы успеть нажать.
+    func notice(_ title: String, _ detail: String, session: String? = nil, autoHide: Bool = true, copy: String? = nil) {
+        let phase = AppModel.HUDPhase.notice(title: title, detail: detail, copy: copy)
         guard model.presentDeliveryHUD(phase, session: session) else { return }
-        if autoHide { hide(after: 3) } else { hideTask?.cancel() }
+        if autoHide { hide(after: copy == nil ? 3 : 6) } else { hideTask?.cancel() }
     }
 
     private func done(_ summary: String) {

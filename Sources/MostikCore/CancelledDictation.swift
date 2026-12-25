@@ -25,6 +25,20 @@ public enum CancelledDictation {
         return isBlank(current) ? .drop : .keepText
     }
 
+    public enum CopyStep: Equatable, Sendable {
+        case now
+        /// Полный текст ещё распознаётся (в записи пусто или только черновик) — скопировать, когда будет готов.
+        case whenReady
+        case nothing
+    }
+
+    /// «Скопировать» на плашке отмены. `text` — текст записи, nil — запись ещё не попала в историю:
+    /// закрывается файл, распознавание впереди.
+    public static func copyStep(text: String?, recognizing: Bool) -> CopyStep {
+        guard let text, !recognizing else { return .whenReady }
+        return isBlank(text) ? .nothing : .now
+    }
+
     private static func isBlank(_ text: String) -> Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }

@@ -23,7 +23,8 @@ public final class AppModel: ObservableObject {
         case done(summary: String, doubts: Int, agent: Bool, spelling: String? = nil)
         case error(String)
         /// Карточка доставки (R2, R4, H2): «Текст не вставлен» + что с ним стало.
-        case notice(title: String, detail: String)
+        /// `copy` — id отменённой диктовки, чей текст копирует кнопка на плашке.
+        case notice(title: String, detail: String, copy: String? = nil)
     }
 
     public enum MeetingState: Equatable {
@@ -396,7 +397,9 @@ public final class AppModel: ObservableObject {
     /// Удалить диктовку вместе со звуком (из «…» в карточке).
     public var onDeleteEntry: (HistoryEntry) -> Void = { _ in }
     public var onCopy: (String) -> Void = { _ in }
-    /// Вставить текст записи туда, где стоит курсор (отменённая диктовка, решение 6).
+    /// Скопировать текст отменённой диктовки с плашки (id записи); ещё распознаётся — как только будет готов.
+    public var onCopyCancelled: (String) -> Void = { _ in }
+    /// Вставить текст записи в поле, где работали до Mostik, и оставить его в буфере.
     public var onPasteEntry: (HistoryEntry) -> Void = { _ in }
     /// Вернуть отменённую диктовку в обычную историю (решение 6).
     public var onRestoreEntry: (HistoryEntry) -> Void = { _ in }

@@ -57,8 +57,12 @@ extension HistoryEntry {
         return now.timeIntervalSince(cancelledAt) > retention
     }
 
-    /// Текст для «Вставить» и «Скопировать»: что ушло бы в поле.
-    public var deliverableText: String { insertedText.isEmpty ? text : insertedText }
+    /// Текст для «Вставить» и «Скопировать»: что ушло бы в поле — без пробела на стыке с прежним местом
+    /// и без блока слов под вопросом у старых записей агентам (C4).
+    public var deliverableText: String {
+        let sent = insertedText.isEmpty ? text : insertedText
+        return (agent ? DoubtResolution.legacyBody(sent) : sent).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     /// «Восстановить в историю»: запись больше не «отменена» и не уходит раньше срока истории.
     public func restoredFromCancel() -> HistoryEntry {

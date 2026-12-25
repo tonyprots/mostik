@@ -312,7 +312,7 @@ In `~/Library/Application Support/Mostik/`: history, meetings, glossaries and se
 |---|---|
 | Right ⌥ (hold) | Dictate while you hold it |
 | ⌥Space | Start or stop dictation without holding |
-| Esc | Cancel at any stage; within 3 s after a paste, restore the field. A cancelled dictation stays in History for 7 days, ready to copy |
+| Esc | Cancel at any stage; within 3 s after a paste, restore the field. A cancelled dictation stays in History for 7 days; the pill has a Copy button |
 | ⌃⌘Y | Next polish style |
 | ⌃⌘E | Translate the next dictation to English |
 | ⌃⌘J | Make the next dictation a task for an agent |
@@ -321,6 +321,8 @@ In `~/Library/Application Support/Mostik/`: history, meetings, glossaries and se
 | ⌃⌘Z | Undo the last paste |
 | ⌃⌘R | Replace the last paste with the raw transcript |
 | ⌃⌘M | Start or stop a meeting recording |
+
+Click a dictation in the menu, or Paste in the window, to put its text into the field you were working in. The text also stays on the clipboard. Password fields and selected text are left alone.
 
 ## Build from source
 
