@@ -233,10 +233,17 @@ final class DeliveryController {
     /// `unchangedSince` — счётчик буфера в момент просьбы: с тех пор скопировали другое — не затираем.
     @discardableResult
     func copy(_ text: String, unchangedSince: Int? = nil) async -> Bool {
-        await tail?.value
-        if let unchangedSince, paster.changeCount != unchangedSince { return false }
-        paster.write(text)
-        return true
+        // В той же очереди, что и вставки: следующая начнётся только после записи в буфер.
+        let previous = tail
+        let paster = self.paster
+        let task = Task { @MainActor () -> Bool in
+            await previous?.value
+            if let unchangedSince, paster.changeCount != unchangedSince { return false }
+            paster.write(text)
+            return true
+        }
+        tail = Task { _ = await task.value }
+        return await task.value
     }
 
     var clipboardChangeCount: Int { paster.changeCount }
