@@ -157,6 +157,8 @@ final class AppController {
     private var meetingPipeline: MeetingPipeline!
     /// Запись, в которой вход так и не дал звука (`SilentInputWatch.warn`).
     private var silentSession: String?
+    /// Отказы диктовать в браузере: на двойное нажатие плашка объясняет причину.
+    private var browserRefusals = BrowserHoldGuard.Refusals()
     /// Запуск микрофона (`MicStartWatch`): дошёл ли звук этой записи, показана ли подсказка, ответил ли рекордер.
     private var micHeard = false
     private var micStartShown = false
@@ -930,6 +932,15 @@ final class AppController {
                     : (L10n.isRussian ? "Курсор вне текстового поля. Можно начать из меню." : "Focus is outside a text field. Start from the menu.")
                 AppLog.shared.event("keys", "holdBegan ignored: browser focus \(field?.editable == .unknown ? "unconfirmed" : "not editable")")
                 hotkeys.holdIgnored()
+                let quiet = min(CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown),
+                                CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown))
+                // Клик и клавиши меряются от «сейчас», а нажатие — от своего времени.
+                if browserRefusals.refused(at: pressedAt, quietFor: quiet - (Perf.now - pressedAt)) {
+                    delivery.notice(L10n.isRussian ? "Запись не началась" : "Recording didn’t start",
+                                    field?.editable == .unknown
+                                        ? (L10n.isRussian ? "Не вижу поля ввода. Начните из меню" : "No text field found. Start from the menu")
+                                        : (L10n.isRussian ? "Поставьте курсор в поле ввода" : "Click into a text field first"))
+                }
                 return
             }
         }
@@ -1208,6 +1219,7 @@ final class AppController {
             model.micTrouble = ru ? "Микрофон молчит" : "The mic is silent"
             silentSession = session?.id
         case .recovered:
+            silentSession = nil  // звук пошёл: пустой итог уже не про вход
             // Шумоподавление уже выключено и в Настройках; помнить об этом всю запись незачем — только в журнале.
             model.micTrouble = nil
         }
@@ -1618,6 +1630,17 @@ final class AppController {
         // Обработка не дала текста, а сырой есть — вставляем сырой, а не ничего (D2).
         var text = result.insertable.text
         if text.isEmpty {
+            if EmptyDictation.keepsAudio(seconds: file.seconds, silentInput: silentSession == id), file.retryPath != nil,
+               SecureDictation.stopRefusal(secureInput: SecureInput.enabled, field: FocusedField.snapshot(readValue: false)) == nil {
+                let entry = HistoryEntry(id: id, text: "", language: result.language, audioSeconds: file.seconds,
+                                         audioPath: file.retryPath, outcome: "failed", verifier: result.verifier)
+                model.history.insert(history.record(entry), at: 0)  // Р5-1л: в памяти — то, что в файле
+                AppLog.shared.event("dictation", "no words in \(String(format: "%.1f", file.seconds)) s: audio kept")
+                delivery.notice(ru ? "Речи не слышно" : "No speech heard",
+                                ru ? "Запись в истории" : "Recording is in History", session: id)
+                finishSession(id)
+                return
+            }
             try? FileManager.default.removeItem(at: file.url)
             if silentSession == id {
                 // Вход так и не дал звука — дело не в речи: говорим, что проверить.
@@ -2306,18 +2329,35 @@ final class AppController {
         guard let path = entry.audioPath, FileManager.default.fileExists(atPath: path) else { return }
         let settings = model.settings
         Task {
-            guard let result = try? await engine.transcribeFile(path: path, language: entry.language,
-                                                                  project: self.model.currentProject,
-                                                                  sources: settings.extraSources) else { return }
+            let ru = L10n.isRussian
+            let result: DictationResult
+            do {
+                result = try await engine.transcribeFile(path: path, language: entry.language,
+                                                         project: self.model.currentProject,
+                                                         sources: settings.extraSources)
+            } catch {
+                AppLog.shared.error("dictation", "retranscribe failed: \(LogLine.diagnostic(error.localizedDescription))")
+                self.delivery.notice(ru ? "Распознать не удалось" : "Couldn’t transcribe",
+                                     ru ? "Запись осталась в истории" : "The recording is still in History")
+                return
+            }
             // Пустой повтор (тишина, сбой модели) не затирает текст, который уже был.
-            guard !result.insertable.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            guard !result.insertable.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                self.delivery.notice(ru ? "Речи не слышно" : "No speech heard",
+                                     ru ? "Запись осталась в истории" : "The recording is still in History")
+                return
+            }
             var updated = entry
             updated.text = result.insertable.text
             updated.rawText = result.rawTextForHistory
             updated.doubts = result.doubts
             updated.corrections = result.corrections
             updated.verifier = result.verifier
-            if updated.outcome == "failed", !updated.text.isEmpty { updated.outcome = "clipboard"; paster.write(updated.text) }
+            if updated.outcome == "failed", !updated.text.isEmpty {
+                updated.outcome = "clipboard"
+                paster.write(updated.text)
+                delivery.notice(ru ? "Распознано" : "Transcribed", ru ? "Текст скопирован" : "Text copied")
+            }
             replaceEntry(updated)
         }
     }

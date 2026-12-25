@@ -83,6 +83,11 @@ func runGestureDoctorTests() {
     check(BrowserHoldGuard.allowsStart(frontBundleID: chrome, field: nil), "без доступа AX — как раньше")
     check(BrowserHoldGuard.allowsStart(frontBundleID: "com.apple.Notes", field: FieldSnapshot(bundleID: "com.apple.Notes")),
           "не браузер — без изменений")
+    var refusals = BrowserHoldGuard.Refusals()
+    check(!refusals.refused(at: 10, quietFor: 60), "одно нажатие — молча")
+    check(refusals.refused(at: 10.3, quietFor: 60), "двойное нажатие — объясняем")
+    check(!refusals.refused(at: 12, quietFor: 60), "позже — снова одиночное")
+    check(!refusals.refused(at: 12.4, quietFor: 0.2), "между нажатиями был клик: ⌘+клик дважды")
 
     // Быстрый выключатель причёсывания в меню (2026-11-09): выключить и вернуть тот же бэкенд.
     var polish = PolishSettings(backend: .claude, cloudConsent: true)

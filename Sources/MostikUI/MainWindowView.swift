@@ -202,9 +202,9 @@ struct DictationTab: View {
     }
 }
 
-/// Отменённая диктовка без текста: ещё распознаётся или распознать не вышло. nil — текст есть.
+/// Диктовка без текста: отменённая ещё распознаётся или распознать не вышло. nil — текст есть.
 func cancelledPlaceholder(_ entry: HistoryEntry, recognizing: Bool) -> String? {
-    guard entry.isCancelled, entry.text.isEmpty else { return nil }
+    guard entry.text.isEmpty, entry.isCancelled || entry.outcome == "failed" else { return nil }
     return recognizing ? L("Распознаю текст…", "Transcribing…") : L("Текст не распознан", "Not transcribed")
 }
 
