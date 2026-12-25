@@ -365,6 +365,11 @@ func runMeetingPipelineTests() {
         h.pipeline.recover(folder: a, title: nil, language: "ru", recordingID: a.lastPathComponent)
         equal(h.engine.sent.count, 1, "идущую запись не трогаем")
     }
+    do {
+        let h = PipelineHarness()
+        h.pipeline.recover(folder: c, title: "Запись", language: "ru", recordingID: nil, imported: true)
+        equal(h.rows[c.lastPathComponent]?.state, "processing:В очереди", "импорт — «В очереди», а не «Дорасшифровка»")
+    }
 
     // MARK: ход расшифровки
     do {

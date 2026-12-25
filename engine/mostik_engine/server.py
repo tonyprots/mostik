@@ -1747,9 +1747,31 @@ class Engine:
         folder = Path(str(command.get("folder") or "")).expanduser()
         if not folder.is_dir():
             raise EngineError("speaker", f"нет папки встречи: {folder}")
+        # Снимок до правки — для «Отменить»; упавшая или пустая правка снимка не оставляет.
+        # Под тем же замком, что и правка: иначе снимок снялся бы посреди записи новой расшифровки.
+        with meeting_folder.transcript_lock(folder):
+            taken = meeting_speakers.snapshot(folder)
+            failed = True
+            try:
+                result = action(folder)
+                failed = False
+            except meeting_speakers.SpeakerEditError as error:
+                raise EngineError("speaker", str(error)) from error
+            finally:
+                meeting_speakers.settle_snapshot(folder, taken, failed=failed)
+            undo = meeting_speakers.undo_depth(folder)
+        self.reply(command.get("id"), **{**result, "undo": undo})
+
+    def cmd_speaker_undo(self, command: dict) -> None:
+        """«Отменить»: расшифровка — как до последней правки говорящих."""
+        from . import meeting_folder, meeting_speakers
+
+        folder = Path(str(command.get("folder") or "")).expanduser()
+        if not folder.is_dir():
+            raise EngineError("speaker", f"нет папки встречи: {folder}")
         try:
             with meeting_folder.transcript_lock(folder):
-                result = action(folder)
+                result = meeting_speakers.undo(folder)
         except meeting_speakers.SpeakerEditError as error:
             raise EngineError("speaker", str(error)) from error
         self.reply(command.get("id"), **result)

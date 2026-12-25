@@ -399,4 +399,10 @@ extension EngineClient {
         try await request("speaker_merge", fields: ["folder": .string(folder.path), "source": .string(source),
                                                     "target": .string(target)], timeout: 30)
     }
+
+    /// «Отменить»: расшифровка — как до последней правки говорящих. Ответ — `{undone, undo}`.
+    @discardableResult
+    public func speakerUndo(folder: URL) async throws -> [String: JSONValue] {
+        try await request("speaker_undo", fields: ["folder": .string(folder.path)], timeout: 30)
+    }
 }

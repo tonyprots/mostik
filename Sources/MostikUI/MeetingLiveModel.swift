@@ -46,6 +46,42 @@ public final class MeetingLiveModel: ObservableObject {
     /// Ответ ремонта: «Перенесено 4 реплики» или ошибка.
     @Published public var repairNote: [String: String] = [:]
 
+    // MARK: Проигрыватель встречи
+
+    /// Состояние проигрывателя под расшифровкой; позиция — отдельно в `playerClock`, чтобы
+    /// десять обновлений в секунду не перерисовывали расшифровку.
+    public struct Player: Equatable {
+        public var meeting: String
+        public var duration: Double
+        public var playing: Bool
+        public var rate: Float
+        public init(meeting: String, duration: Double, playing: Bool, rate: Float) {
+            self.meeting = meeting; self.duration = duration; self.playing = playing; self.rate = rate
+        }
+    }
+
+    @Published public var player: Player?
+    /// Реплика, которая сейчас звучит (id строки расшифровки), — для подсветки.
+    @Published public var playerLine: Int?
+    /// Длительность звука встречи; 0 — звука нет (удалён, «только текст»). Нет ключа — ещё не проверено.
+    @Published public var playerAudio: [String: Double] = [:]
+    /// Прокручивать расшифровку за звучащей репликой.
+    @Published public var playerFollows = true
+    public let playerClock = PlayerClock()
+
+    /// Узнать, есть ли звук у встречи (проигрыватель показывается только тогда).
+    public var onPlayerPrepare: (_ meeting: String) -> Void = { _ in }
+    /// Играть с секунды `from`; nil — с того места, где стоит.
+    public var onPlayerPlay: (_ meeting: String, _ from: Double?) -> Void = { _, _ in }
+    public var onPlayerPause: () -> Void = {}
+    public var onPlayerSkip: (_ seconds: Double) -> Void = { _ in }
+    public var onPlayerSeek: (_ seconds: Double) -> Void = { _ in }
+    public var onPlayerRate: (_ rate: Float) -> Void = { _ in }
+    /// Ушли со встречи: звук останавливается, файлы отпускаются.
+    public var onPlayerClose: (_ meeting: String) -> Void = { _ in }
+
+    public func isPlaying(_ meeting: String) -> Bool { player?.meeting == meeting && player?.playing == true }
+
     // MARK: W24, A1
 
     /// ⌃⌘M зарегистрирован (сочетание может быть занято другим приложением).
@@ -99,4 +135,11 @@ public final class MeetingLiveModel: ObservableObject {
 func copyToPasteboard(_ text: String) {
     NSPasteboard.general.clearContents()
     NSPasteboard.general.setString(text, forType: .string)
+}
+
+/// Позиция проигрывателя встречи: публикуется часто, на неё смотрит только полоса проигрывателя.
+@MainActor
+public final class PlayerClock: ObservableObject {
+    @Published public var position: Double = 0
+    public init() {}
 }

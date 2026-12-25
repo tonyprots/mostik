@@ -14,6 +14,8 @@ public final class MeetingSpeakersModel: ObservableObject {
     @Published public var busy: Set<String> = []
     /// Последняя ошибка или итог действия — строкой под панелью.
     @Published public var message: [String: String] = [:]
+    /// Сколько правок говорящих можно отменить — по id встречи (снимки `history/speakers-*.json`).
+    @Published public var undo: [String: Int] = [:]
     /// Экран согласия голосовой памяти открыт.
     @Published public var consentShown = false
 
@@ -33,6 +35,8 @@ public final class MeetingSpeakersModel: ObservableObject {
     public var onSetTurn: (_ meeting: String, _ turn: Int, _ label: String?) -> Void = { _, _, _ in }
     /// Реплика на проверке — человеку по имени: тому, кто уже есть на встрече, или новому говорящему.
     public var onSetTurnName: (_ meeting: String, _ turn: Int, _ name: String) -> Void = { _, _, _ in }
+    /// «Отменить»: вернуть расшифровку к состоянию до последней правки говорящих.
+    public var onUndo: (_ meeting: String) -> Void = { _ in }
     /// Включить после согласия / выключить.
     public var onSetEnabled: (Bool) -> Void = { _ in }
     /// ASR-5: «Узнавать мой голос по диктовкам» вкл/выкл (выключение стирает отпечаток).

@@ -80,3 +80,92 @@ def test_speaker_merge_command(tmp_path):
     assert ok["ok"] and ok["moved"] == 1 and ok["speaker"] == "Анна"
     failed = next(r for r in replies if r.get("id") == 8)
     assert failed["ok"] is False and failed["code"] == "speaker"
+
+
+# --- Отмена правок говорящих ------------------------------------------------------------
+
+
+def _engine(tmp_path, out):
+    return Engine(out, pool=object(), verifier=type("V", (), {"stop": lambda self: None})(), polishers={},
+                  personal=PersonalGlossary(tmp_path / "glossary.yaml", import_transcriber=False))
+
+
+def _replies(out):
+    return {r["id"]: r for r in map(json.loads, out.getvalue().splitlines()) if "id" in r}
+
+
+def test_undo_returns_transcript_and_markdown_before_merge(tmp_path):
+    folder = write_meeting(tmp_path / "2026-10-12-153000")
+    out = io.StringIO()
+    engine = _engine(tmp_path, out)
+    engine.handle_line(json.dumps({"cmd": "speaker_merge", "id": 1, "folder": str(folder),
+                                   "source": "Собеседник 2", "target": "Собеседник 1"}))
+    merged = (folder / "transcript.json").read_text(encoding="utf-8")
+    engine.handle_line(json.dumps({"cmd": "speaker_merge", "id": 2, "folder": str(folder),
+                                   "source": "Собеседник 3", "target": "Собеседник 1"}))
+    replies = _replies(out)
+    assert replies[1]["undo"] == 1 and replies[2]["undo"] == 2
+    engine.handle_line(json.dumps({"cmd": "speaker_undo", "id": 3, "folder": str(folder)}))
+    assert _replies(out)[3] == {**_replies(out)[3], "ok": True, "undone": True, "undo": 1}
+    assert (folder / "transcript.json").read_text(encoding="utf-8") == merged
+    assert "**Собеседник 3** [00:09] Борис" in (folder / "transcript.md").read_text(encoding="utf-8")
+    engine.handle_line(json.dumps({"cmd": "speaker_undo", "id": 4, "folder": str(folder)}))
+    speakers = [t["speaker"] for t in json.loads((folder / "transcript.json").read_text(encoding="utf-8"))["turns"]]
+    assert speakers == ["Я", "Анна", "Собеседник 2", "Анна + Собеседник 2", "Собеседник 3"]
+    engine.handle_line(json.dumps({"cmd": "speaker_undo", "id": 5, "folder": str(folder)}))
+    assert _replies(out)[5]["ok"] is False and _replies(out)[5]["code"] == "speaker"
+
+
+def test_failed_or_empty_edit_leaves_nothing_to_undo(tmp_path):
+    folder = write_meeting(tmp_path / "m")
+    out = io.StringIO()
+    engine = _engine(tmp_path, out)
+    engine.handle_line(json.dumps({"cmd": "speaker_merge", "id": 1, "folder": str(folder),
+                                   "source": "Я", "target": "Собеседник 1"}))
+    assert _replies(out)[1]["ok"] is False and ms.undo_depth(folder) == 0
+    rename = {"cmd": "speaker_rename", "folder": str(folder), "label": "Собеседник 3", "name": "Борис"}
+    engine.handle_line(json.dumps({**rename, "id": 2}))
+    # Второй раз то же имя — расшифровка не меняется, второго шага отмены нет.
+    engine.handle_line(json.dumps({**rename, "id": 3}))
+    assert _replies(out)[2]["undo"] == 1 and _replies(out)[3]["undo"] == 1
+
+
+def test_undo_keeps_last_twenty_snapshots(tmp_path):
+    folder = write_meeting(tmp_path / "m")
+    for _ in range(ms.UNDO_KEEP + 5):
+        ms.snapshot(folder)
+    assert ms.undo_depth(folder) == ms.UNDO_KEEP
+
+
+def test_undo_keeps_current_title(tmp_path):
+    folder = write_meeting(tmp_path / "m")
+    ms.snapshot(folder)
+    document = json.loads((folder / "transcript.json").read_text(encoding="utf-8"))
+    document["title"] = "Новое название"
+    ms.save(folder, document)
+    ms.undo(folder)
+    assert json.loads((folder / "transcript.json").read_text(encoding="utf-8"))["title"] == "Новое название"
+
+
+def test_new_transcript_clears_undo(tmp_path):
+    folder = write_meeting(tmp_path / "m")
+    ms.snapshot(folder)
+    other = folder / "history" / "summary-1.md"
+    other.write_text("сводка", encoding="utf-8")
+    ms.clear_undo(folder)
+    assert ms.undo_depth(folder) == 0 and other.is_file()
+
+
+def test_forgotten_voice_does_not_return_with_undo(tmp_path):
+    from mostik_engine import voices
+
+    folder = write_meeting(tmp_path / "meetings" / "m")
+    path = folder / "transcript.json"
+    document = json.loads(path.read_text(encoding="utf-8"))
+    document["voices"] = {"suggestions": [{"label": "Собеседник 1", "person_id": "p1", "name": "Борис"}], "pending": ["x"]}
+    path.write_text(json.dumps(document, ensure_ascii=False), encoding="utf-8")
+    ms.snapshot(folder)
+    assert voices.drop_person_suggestions(tmp_path / "meetings", None) == 1  # снимок в счёт встреч не идёт
+    ms.undo(folder)
+    restored = json.loads(path.read_text(encoding="utf-8"))["voices"]
+    assert restored["suggestions"] == [] and restored["pending"] == []

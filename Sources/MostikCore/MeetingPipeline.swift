@@ -141,7 +141,8 @@ public final class MeetingPipeline {
 
     /// Брошенная встреча (M12): приложение упало посреди записи или до конца расшифровки — в очередь заново.
     /// `recordingID` — встреча, которая пишется сейчас: её не трогаем.
-    public func recover(folder: URL, title: String?, language: String, recordingID: String?) {
+    /// `imported` — готовая запись с диска (`MeetingImport`): первая расшифровка, а не дорасшифровка.
+    public func recover(folder: URL, title: String?, language: String, recordingID: String?, imported: Bool = false) {
         let id = folder.lastPathComponent
         guard !contains(id), recordingID != id else { return }
         let mic = folder.appendingPathComponent("mic.wav")
@@ -153,7 +154,9 @@ public final class MeetingPipeline {
         queue.append(MeetingJob(command: command, meeting: id, mic: mic, system: system, outDir: folder,
                                 language: language, marks: marks, title: title, attendees: [],
                                 attempts: MeetingRetryPolicy.initialAttempts(engineLive: process != nil), process: process))
-        update(id, .processing(UIText.pick("Дорасшифровка", "Resuming"), progress: nil, clearFailure: false))
+        let label = imported ? UIText.pick("В очереди", "Queued") : UIText.pick("Дорасшифровка", "Resuming")
+        update(id, .processing(label, progress: nil, clearFailure: false))
+        if imported { failIfEngineDown() }
     }
 
     /// Повтор упавшей расшифровки («Повторить расшифровку») или без голосов после нехватки памяти (R3a).

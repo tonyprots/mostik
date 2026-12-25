@@ -51,7 +51,12 @@ final class SpeakersController {
         let url = folder.appendingPathComponent("transcript.json")
         Task.detached(priority: .utility) {
             let parsed = (try? Data(contentsOf: url)).map(MeetingSpeakers.parse) ?? MeetingSpeakers()
-            await MainActor.run { if self.seen[id] == lines { self.speakers.byMeeting[id] = parsed } }
+            let undo = SpeakerUndo.depth(folder: folder)
+            await MainActor.run {
+                guard self.seen[id] == lines else { return }
+                self.speakers.byMeeting[id] = parsed
+                self.speakers.undo[id] = undo
+            }
         }
     }
 
@@ -67,6 +72,7 @@ final class SpeakersController {
             do {
                 let reply = try await action(engine(), folder)
                 speakers.message[meeting] = done?(reply)
+                if let depth = reply["undo"]?.doubleValue { speakers.undo[meeting] = Int(depth) }
             } catch {
                 speakers.message[meeting] = error.localizedDescription
             }
@@ -127,6 +133,12 @@ final class SpeakersController {
             self?.edit(meeting, { try await $0.speakerMerge(folder: $1, source: source, target: target) }, done: { reply in
                 let who = reply["speaker"]?.stringValue ?? target
                 return Self.remembered(reply) ?? (L10n.isRussian ? "Объединено: \(who)." : "Merged into \(who).")
+            })
+        }
+        speakers.onUndo = { [weak self] meeting in
+            self?.model.meetingLive.repairNote[meeting] = nil
+            self?.edit(meeting, { try await $0.speakerUndo(folder: $1) }, done: { _ in
+                L10n.isRussian ? "Последняя правка говорящих отменена." : "Last speaker edit undone."
             })
         }
         speakers.onSetTurn = { [weak self] meeting, turn, label in
