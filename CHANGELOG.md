@@ -11,7 +11,10 @@ English summary follows each release.
 - «Отменить правку» у говорящих. Переименование, объединение и перенос реплики можно отменить по шагам, до 20 шагов назад, в том числе после перезапуска.
 - Вопрос при выходе. Если идёт запись, Mostik спрашивает «Остановить и выйти?», а если расшифровываются или импортируются встречи — предупреждает об этом. При выключении Mac вопроса нет: запись сохраняется и Mostik выходит.
 
-English: a player under the transcript (seek, ±15 s, up to 2× without pitch change; click a timestamp to play from there, the current turn is highlighted and followed). Import audio or video files as meetings, by button or drag and drop, with a queue. Undo for speaker edits, up to 20 steps, survives restarts. Quitting during a recording or while meetings are processing now asks first.
+### Распознавание
+- Меньше мусорных английских слов в русском тексте. «Mhm», «Okay.», «Yeah.» и похожие вставки, которые модель слышит в паузах и шуме, чаще всего в конце, убираются из диктовок и расшифровок встреч. Русское «окей», кнопка «OK», вопрос «Okay?» и английская речь не меняются. Как услышала модель, по-прежнему видно в истории диктовки.
+
+English: a player under the transcript (seek, ±15 s, up to 2× without pitch change; click a timestamp to play from there, the current turn is highlighted and followed). Import audio or video files as meetings, by button or drag and drop, with a queue. Undo for speaker edits, up to 20 steps, survives restarts. Quitting during a recording or while meetings are processing now asks first. Stray English interjections (“Mhm”, “Okay.”, “Yeah.”) that the model hears in pauses are removed from Russian dictations and meeting transcripts.
 
 ## 0.1.12 — 2026-12-22
 

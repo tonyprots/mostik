@@ -1502,7 +1502,7 @@ def _transcribe(
         review_items: list[ReviewItem] = primary_retry_items(readable)
         if args.early_text is not None:
             early_segments, _ = apply_glossary(
-                strip_filler_segments(readable.segments)[0], glossary
+                strip_filler_segments(readable.segments, route.language)[0], glossary
             )
             write_plain_text(args.early_text, early_segments)
             # Отдельной строкой и мимо `--quiet`: по ней вызывающий узнаёт, что
@@ -1644,7 +1644,7 @@ def _transcribe(
 
         report.stage(f"Сборка результата: {output}")
         review_items.sort(key=lambda item: (item.start, item.end, item.reason))
-        readable_input, fillers_removed = strip_filler_segments(readable.segments)
+        readable_input, fillers_removed = strip_filler_segments(readable.segments, route.language)
         learned_report = None
         # Отбор умеет отличать термин от ослышки на русском и английском
         # (`mining.collect_candidates`); у каждого языка свой файл словаря.

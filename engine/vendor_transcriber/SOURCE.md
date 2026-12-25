@@ -39,6 +39,10 @@
   в `diarization_worker.py` FluidAudio получает `--export-embeddings` и `--max-speakers`, а
   `write_embeddings` пишет центры голосов и векторы окон в компактный JSON (права 0600) по
   переданному пути. Остальной вывод прогона не меняется: отрезки с флагом и без него совпадают.
+- Английские слова-паразиты в русской речи (2026-12-25): в `fillers.py` у `strip_fillers` и
+  `strip_filler_segments` параметр `language`; для `ru` снимаются «Mhm», «Okay.», «Yeah.», которые GigaAM
+  слышит в паузах и шуме. В `cli.py` оба вызова передают `route.language`. Без параметра всё как раньше.
+  Тесты — `engine/tests/test_foreign_fillers.py`.
 
 ## Как обновить
 
