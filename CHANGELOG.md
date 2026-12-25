@@ -5,6 +5,10 @@ English summary follows each release.
 
 ## Не выпущено
 
+### Диктовка
+- Короткая диктовка, отменённая по Esc, больше не пропадает: Мостик распознаёт её после отмены и кладёт в историю с пометкой «отменена», откуда текст можно скопировать. Раньше сохранялось только то, что успело распознаться до отмены.
+- Плашка снизу говорит, где искать отменённое: диктовку — в истории, запись встречи после отмены расшифровки — во «Встречах».
+
 ### Встречи
 - Проигрыватель под расшифровкой. Встречу можно слушать целиком: пауза, ±15 секунд, ползунок, скорость до 2× без «мультяшного» голоса. Таймкод реплики запускает звук с этого места, звучащая реплика подсвечена, и расшифровка прокручивается за ней. Прокрутку можно выключить кнопкой «Следить за текстом».
 - Импорт записей. «Открыть запись…» под кнопкой записи или перетаскивание файлов на список встреч: аудио или видео с диска (M4A, MP3, WAV, FLAC, OGG, MP4, MOV и другие) расшифровывается как обычная встреча, с разделением по голосам и сводкой. Несколько файлов встают в очередь. Из видео берётся только звук, исходник не меняется. WebM и MKV macOS не открывает — Mostik так и скажет.
@@ -14,7 +18,7 @@ English summary follows each release.
 ### Распознавание
 - Меньше мусорных английских слов в русском тексте. «Mhm», «Okay.», «Yeah.» и похожие вставки, которые модель слышит в паузах и шуме, чаще всего в конце, убираются из диктовок и расшифровок встреч. Русское «окей», кнопка «OK», вопрос «Okay?» и английская речь не меняются. Как услышала модель, по-прежнему видно в истории диктовки.
 
-English: a player under the transcript (seek, ±15 s, up to 2× without pitch change; click a timestamp to play from there, the current turn is highlighted and followed). Import audio or video files as meetings, by button or drag and drop, with a queue. Undo for speaker edits, up to 20 steps, survives restarts. Quitting during a recording or while meetings are processing now asks first. Stray English interjections (“Mhm”, “Okay.”, “Yeah.”) that the model hears in pauses are removed from Russian dictations and meeting transcripts.
+English: A short dictation cancelled with Esc is no longer lost: it is transcribed after the cancel and kept in History, ready to copy. The pill now says where a cancelled dictation or meeting recording is. Also a player under the transcript (seek, ±15 s, up to 2× without pitch change; click a timestamp to play from there, the current turn is highlighted and followed). Import audio or video files as meetings, by button or drag and drop, with a queue. Undo for speaker edits, up to 20 steps, survives restarts. Quitting during a recording or while meetings are processing now asks first. Stray English interjections (“Mhm”, “Okay.”, “Yeah.”) that the model hears in pauses are removed from Russian dictations and meeting transcripts.
 
 ## 0.1.12 — 2026-12-22
 

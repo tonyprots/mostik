@@ -250,7 +250,7 @@ final class DeliveryController {
                 done(t("Вставка отменена", "Insertion undone"))
             case .cancel:
                 mark(record, outcome: "cancelled")
-                notice(t("Отменено", "Cancelled"), t("Текст сохранён в истории", "Text kept in history"), session: session)
+                notice(t("Отменено", "Cancelled"), t("Текст в истории — его можно скопировать", "Text is in History — you can copy it"), session: session)
             case .replaceWithRaw:
                 let raw = record.rawText.isEmpty ? record.insertedText : record.rawText
                 let report = await deliver(text: raw, raw: raw, entryID: record.entryID, expectedBundleID: record.bundleID,

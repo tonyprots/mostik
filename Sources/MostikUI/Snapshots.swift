@@ -35,7 +35,7 @@ public enum Snapshots {
             ("hud-not-inserted", .notice(title: L("Текст не вставлен", "Text not inserted"),
                                          detail: L("Расшифровка сохранена · в буфере, ⌘V", "Transcript saved · on clipboard, ⌘V"))),
             ("hud-cancelled", .notice(title: L("Отменено", "Cancelled"),
-                                      detail: L("Текст сохранится в истории", "Text will be kept in history"))),
+                                      detail: L("Текст в истории — его можно скопировать", "Text is in History — you can copy it"))),
             ("hud-revert-refused", .notice(title: L("Поле уже изменилось", "Field has changed"),
                                            detail: L("Исходник в буфере · ⌘V", "Original on clipboard · ⌘V"))),
             ("hud-undone", .done(summary: L("Вставка отменена", "Insertion undone"), doubts: 0, agent: false)),
