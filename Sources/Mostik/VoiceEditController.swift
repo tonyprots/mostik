@@ -12,7 +12,8 @@ import MostikUI
 @MainActor
 final class VoiceEditController {
     private let model: AppModel
-    private let recorder: Recorder
+    /// Замыкание: после зависшего запуска приложение переходит на новый рекордер.
+    private let recorder: () -> Recorder
     private let paster: Paster
     private let engine: () -> EngineClient
     private let recordings: URL
@@ -38,7 +39,7 @@ final class VoiceEditController {
     /// Идёт запись или обработка правки — диктовка в это время не начинается.
     private(set) var isActive = false
 
-    init(model: AppModel, recorder: Recorder, paster: Paster,
+    init(model: AppModel, recorder: @escaping () -> Recorder, paster: Paster,
          recordings: URL, engine: @escaping () -> EngineClient, isDictationBusy: @escaping () -> Bool) {
         self.model = model; self.recorder = recorder; self.paster = paster
         self.recordings = recordings; self.engine = engine; self.isDictationBusy = isDictationBusy
@@ -121,6 +122,7 @@ final class VoiceEditController {
             return
         }
         let engine = self.engine()
+        let recorder = self.recorder()
         recorder.onPCM = { pcm in engine.sendAudio(session: id, pcm: pcm) }
         // Команда — короткая фраза: без проверяющей, словаря проекта и полировки.
         engine.startSession(id, language: edit.language, project: nil, verify: false, agent: false)
@@ -145,7 +147,7 @@ final class VoiceEditController {
         current = nil
         isActive = false
         if edit.refused { return }  // отказ уже на экране и спрячется сам
-        recorder.discardAsync(file: edit.wav)
+        recorder().discardAsync(file: edit.wav)
         engine().cancel(session: edit.id)
         model.voiceEdit.reset()
         model.hud = .hidden
@@ -157,7 +159,7 @@ final class VoiceEditController {
         guard model.voiceEdit.phase == .listening else { return }
         model.voiceEdit.phase = .working
         model.hud = .transcribing
-        let file = await recorder.endAsync().value()
+        let file = await recorder().endAsync().value()
         if let file { try? FileManager.default.removeItem(at: file.url) }
         guard current?.id == id else { return }
         let engine = self.engine()

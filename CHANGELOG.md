@@ -8,6 +8,7 @@ English summary follows each release.
 ### Диктовка
 - Короткая диктовка, отменённая по Esc, больше не пропадает: Мостик распознаёт её после отмены и кладёт в историю с пометкой «отменена», откуда текст можно скопировать. Раньше сохранялось только то, что успело распознаться до отмены.
 - Быстрое двойное нажатие срабатывает, даже если Мак в этот момент занят. Раньше первое нажатие могло посчитаться удержанием, а второе пропадало.
+- Если микрофон включается дольше обычного, плашка говорит об этом, а не показывает обычную запись. Когда запуск завис, Мостик пробует ещё раз. Если звука так и не было, вместо «Речи не слышно» написано, что микрофон не включился.
 - Плашка снизу говорит, где искать отменённое: диктовку — в истории, запись встречи после отмены расшифровки — во «Встречах».
 
 ### Встречи
@@ -19,7 +20,7 @@ English summary follows each release.
 ### Распознавание
 - Меньше мусорных английских слов в русском тексте. «Mhm», «Okay.», «Yeah.» и похожие вставки, которые модель слышит в паузах и шуме, чаще всего в конце, убираются из диктовок и расшифровок встреч. Русское «окей», кнопка «OK», вопрос «Okay?» и английская речь не меняются. Как услышала модель, по-прежнему видно в истории диктовки.
 
-English: A short dictation cancelled with Esc is no longer lost: it is transcribed after the cancel and kept in History, ready to copy. The pill now says where a cancelled dictation or meeting recording is. Also a player under the transcript (seek, ±15 s, up to 2× without pitch change; click a timestamp to play from there, the current turn is highlighted and followed). Import audio or video files as meetings, by button or drag and drop, with a queue. Undo for speaker edits, up to 20 steps, survives restarts. Quitting during a recording or while meetings are processing now asks first. A quick double tap now works even when the Mac is busy. Stray English interjections (“Mhm”, “Okay.”, “Yeah.”) that the model hears in pauses are removed from Russian dictations and meeting transcripts.
+English: A short dictation cancelled with Esc is no longer lost: it is transcribed after the cancel and kept in History, ready to copy. The pill now says where a cancelled dictation or meeting recording is. Also a player under the transcript (seek, ±15 s, up to 2× without pitch change; click a timestamp to play from there, the current turn is highlighted and followed). Import audio or video files as meetings, by button or drag and drop, with a queue. Undo for speaker edits, up to 20 steps, survives restarts. Quitting during a recording or while meetings are processing now asks first. The pill now says when the microphone is slow to start, a stuck start is retried, and a dictation with no audio says so. A quick double tap now works even when the Mac is busy. Stray English interjections (“Mhm”, “Okay.”, “Yeah.”) that the model hears in pauses are removed from Russian dictations and meeting transcripts.
 
 ## 0.1.12 — 2026-12-22
 
