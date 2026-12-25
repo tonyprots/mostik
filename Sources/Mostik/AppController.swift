@@ -254,7 +254,7 @@ final class AppController {
                 AppLog.shared.error("dictation", "audio backup write failed")
             }
         }
-        hotkeys = HotkeyMonitor { [weak self] event in self?.hotkey(event) }
+        hotkeys = HotkeyMonitor { [weak self] event, pressedAt in self?.hotkey(event, at: pressedAt) }
         voiceEdit = VoiceEditController(
             model: model, recorder: recorder, paster: paster,
             recordings: paths.recordings, engine: { [unowned self] in self.engine },
@@ -280,7 +280,7 @@ final class AppController {
         upkeep = UpkeepController(
             model: model, paths: paths, engine: { [unowned self] in self.engine },
             isBusy: { [unowned self] in self.machine.currentSession != nil || self.voiceEdit.isActive || !self.meetingPipeline.isEmpty },
-            hotkey: { [weak self] event in self?.hotkey(event) },
+            hotkey: { [weak self] event, pressedAt in self?.hotkey(event, at: pressedAt) },
             restartEngine: { [weak self] in self?.restartEngine() },
             relaunch: { [weak self] in self?.relaunch() },
             requestPermission: { [weak self] kind in self?.model.onRequestPermission(kind) })
@@ -814,7 +814,8 @@ final class AppController {
 
     // MARK: хоткеи и машина состояний
 
-    private func hotkey(_ event: HotkeyMonitor.Event) {
+    /// `pressedAt` — время самого нажатия: короткий тап при занятом главном потоке остаётся коротким.
+    private func hotkey(_ event: HotkeyMonitor.Event, at pressedAt: Double) {
         if event == .holdBegan || event == .togglePressed, MenuVoice.phase(machine.state) != .recording {
             model.doctor.recordingAttempt = RecordingAttempt(event == .holdBegan ? .hold : .toggle)
             if voiceEdit.isActive {
@@ -839,19 +840,20 @@ final class AppController {
                 return
             }
         }
-        let now = ProcessInfo.processInfo.systemUptime
+        let lag = Int((Perf.now - pressedAt) * 1000)
         let input: DictationInput
         switch event {
-        case .holdBegan: input = .holdBegan(at: now)
-        case .holdEnded: input = .holdEnded(at: now)
-        case .togglePressed: input = .togglePressed(at: now)
+        case .holdBegan: input = .holdBegan(at: pressedAt)
+        case .holdEnded: input = .holdEnded(at: pressedAt)
+        case .togglePressed: input = .togglePressed(at: pressedAt)
         case .cancel: input = .cancel
         case .latch: input = .latch
         }
         let before = machine.state
         let effects = machine.handle(input)
         // Диагностика: клавиши диктовки и что с ними сделала машина. Без текста диктовки.
-        AppLog.shared.event("keys", "\(event) state=\(before) effects=\(effects) meeting=\(meetingRecorder != nil)")
+        AppLog.shared.event("keys", "\(event) state=\(before) effects=\(effects) meeting=\(meetingRecorder != nil)"
+            + (lag >= 50 ? " lag=\(lag) ms" : ""))
         apply(effects)
         if effects.isEmpty, event == .holdBegan || event == .togglePressed, before.isBusy { nudgeBusy() }
     }

@@ -39,7 +39,7 @@ final class UpkeepController {
     private var loginItem: LoginItemFacts?
 
     init(model: AppModel, paths: MostikPaths, engine: @escaping () -> EngineClient, isBusy: @escaping () -> Bool,
-         hotkey: @escaping (HotkeyMonitor.Event) -> Void, restartEngine: @escaping () -> Void,
+         hotkey: @escaping (HotkeyMonitor.Event, Double) -> Void, restartEngine: @escaping () -> Void,
          relaunch: @escaping () -> Void, requestPermission: @escaping (AppModel.PermissionKind) -> Void) {
         self.model = model
         self.paths = paths
@@ -48,11 +48,11 @@ final class UpkeepController {
         self.restartEngine = restartEngine
         self.relaunch = relaunch
         self.requestPermission = requestPermission
-        triggers = ExtraTriggerMonitor { event in
+        triggers = ExtraTriggerMonitor { event, pressedAt in
             switch event {
-            case .holdBegan: hotkey(.holdBegan)
-            case .holdEnded: hotkey(.holdEnded)
-            case .togglePressed: hotkey(.togglePressed)
+            case .holdBegan: hotkey(.holdBegan, pressedAt)
+            case .holdEnded: hotkey(.holdEnded, pressedAt)
+            case .togglePressed: hotkey(.togglePressed, pressedAt)
             }
         }
         wake = WakeMonitor { [weak self] reason in self?.woke(reason) }
