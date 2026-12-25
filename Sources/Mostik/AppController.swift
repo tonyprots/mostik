@@ -1196,7 +1196,7 @@ final class AppController {
                     guard let fallback = DictationResult.rawFallback(session: id, partial: partial,
                                                                      language: settings.language) else {
                         // Брошенная по Esc уже в истории с аудио — ошибку не показываем.
-                        if self.takeAbandoned(id) { return }
+                        if self.abandonedSessions.remove(id) != nil { self.finishCancelled(id, result: nil, keepAudio: true); return }
                         self.recordFailure(id: id, file: file, message: error.localizedDescription)
                         return
                     }
@@ -1204,7 +1204,12 @@ final class AppController {
                     self.draftSessions.insert(id)  // текст — только черновик: аудио для повтора сохраняем
                 }
             }
-            if self.takeAbandoned(id) { self.keepCancelled(id: id, result: result); return }
+            if self.abandonedSessions.remove(id) != nil {
+                // Вместо итога — черновик: полный текст ещё можно получить по звуку, поэтому он остаётся.
+                let draftOnly = self.draftSessions.remove(id) != nil
+                self.finishCancelled(id, result: result, keepAudio: draftOnly || self.model.settings.keepAudio)
+                return
+            }
             guard self.machine.currentSession == id else { return }
             self.session?.result = result
             // Сверка кончилась: полоса «Сверяю» добегает до конца, пока идёт вставка (ProgressCreep).
@@ -1298,7 +1303,7 @@ final class AppController {
                 return
             }
             self.insertCancelled(saved)
-            self.recognizeCancelled(saved, session: current, keepAudio: keepAudio, announce: !hasDraft)
+            self.recognizeCancelled(saved, session: current, keepAudio: keepAudio)
         }
         AppLog.shared.event("dictation", "cancelled while recording: kept, draft=\(hasDraft)")
     }
@@ -1322,11 +1327,10 @@ final class AppController {
 
     /// Полный текст отменённой записи по её файлу — в фоне: новая диктовка в движке идёт первой.
     /// Без второй модели и причёсывания: текст нужен на случай промаха, а не для вставки прямо сейчас.
-    /// `announce` — сказать итог в плашке: до этого обещали только «Распознаю».
-    private func recognizeCancelled(_ entry: HistoryEntry, session current: Session, keepAudio: Bool, announce: Bool) {
+    private func recognizeCancelled(_ entry: HistoryEntry, session current: Session, keepAudio: Bool) {
         let id = entry.id
         guard let path = entry.audioPath else {
-            if announce, ownsHUD(id) { cancelledNotice(L10n.isRussian ? "Текст не распознан" : "Text not transcribed", id) }
+            if entry.text.isEmpty, ownsHUD(id) { cancelledNotice(L10n.isRussian ? "Текст не распознан" : "Text not transcribed", id) }
             return
         }
         var settings = model.settings
@@ -1345,43 +1349,50 @@ final class AppController {
             } catch {
                 AppLog.shared.error("dictation", "cancelled recording not transcribed: \(LogLine.diagnostic(error.localizedDescription))")
             }
-            self.model.recognizingCancelled.remove(id)
-            // Пока распознавали, запись могли удалить или вернуть в историю: берём её текущее состояние.
-            guard var latest = self.model.history.first(where: { $0.id == id }) else { return }
-            guard let result else {
-                // Звук остаётся и без «Хранить звук»: по нему ещё можно распознать снова (R5).
-                if announce, self.ownsHUD(id) {
-                    self.cancelledNotice(L10n.isRussian ? "Текст не распознан, звук в истории" : "Not transcribed, audio is in History", id)
-                }
-                return
-            }
-            let text = result.insertable.text
-            switch CancelledDictation.outcome(recognized: text, current: latest.text) {
-            case .drop:
-                self.deleteEntry(latest)
-                if announce, self.ownsHUD(id) { self.cancelledNotice(L10n.isRussian ? "Речи не слышно" : "No speech detected", id) }
-                return
-            case .update:
-                latest.text = text
-                latest.rawText = result.rawTextForHistory
-                latest.doubts = result.doubts
-                latest.corrections = result.corrections
-                latest.language = result.language
-                latest.verifier = result.verifier
-            case .keepText:
-                break
-            }
-            if !keepAudio {
-                try? FileManager.default.removeItem(atPath: path)
-                latest.audioPath = nil
-            }
-            self.replaceEntry(latest)
-            if announce, self.ownsHUD(id) { self.cancelledNotice(Self.cancelledKept, id) }
+            self.finishCancelled(id, result: result, keepAudio: keepAudio)
         }
     }
 
+    /// Распознавание отменённой диктовки кончилось (nil — не вышло): дописать текст, убрать тишину и лишний звук.
+    /// Итог говорим в плашке, только если текста до этого не было: иначе она уже сказала, что он в истории.
+    private func finishCancelled(_ id: String, result: DictationResult?, keepAudio: Bool) {
+        model.recognizingCancelled.remove(id)
+        // Пока распознавали, запись могли удалить или вернуть в историю: берём её текущее состояние.
+        guard var latest = model.history.first(where: { $0.id == id }) else { return }
+        let announce = latest.text.isEmpty && ownsHUD(id)
+        guard let result else {
+            // Звук остаётся и без «Хранить звук»: по нему ещё можно распознать снова (R5).
+            if announce {
+                cancelledNotice(L10n.isRussian ? "Текст не распознан, звук в истории" : "Not transcribed, audio is in History", id)
+            }
+            return
+        }
+        let text = result.insertable.text
+        switch CancelledDictation.outcome(recognized: text, current: latest.text) {
+        case .drop:
+            deleteEntry(latest)
+            if announce { cancelledNotice(L10n.isRussian ? "Речи не слышно" : "No speech detected", id) }
+            return
+        case .update:
+            latest.text = text
+            latest.rawText = result.rawTextForHistory
+            latest.doubts = result.doubts
+            latest.corrections = result.corrections
+            latest.language = result.language
+            latest.verifier = result.verifier
+        case .keepText:
+            break
+        }
+        if !keepAudio, let path = latest.audioPath {
+            try? FileManager.default.removeItem(atPath: path)
+            latest.audioPath = nil
+        }
+        replaceEntry(latest)
+        if announce { cancelledNotice(Self.cancelledKept, id) }
+    }
+
     /// Esc во время расшифровки (H2): машина уже свободна, движок досчитывает. Сразу пишем
-    /// в историю «отменено» с аудио и черновиком, готовый текст допишет `keepCancelled`.
+    /// в историю «отменено» с аудио и черновиком, готовый текст допишет `finishCancelled`.
     private func abandonTranscription(_ id: String) {
         guard let current = session, current.id == id else { return }
         let entry = HistoryEntry(id: id, text: model.partialText, language: current.language,
@@ -1404,11 +1415,12 @@ final class AppController {
             polishExtras.cancelStream(session: id)
             let title = L10n.isRussian ? "Отменено" : "Cancelled"
             delivery.notice(title, L10n.isRussian ? "Закрываю запись…" : "Closing recording…", session: id, autoHide: false)
+            let keepAudio = model.settings.keepAudio
             history.recordCancelled(entry, after: closing.stop) { [weak self] saved, persisted in
                 guard let self else { return }
                 if let saved {
                     self.insertCancelled(saved)
-                    self.recognizeCancelled(saved, session: current, keepAudio: true, announce: entry.text.isEmpty)
+                    self.recognizeCancelled(saved, session: current, keepAudio: keepAudio)
                 }
                 guard self.ownsHUD(id), case .notice = self.model.hud else { return }
                 let detail = persisted
@@ -1423,27 +1435,7 @@ final class AppController {
         model.history.insert(history.record(entry), at: 0)  // Р5-1л: в памяти — то, что в файле
         session = nil
         model.partialText = ""
-        delivery.notice(L10n.isRussian ? "Отменено" : "Cancelled",
-                        Self.cancelledKept, session: id)
-    }
-
-    /// Расшифровку бросили по Esc, и она закончилась — текст записи больше не ждём.
-    private func takeAbandoned(_ id: String) -> Bool {
-        guard abandonedSessions.remove(id) != nil else { return false }
-        model.recognizingCancelled.remove(id)
-        return true
-    }
-
-    private func keepCancelled(id: String, result: DictationResult) {
-        guard var entry = model.history.first(where: { $0.id == id }) else { return }
-        let text = result.insertable.text
-        if !text.isEmpty { entry.text = text }
-        entry.rawText = result.rawTextForHistory
-        entry.doubts = result.doubts
-        entry.corrections = result.corrections
-        entry.language = result.language
-        entry.verifier = result.verifier
-        replaceEntry(entry)
+        cancelledNotice(entry.text.isEmpty ? Self.cancelledRecognizing : Self.cancelledKept, id)
     }
 
     private func insert(_ id: String) async {
