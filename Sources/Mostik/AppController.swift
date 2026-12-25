@@ -280,7 +280,7 @@ final class AppController {
         upkeep = UpkeepController(
             model: model, paths: paths, engine: { [unowned self] in self.engine },
             isBusy: { [unowned self] in self.machine.currentSession != nil || self.voiceEdit.isActive || !self.meetingPipeline.isEmpty },
-            hotkey: { [weak self] event in self?.hotkey(event) },
+            hotkey: { [weak self] event, pressedAt in self?.hotkey(event, at: pressedAt) },
             restartEngine: { [weak self] in self?.restartEngine() },
             relaunch: { [weak self] in self?.relaunch() },
             requestPermission: { [weak self] kind in self?.model.onRequestPermission(kind) })
