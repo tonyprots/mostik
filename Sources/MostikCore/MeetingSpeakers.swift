@@ -283,3 +283,16 @@ public enum VoiceMemoryWipe {
         code == "internal" && message.contains(command)
     }
 }
+
+/// Отмена правок говорящих: движок кладёт копию `transcript.json` перед каждой правкой
+/// в `history/speakers-<время>.json` (`meeting_speakers.snapshot`), «Отменить» возвращает последнюю.
+public enum SpeakerUndo {
+    public static let prefix = "speakers-"
+
+    /// Сколько шагов отмены лежит в папке встречи.
+    public static func depth(folder: URL) -> Int {
+        let history = folder.appendingPathComponent("history", isDirectory: true)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: history.path)) ?? []
+        return names.filter { $0.hasPrefix(prefix) && $0.hasSuffix(".json") }.count
+    }
+}

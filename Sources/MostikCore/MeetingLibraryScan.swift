@@ -52,7 +52,9 @@ public enum MeetingLibraryScan {
             let cancelled = manifest?.cancelled == true
             let done = fm.fileExists(atPath: folder.appendingPathComponent("transcript.md").path) && !cancelled
             // Звук мог уйти в Корзину после сводки — тогда длительность из манифеста, а не «1 мин».
-            let duration = wavDuration(mic) ?? manifest?.durationSeconds ?? 0
+            // Импортированная запись — одна системная дорожка (`MeetingImport`).
+            let duration = wavDuration(mic) ?? wavDuration(folder.appendingPathComponent(MeetingImport.track))
+                ?? manifest?.durationSeconds ?? 0
             let memory = !done && manifest?.transcript == "failed" && manifest?.transcriptCode == EngineErrorText.diarizationMemory
             var entry = Entry(id: folder.lastPathComponent, folder: folder, startedAt: started, duration: duration,
                               done: done, manifestTitle: manifest?.title, speakers: manifest?.speakerCount ?? 0,

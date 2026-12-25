@@ -636,11 +636,14 @@ def wipe(meetings_root: Path, store: VoiceStore | None = None) -> tuple[int, int
 
 
 def drop_person_suggestions(meetings_root: Path, person_id: str | None = None) -> int:
-    """Убрать подсказки забытого человека (или всех) из `transcript.json` встреч."""
+    """Убрать подсказки забытого человека (или всех) из `transcript.json` встреч и снимков для «Отменить правку».
+
+    Возвращает, сколько встреч почищено; снимки (`history/speakers-*.json`) не считаются.
+    """
     changed = 0
     if not meetings_root.is_dir():
         return 0
-    for path in meetings_root.glob("*/transcript.json"):
+    for path in [*meetings_root.glob("*/transcript.json"), *meetings_root.glob("*/history/speakers-*.json")]:
         try:
             document = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
@@ -655,7 +658,7 @@ def drop_person_suggestions(meetings_root: Path, person_id: str | None = None) -
         if person_id is None:
             voices["pending"] = []
         _write_json(path, document)
-        changed += 1
+        changed += path.name == "transcript.json"
     return changed
 
 

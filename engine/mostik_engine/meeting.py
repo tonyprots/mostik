@@ -1369,6 +1369,9 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
             if voices_block is not None and _voice_memory_current(payload):
                 document["voices"] = voices_block
             json_path.write_text(json.dumps(document, ensure_ascii=False, indent=2), encoding="utf-8")
+        from . import meeting_speakers
+
+        meeting_speakers.clear_undo(out_dir)
         # Контракт папки (M10): манифест, notes.md с пометками, meeting.md с YAML-шапкой.
         folder_contract.after_transcript(out_dir, {**payload, "attendees": attendees}, document)
     emit(progress_event(PHASE_FINISH, PROGRESS_SCALE))

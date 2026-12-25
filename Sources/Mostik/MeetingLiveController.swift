@@ -57,6 +57,8 @@ final class MeetingLiveController {
 
     private lazy var hotkey = MeetingHotkey { [weak self] in self?.hotkeyPressed() }
     private let player = MeetingSnippetPlayer()
+    /// Проигрыватель встречи целиком (п. 1 разбора GZ Whisper); с прослушиванием реплики не звучит одновременно.
+    private let meetingPlayer = MeetingPlayer()
     private let announcer = AgentAnnouncer()
 
     init(model: AppModel, engine: @escaping () -> EngineClient) {
@@ -66,6 +68,7 @@ final class MeetingLiveController {
         player.onFinish = { [weak self] in self?.live.playing = nil }
         wireIntents()
         _ = audioStorage
+        wirePlayer()
         // Реплики с id и меткой — для меню ремонта; читаются, когда расшифровка появилась или поменялась.
         model.$meetingTranscripts
             .receive(on: DispatchQueue.main)
@@ -86,6 +89,7 @@ final class MeetingLiveController {
     func stop() {
         hotkey.stop()
         player.stop()
+        meetingPlayer.unload()
     }
 
     func settingsChanged() {
@@ -109,6 +113,7 @@ final class MeetingLiveController {
         live.onReassignTurn = { [weak self] meeting, turn, label in
             self?.edit(meeting) { engine, folder in
                 let reply = try await engine.speakerTurn(folder: folder, turn: turn, label: label)
+                await self?.noteUndo(meeting, reply)
                 let who = reply["speaker"]?.stringValue ?? label
                 return L10n.isRussian ? "Реплика перенесена: \(who)." : "Turn moved to \(who)."
             }
@@ -116,6 +121,7 @@ final class MeetingLiveController {
         live.onMergeLabel = { [weak self] meeting, source, target in
             self?.edit(meeting) { engine, folder in
                 let reply = try await engine.speakerMerge(folder: folder, source: source, target: target)
+                await self?.noteUndo(meeting, reply)
                 let moved = Int(reply["moved"]?.doubleValue ?? 0)
                 let who = reply["speaker"]?.stringValue ?? target
                 return L10n.isRussian ? "«\(source)» → \(who): перенесено реплик — \(moved)." : "“\(source)” → \(who): \(moved) turns moved."
@@ -377,6 +383,11 @@ final class MeetingLiveController {
         }
     }
 
+    /// Ответ правки говорящих несёт глубину отмены — кнопка «Отменить» видна сразу.
+    private func noteUndo(_ meeting: String, _ reply: [String: JSONValue]) {
+        if let depth = reply["undo"]?.doubleValue { model.meetingSpeakers.undo[meeting] = Int(depth) }
+    }
+
     private func edit(_ meeting: String, _ action: @escaping (EngineClient, URL) async throws -> String) {
         guard let folder = model.meetings.first(where: { $0.id == meeting })?.folder else { return }
         live.repairNote[meeting] = nil
@@ -397,6 +408,7 @@ final class MeetingLiveController {
         let tracks: [MeetingWatchdog.Track] = track.flatMap(MeetingWatchdog.Track.init(rawValue:)).map { [$0] }
             ?? MeetingWatchdog.Track.allCases
         let from = max(0, start - 0.3)
+        pauseMeetingPlayer()
         Task.detached(priority: .userInitiated) {
             var segments = MeetingSegment.fromManifest(MeetingFolder.readManifest(folder))
             if segments.isEmpty {
@@ -419,6 +431,78 @@ final class MeetingLiveController {
                 }
             }
         }
+    }
+
+    // MARK: Проигрыватель встречи
+
+    private func wirePlayer() {
+        meetingPlayer.onTick = { [weak self] position in self?.playerMoved(position) }
+        meetingPlayer.onStop = { [weak self] in self?.syncPlayer() }
+        live.onPlayerPrepare = { [weak self] meeting in self?.preparePlayer(meeting) }
+        live.onPlayerPlay = { [weak self] meeting, from in self?.playMeeting(meeting, from: from) }
+        live.onPlayerPause = { [weak self] in self?.pauseMeetingPlayer() }
+        live.onPlayerSkip = { [weak self] seconds in self?.meetingPlayer.skip(by: seconds); self?.syncPlayer() }
+        live.onPlayerSeek = { [weak self] seconds in self?.meetingPlayer.seek(to: seconds); self?.syncPlayer() }
+        live.onPlayerRate = { [weak self] rate in
+            self?.meetingPlayer.rate = rate
+            self?.live.player?.rate = rate
+        }
+        live.onPlayerClose = { [weak self] meeting in
+            guard let self, self.live.player?.meeting == meeting else { return }
+            self.meetingPlayer.unload()
+            self.live.player = nil
+            self.live.playerLine = nil
+            self.live.playerClock.position = 0
+        }
+    }
+
+    /// Открыть звук встречи: есть — полоса проигрывателя с позицией 0, нет — `playerAudio` = 0.
+    @discardableResult
+    private func preparePlayer(_ meeting: String) -> Bool {
+        guard let folder = model.meetings.first(where: { $0.id == meeting })?.folder else { return false }
+        if live.player?.meeting == meeting, meetingPlayer.folder == folder { return true }
+        do {
+            let duration = try meetingPlayer.load(folder: folder,
+                                                  segments: MeetingSegment.fromManifest(MeetingFolder.readManifest(folder)))
+            meetingPlayer.rate = live.player?.rate ?? 1
+            live.playerAudio[meeting] = duration
+            live.player = MeetingLiveModel.Player(meeting: meeting, duration: duration, playing: false, rate: meetingPlayer.rate)
+            live.playerClock.position = 0
+            live.playerLine = nil
+            return true
+        } catch {
+            live.playerAudio[meeting] = 0
+            if live.player?.meeting == meeting { live.player = nil }
+            return false
+        }
+    }
+
+    private func playMeeting(_ meeting: String, from: Double?) {
+        guard preparePlayer(meeting) else { return }
+        player.stop()  // прослушивание реплики замолкает
+        meetingPlayer.play(from: from)
+        syncPlayer()
+        playerMoved(meetingPlayer.position)
+    }
+
+    private func pauseMeetingPlayer() {
+        meetingPlayer.pause()
+        syncPlayer()
+    }
+
+    private func syncPlayer() {
+        guard var state = live.player else { return }
+        state.playing = meetingPlayer.isPlaying
+        if live.player != state { live.player = state }
+        live.playerClock.position = meetingPlayer.position
+    }
+
+    private func playerMoved(_ position: Double) {
+        live.playerClock.position = position
+        guard let meeting = live.player?.meeting else { return }
+        let lines = model.meetingTranscripts[meeting] ?? []
+        let line = MeetingPlayback.line(at: position, starts: lines.map { ($0.id, $0.isMark ? nil : $0.start) })
+        if live.playerLine != line { live.playerLine = line }
     }
 
     // MARK: W20 — черновик письма

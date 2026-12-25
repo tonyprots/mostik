@@ -32,6 +32,104 @@ def transcript_path(folder: Path) -> Path:
     return Path(folder) / "transcript.json"
 
 
+# --- Отмена правок говорящих ------------------------------------------------------------
+# Перед каждой правкой `transcript.json` копируется в `history/speakers-<время>.json`; «Отменить»
+# возвращает последнюю копию и перерисовывает `transcript.md` и `meeting.md`. Голосовую память
+# отмена не трогает: образец, добавленный правкой, остаётся у человека.
+
+UNDO_PREFIX = "speakers-"
+UNDO_KEEP = 20
+
+
+def _undo_dir(folder: Path) -> Path:
+    return Path(folder) / "history"
+
+
+def undo_snapshots(folder: Path) -> list[Path]:
+    """Снимки до правок, старые первыми (имя — время с микросекундами, сортируется строкой)."""
+    directory = _undo_dir(folder)
+    if not directory.is_dir():
+        return []
+    return sorted(p for p in directory.glob(f"{UNDO_PREFIX}*.json") if p.is_file())
+
+
+def undo_depth(folder: Path) -> int:
+    return len(undo_snapshots(folder))
+
+
+def snapshot(folder: Path) -> Path | None:
+    """Копия расшифровки перед правкой; нет расшифровки — нечего и отменять."""
+    source = transcript_path(folder)
+    if not source.is_file():
+        return None
+    directory = _undo_dir(folder)
+    directory.mkdir(parents=True, exist_ok=True)
+    stamp = _dt.datetime.now().strftime("%Y%m%dT%H%M%S%f")
+    target = directory / f"{UNDO_PREFIX}{stamp}.json"
+    suffix = 1
+    while target.exists():
+        target = directory / f"{UNDO_PREFIX}{stamp}-{suffix:02d}.json"
+        suffix += 1
+    target.write_bytes(source.read_bytes())
+    for old in undo_snapshots(folder)[:-UNDO_KEEP]:
+        old.unlink(missing_ok=True)
+    return target
+
+
+def clear_undo(folder: Path) -> None:
+    """Новая расшифровка: снимки от прежних реплик — «Отменить» вернул бы старый текст поверх нового."""
+    for path in undo_snapshots(folder):
+        path.unlink(missing_ok=True)
+
+
+def settle_snapshot(folder: Path, taken: Path | None, *, failed: bool) -> None:
+    """Правка упала или ничего не поменяла — её снимок не нужен: «Отменить» вернул бы то же самое."""
+    if taken is None or not taken.exists():
+        return
+    if failed or _same_document(transcript_path(folder), taken):
+        taken.unlink(missing_ok=True)
+
+
+def _same_document(a: Path, b: Path) -> bool:
+    """Та же расшифровка по содержанию: правка переписывает файл, даже если ничего не поменяла."""
+    try:
+        return json.loads(a.read_text(encoding="utf-8")) == json.loads(b.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
+def undo(folder: Path) -> dict[str, Any]:
+    """Вернуть расшифровку к состоянию до последней правки говорящих."""
+    folder = Path(folder)
+    snapshots = undo_snapshots(folder)
+    if not snapshots:
+        raise SpeakerEditError("нечего отменять")
+    latest = snapshots[-1]
+    try:
+        document = json.loads(latest.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        latest.unlink(missing_ok=True)
+        raise SpeakerEditError("копия до правки повреждена") from error
+    if not isinstance(document, dict) or not isinstance(document.get("turns"), list):
+        latest.unlink(missing_ok=True)
+        raise SpeakerEditError("копия до правки без реплик")
+    _keep_event(folder, document)
+    save(folder, document)
+    latest.unlink(missing_ok=True)
+    return {"undone": True, "undo": undo_depth(folder)}
+
+
+def _keep_event(folder: Path, document: dict[str, Any]) -> None:
+    """Название, событие календаря и пометки меняют не правкой говорящих: после отмены они остаются нынешними."""
+    current = folder_contract.read_json(transcript_path(folder))
+    for key in ("title", "marks"):
+        if isinstance(current, dict) and key in current:
+            document[key] = current[key]
+    manifest = folder_contract.read_manifest(folder)
+    if manifest is not None:
+        folder_contract._sync_calendar_people(document, manifest)
+
+
 def load(folder: Path) -> dict[str, Any]:
     path = transcript_path(folder)
     try:

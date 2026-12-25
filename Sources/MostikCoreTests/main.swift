@@ -656,6 +656,7 @@ runTelemostDesktopTests()  // десктопный Телемост: Qt-дере
 runNamePlatesTests()  // плашки с именами и рамка говорящего по кадру — NamePlatesTests.swift
 runCallCaptionsTests()  // субтитры ВКС с именами — CallCaptionsTests.swift
 runCallSelectorsTests()  // реестр селекторов ВКС, выбор окна, канарейка — CallSelectorsTests.swift
+runMeetingPlayerImportTests()  // плеер встречи, импорт записей, вопрос при выходе, отмена правок говорящих — MeetingPlayerImportTests.swift
 
 runExternalCalendarTests()  // внешний календарь-команда — ExternalCalendarTests.swift
 runCalendarICSTests()

@@ -13,6 +13,15 @@
     "title": {"type": ["string", "null"]},
     "title_source": {"enum": ["default", "calendar", "summary", "manual", "user"], "description": "summary — тема из основной сводки, ставится только вместо default; manual — введено человеком в окне встречи и больше не меняется само; user — прежнее имя того же значения."},
     "started": {"type": ["string", "null"], "description": "ISO 8601 с часовым поясом."},
+    "source": {
+      "type": "object",
+      "description": "Откуда встреча, если не записана в Mostik. Нет ключа — записана здесь.",
+      "properties": {
+        "kind": {"enum": ["import"]},
+        "file": {"type": "string", "description": "Имя исходного файла, без пути."}
+      },
+      "required": ["kind"]
+    },
     "ended": {"type": ["string", "null"]},
     "duration_seconds": {"type": ["number", "null"], "minimum": 0},
     "language": {"type": ["string", "null"]},

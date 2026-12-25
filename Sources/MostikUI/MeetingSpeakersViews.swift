@@ -668,3 +668,22 @@ struct MeetingSpeakersSlot: View {
         }
     }
 }
+
+/// «Отменить правку» у расшифровки: имя, объединение, перенос реплики — по шагу назад.
+/// Шаги лежат в папке встречи и переживают перезапуск.
+struct SpeakerUndoButton: View {
+    @ObservedObject var speakers: MeetingSpeakersModel
+    let meeting: String
+
+    var body: some View {
+        if let depth = speakers.undo[meeting], depth > 0 {
+            Button { speakers.onUndo(meeting) } label: {
+                Label(L("Отменить правку", "Undo edit"), systemImage: "arrow.uturn.backward")
+            }
+            .buttonStyle(.mostik(.quiet, compact: true))
+            .disabled(speakers.busy.contains(meeting))
+            .help(L("Вернуть говорящих как до последней правки: имя, объединение или перенос реплики. Шагов назад: \(depth)",
+                    "Put speakers back as before the last edit: a name, a merge or a moved turn. Steps back: \(depth)"))
+        }
+    }
+}
