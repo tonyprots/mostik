@@ -2139,6 +2139,8 @@ final class AppController {
     // MARK: история
 
     private func retranscribe(_ entry: HistoryEntry) {
+        // Отменённая ещё распознаётся сама и может следом удалить звук: второй проход по нему не начинаем.
+        guard !model.recognizingCancelled.contains(entry.id) else { return }
         guard let path = entry.audioPath, FileManager.default.fileExists(atPath: path) else { return }
         let settings = model.settings
         Task {

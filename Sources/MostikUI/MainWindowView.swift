@@ -391,13 +391,14 @@ struct DictationDetail: View {
                     Label(L("Распознать снова", "Re-transcribe"), systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(.mostik(.secondary, compact: true))
-                .disabled(entry.audioPath == nil)
+                .disabled(entry.audioPath == nil || model.recognizingCancelled.contains(entry.id))
             }
             MoreMenu(help: L("Ещё для диктовки", "More for this dictation")) {
                 if entry.isCancelled, entry.audioPath != nil {
                     Button { model.onRetranscribe(entry) } label: {
                         Label(L("Распознать снова", "Re-transcribe"), systemImage: "arrow.clockwise")
                     }
+                    .disabled(model.recognizingCancelled.contains(entry.id))
                     Divider()
                 }
                 Button {
