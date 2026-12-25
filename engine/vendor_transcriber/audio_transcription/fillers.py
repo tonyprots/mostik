@@ -5,6 +5,10 @@
 которые в читаемом тексте только мешают. Слово после убранного филлера в
 начале предложения получает заглавную букву. Заодно расставляются пробелы,
 которые GigaAM теряет у тире и кавычек.
+
+В русской речи GigaAM слышит в паузах, вздохах и шуме английские междометия: «Mhm.»,
+«Okay.», «Yeah.» — чаще всего последним предложением окна. Для `language="ru"` они
+снимаются тоже (`strip_foreign_interjections`), в английской речи остаются.
 """
 from __future__ import annotations
 
@@ -39,6 +43,21 @@ def _is_word(text: str, start: int, end: int) -> bool:
     return before[-1] not in ",;…" and not re.match(r"\s*(?:[,;…]|\.{2,})", text[end:])
 
 
+# Звуки латиницей и «мхм» — не слова: в русской речи снимаются где угодно.
+_FOREIGN_SOUND = re.compile(
+    r"(?<![\w-])(?:m+-?h+-?m+|uh-?h?uh|u+h-?hu+h|mm-?hm+|a+h{2,}|м+-?[хг]-?м+|мх[ыу]м)(?![\w-])", re.IGNORECASE
+)
+# Английские слова-паразиты: снимаются только отдельным предложением рядом с русским текстом
+# («Отправь отчёт. Okay.») или последним словом после запятой. «Yes», «no» и «thanks» сюда не входят:
+# это ответы. «OK» прописными — подпись кнопки, «окей» кириллицей — сказанное слово.
+_FOREIGN_NEVER_RUSSIAN = frozenset({"yeah", "yep", "yup", "huh", "oh", "ah", "uh", "um"})
+_FOREIGN_WORDS = _FOREIGN_NEVER_RUSSIAN | {"okay", "okey", "ok", "alright", "right", "so", "well"}
+# Точка внутри «2.0», «ok.ru» и имени файла предложение не кончает: после знака нужен пробел или конец.
+_SENTENCE = re.compile(r".*?(?:[.!?…]+[»\")]*(?=\s|$)|$)\s*", re.S)
+_LAST_AFTER_COMMA = re.compile(r",\s*(okay|okey|yeah|yep|yup|huh)(?=[.…]*$)", re.IGNORECASE)
+_CYRILLIC = re.compile(r"[А-Яа-яЁё]")
+
+
 # GigaAM E2E приклеивает тире и кавычки к слову: «пункт— про», «этап—2»,
 # «раздела«Отчёты»». Между
 # двумя цифрами тире остаётся: «30—50%» — диапазон.
@@ -66,13 +85,62 @@ def fix_punctuation_spacing(text: str) -> str:
     return out
 
 
-def strip_fillers(text: str) -> tuple[str, int]:
-    """Возвращает текст без филлеров и число убранных."""
+def _is_foreign(sentence: str, words: frozenset[str] = _FOREIGN_WORDS) -> bool:
+    """Предложение целиком из английских слов-паразитов; вопрос («Okay?») и «OK» — не они."""
+    if "?" in sentence:
+        return False
+    found = re.findall(r"[^\W_]+", sentence)
+    return bool(found) and all(word.lower() in words and word != "OK" for word in found)
+
+
+def foreign_only(parts: list[str], words: frozenset[str] = _FOREIGN_WORDS) -> list[bool]:
+    """Какие куски речи подряд — одни английские паразиты среди русского текста.
+
+    Соседи (ближайшие куски, которые сами не паразиты) должны быть русскими: внутри английской
+    цитаты «Okay.» остаётся, как и диктовка, где кроме него ничего нет.
+    """
+    parts = [_strip_tokens(part, _FOREIGN_SOUND)[0] for part in parts]  # «Mhm. Okay.» — тоже паразиты
+    junk = [_is_foreign(part, words) for part in parts]
+    # Сосед из одних звуков или паразитов ничего о языке речи не говорит — смотрим дальше него.
+    solid = [bool(part) and not _is_foreign(part) for part in parts]
+    result = []
+    for index, flag in enumerate(junk):
+        around = [next((parts[i] for i in order if solid[i]), None)
+                  for order in (range(index - 1, -1, -1), range(index + 1, len(parts)))]
+        near = [part for part in around if part is not None]
+        result.append(flag and bool(near) and all(_CYRILLIC.search(part) for part in near))
+    return result
+
+
+def strip_foreign_interjections(text: str) -> tuple[str, int]:
+    """Русский текст без английских звуков и слов-паразитов, которые модель услышала в паузе или шуме."""
+    text, sounds = _strip_tokens(text, _FOREIGN_SOUND)
+    sentences = [match.group(0) for match in _SENTENCE.finditer(text) if match.group(0)]
+    junk = foreign_only(sentences)
+    removed = sum(junk)
+    out = "".join(part for part, flag in zip(sentences, junk) if not flag).rstrip() if removed else text
+    # «Отправь отчёт, okay.» — русским должно быть само последнее предложение.
+    last = _LAST_AFTER_COMMA.search(out)
+    if last and _CYRILLIC.search(re.split(r"[.!?…]", out[:last.start()])[-1]):
+        out, removed = out[:last.start()] + out[last.end():], removed + 1
+    return out, removed + sounds
+
+
+def strip_fillers(text: str, language: str | None = None) -> tuple[str, int]:
+    """Возвращает текст без филлеров и число убранных; для `ru` — и без английских паразитов."""
+    out, removed = _strip_tokens(text, _TOKEN)
+    if language != "ru":
+        return out, removed
+    out, foreign = strip_foreign_interjections(out)
+    return out, removed + foreign
+
+
+def _strip_tokens(text: str, pattern: re.Pattern[str]) -> tuple[str, int]:
     out = text
     removed = 0
     position = 0
     while True:
-        match = _TOKEN.search(out, position)
+        match = pattern.search(out, position)
         if match is None:
             break
         start, end = match.span()
@@ -92,16 +160,24 @@ def strip_fillers(text: str) -> tuple[str, int]:
     return out.strip(), removed
 
 
-def strip_filler_segments(segments: list[Segment]) -> tuple[list[Segment], int]:
+def strip_filler_segments(segments: list[Segment], language: str | None = None) -> tuple[list[Segment], int]:
     """Убирает филлеры из сегментов; окно, состоявшее из одних филлеров, выпадает.
+
+    Для `ru` выпадает и окно из одних «Yeah.» среди русских; «Okay.» отдельным окном остаётся:
+    на встрече это может быть ответ собеседника.
 
     Пробелы у тире и кавычек чинятся здесь же: это единственная точка, через
     которую идут и ранний текст для буфера, и readable.md.
     """
     result: list[Segment] = []
     total = 0
-    for segment in segments:
-        text, removed = strip_fillers(segment.text)
+    alone = (foreign_only([segment.text for segment in segments], _FOREIGN_NEVER_RUSSIAN)
+             if language == "ru" else [False] * len(segments))
+    for segment, junk in zip(segments, alone):
+        if junk:
+            total += 1
+            continue
+        text, removed = strip_fillers(segment.text, language)
         total += removed
         text = fix_punctuation_spacing(text)
         if not text:

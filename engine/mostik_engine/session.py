@@ -23,7 +23,12 @@ from .models import log as _log
 from .replace_rules import apply_rules
 from .seams import join_windows
 
-from audio_transcription.fillers import fix_punctuation_spacing, strip_fillers  # noqa: E402
+from audio_transcription.fillers import (  # noqa: E402
+    fix_punctuation_spacing,
+    foreign_only,
+    strip_fillers,
+    strip_foreign_interjections,
+)
 from audio_transcription.glossary import GlossaryEntry  # noqa: E402
 from audio_transcription.models import Segment  # noqa: E402
 
@@ -458,11 +463,11 @@ class Session:
             f"{self.id}: окно {window.index} {window.start_s:.1f}–{window.end_s:.1f} с, "
             f"основная {window.primary_ms:.0f} мс"
         )
-        if window.text and self.polish_stream is not None:
+        if window.text and self.polish_stream is not None and not self._foreign_windows()[-1]:
             # Та же чистка, что у итога в `finish`: тогда поданное — префикс итогового текста,
             # и модель переиспользует уже прогнанный кэш.
             try:
-                self.polish_stream.feed(fix_punctuation_spacing(strip_fillers(window.text)[0]))
+                self.polish_stream.feed(fix_punctuation_spacing(strip_fillers(window.text, self.language)[0]))
             except Exception as error:  # noqa: BLE001 — полировка не роняет диктовку
                 _log(f"{self.id}: подача окна полировщику: {crash_report.describe(error)}")
         if window.text:
@@ -475,6 +480,12 @@ class Session:
                     "window_text": window.text,
                 }
             )
+
+    def _foreign_windows(self) -> list[bool]:
+        """Окна, где GigaAM услышала в паузе или шуме одно «Okay.» или «Yeah.» посреди русской речи:
+        в итог они не идут. В `raw_text` остаются."""
+        texts = [window.text for window in self.windows]
+        return foreign_only(texts) if self.language == "ru" else [False] * len(texts)
 
     def live_text(self) -> str:
         return " ".join(window.text for window in self.windows if window.text).strip()
@@ -685,9 +696,15 @@ class Session:
         segments: list[Segment] = []
         glossary_fixes = []
         pack_of_segment: list[Pack] = []
+        # До склейки: на стыке «Завтра.» + «Okay.» точка снимается, и паразит уже не отдельная фраза.
+        # Русские филлеры здесь не трогаем: «5» + «мм.» — единица, и видно это только после склейки.
+        spoken = [window.text for window in self.windows]
+        if self.language == "ru":
+            spoken = ["" if junk else strip_foreign_interjections(text)[0]
+                      for text, junk in zip(spoken, self._foreign_windows())]
         for pack in self.packs:
             # Стыки окон без ложных точек: «у Acme. И у Globex» → «у Acme и у Globex».
-            text = join_windows(self.windows[i].text for i in pack.windows if self.windows[i].text)
+            text = join_windows(spoken[i] for i in pack.windows if spoken[i])
             if not text:
                 continue
             fixed, fixes = apply_rules([Segment(pack.start_s, pack.end_s, text)], auto)
@@ -754,7 +771,7 @@ class Session:
         fixed_map = {(s.start, s.end): s for s in analysis.segments}
         final_segments = [fixed_map.get((s.start, s.end), s) for s in segments]
         text = join_windows(segment.text for segment in final_segments)
-        text = fix_punctuation_spacing(strip_fillers(text)[0])
+        text = fix_punctuation_spacing(strip_fillers(text, self.language)[0])
 
         corrections = [
             {"from": fix.before, "to": fix.after} for fix in [*glossary_fixes, *analysis.corrections]
