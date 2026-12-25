@@ -26,7 +26,7 @@ final class AppController {
     let windows: WindowManager
 
     private var machine = DictationMachine()
-    private let recorder = Recorder()
+    private var recorder = Recorder()
     private var engine: EngineClient
     private let paster = Paster()
     /// Отпечаток команды хука встречи в связке ключей (П10 С3).
@@ -75,7 +75,7 @@ final class AppController {
         let id: String
         let frontBundleID: String
         let agentAtStart: Bool
-        let wav: URL
+        var wav: URL
         let language: String
         /// Проект и источники, с которыми начата сессия, — для повтора по файлу.
         let project: String?
@@ -155,6 +155,14 @@ final class AppController {
     private var meetingPipeline: MeetingPipeline!
     /// Запись, в которой вход так и не дал звука (`SilentInputWatch.warn`).
     private var silentSession: String?
+    /// Запуск микрофона (`MicStartWatch`): дошёл ли звук этой записи, показана ли подсказка, ответил ли рекордер.
+    private var micHeard = false
+    private var micStartShown = false
+    private var micStartedAt: Double = 0
+    private var micStartTask: Task<Void, Never>?
+    private var recorderReady = true
+    private var replacingRecorder = false
+    private var recorderAttempt = 0
     /// В этой записи пришлось выключить шумоподавление: с ним вход отдавал нули.
     private var droppedVoiceProcessing = false
     private var lastAccessibility = false
@@ -227,36 +235,10 @@ final class AppController {
         windows.onHUDShown = { [weak self] phase in
             if phase == .recording { self?.perf?.mark(.hudShown) }
         }
-        recorder.onFirstBuffer = { [weak self] url in
-            let at = Perf.now
-            DispatchQueue.main.async {
-                guard let self, let session = self.session, session.wav == url else { return }
-                self.perf?.mark(.firstBuffer, at: at)
-                self.model.doctor.recordingAttempt?.receivedBuffer(for: session.id)
-            }
-        }
-        recorder.onSilentInput = { [weak self] url, action in
-            DispatchQueue.main.async {
-                guard let self, self.session?.wav == url else { return }
-                self.silentInput(action)
-            }
-        }
-        recorder.onInputTrouble = { [weak self] url, trouble in
-            DispatchQueue.main.async {
-                guard let self, self.session?.wav == url else { return }
-                self.inputTrouble(trouble)
-            }
-        }
-        recorder.onWriteFailure = { [weak self] url in
-            DispatchQueue.main.async {
-                guard let self, self.session?.wav == url else { return }
-                self.model.micTrouble = Self.incompleteAudio
-                AppLog.shared.error("dictation", "audio backup write failed")
-            }
-        }
+        wireRecorder(recorder)
         hotkeys = HotkeyMonitor { [weak self] event, pressedAt in self?.hotkey(event, at: pressedAt) }
         voiceEdit = VoiceEditController(
-            model: model, recorder: recorder, paster: paster,
+            model: model, recorder: { [unowned self] in self.recorder }, paster: paster,
             recordings: paths.recordings, engine: { [unowned self] in self.engine },
             isDictationBusy: { [unowned self] in self.machine.currentSession != nil })
         archiveController = ArchiveController(model: model, engine: { [unowned self] in self.engine })
@@ -327,8 +309,6 @@ final class AppController {
         meetingAssist = MeetingAssistController(model: model, engine: { [unowned self] in self.engine })
         proposals = ProposalsController(model: model, paths: paths, engine: { [unowned self] in self.engine })
         proposals.notice = { [weak self] title, detail in self?.delivery.notice(title, detail) }
-        recorder.voiceProcessing = settings.meetingLive.dictationVoiceProcessing
-        recorder.setMicDevice(settings.micDeviceUID)
         voiceIntents = VoiceIntentController(model: model, engine: { [unowned self] in self.engine })
         voiceIntents.notice = { [weak self] title, detail in self?.delivery.notice(title, detail) }
         delivery.onIntentHotkey = { [weak self] in self?.voiceIntents.hotkey() }
@@ -391,10 +371,6 @@ final class AppController {
         polishExtras.start()
         meetingLive.start()
         meetingAssist.start()
-
-        recorder.onLevel = { [weak self] level in
-            DispatchQueue.main.async { self?.pushLevel(level) }
-        }
 
         power = PowerMonitor { [weak self] state in
             DispatchQueue.main.async { self?.powerChanged(state) }
@@ -811,6 +787,121 @@ final class AppController {
         }
     }
 
+    /// Обработчики и настройки рекордера: при запуске и после замены зависшего (`replaceRecorder`).
+    private func wireRecorder(_ recorder: Recorder) {
+        recorder.onFirstBuffer = { [weak self] url in
+            let at = Perf.now
+            DispatchQueue.main.async {
+                guard let self, let session = self.session, session.wav == url else { return }
+                self.perf?.mark(.firstBuffer, at: at)
+                self.micHeard = true
+                if self.micStartShown { self.micStartShown = false; self.model.micTrouble = nil }
+                self.model.doctor.recordingAttempt?.receivedBuffer(for: session.id)
+            }
+        }
+        recorder.onSilentInput = { [weak self] url, action in
+            DispatchQueue.main.async {
+                guard let self, self.session?.wav == url else { return }
+                self.silentInput(action)
+            }
+        }
+        recorder.onInputTrouble = { [weak self] url, trouble in
+            DispatchQueue.main.async {
+                guard let self, self.session?.wav == url else { return }
+                self.inputTrouble(trouble)
+            }
+        }
+        recorder.onWriteFailure = { [weak self] url in
+            DispatchQueue.main.async {
+                guard let self, self.session?.wav == url else { return }
+                self.model.micTrouble = Self.incompleteAudio
+                AppLog.shared.error("dictation", "audio backup write failed")
+            }
+        }
+        recorder.onLevel = { [weak self] level in
+            DispatchQueue.main.async { self?.pushLevel(level) }
+        }
+        recorder.voiceProcessing = model.settings.meetingLive.dictationVoiceProcessing
+        recorder.setMicDevice(model.settings.micDeviceUID)
+    }
+
+    /// Пока звука нет, плашка об этом говорит, а зависший запуск пробуем заново (`MicStartWatch`).
+    private func watchMicStart(_ id: String) {
+        micStartTask?.cancel()
+        micHeard = false
+        micStartShown = false
+        micStartedAt = Perf.now
+        micStartTask = Task { [weak self] in
+            var progress = MicStartWatch.Progress(at: Perf.now)
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                guard !Task.isCancelled, let self, self.session?.id == id, !self.micHeard,
+                      case .recording = self.machine.state else { return }
+                // На паузе звук и не должен идти.
+                if let stage = progress.tick(at: Perf.now, paused: self.model.dictationPaused) { self.micStartStage(stage) }
+            }
+        }
+    }
+
+    private func micStartStage(_ stage: MicStartWatch.Stage) {
+        AppLog.shared.event("mic", "no audio yet: \(stage)")
+        let ru = L10n.isRussian
+        micStartShown = true
+        switch stage {
+        case .quiet: micStartShown = false
+        case .starting: model.micTrouble = ru ? "Включаю микрофон…" : "Turning the mic on…"
+        case .restarting:
+            model.micTrouble = ru ? "Микрофон не отвечает, пробую ещё раз…" : "The mic isn’t responding, retrying…"
+            replaceRecorder()
+        case .lost: model.micTrouble = ru ? "Микрофон не отвечает" : "The mic isn’t responding"
+        }
+    }
+
+    /// Запуск завис внутри Core Audio, и прервать его нельзя: берём новый рекордер, старый закроется сам.
+    /// Новый создаём не на главном потоке: Core Audio в этот момент может не отвечать.
+    private func replaceRecorder() {
+        guard !replacingRecorder else { return }
+        replacingRecorder = true
+        Task { [weak self] in
+            let fresh = await Task.detached(priority: .userInitiated) { Recorder() }.value
+            guard let self else { return }
+            self.replacingRecorder = false
+            // Пока создавали, старый ответил, запись закрывается или микрофон занят голосовой правкой.
+            // «Запустился», но звука не дал — тоже меняем.
+            var silent = false
+            if case .recording = self.machine.state { silent = !self.micHeard }
+            guard !self.recorderReady || silent, self.closingAudio == nil, !self.voiceEdit.isActive else { return }
+            let stuck = self.recorder
+            self.wireRecorder(fresh)
+            self.recorder = fresh
+            self.recorderReady = true
+            stuck.abandon(file: self.session?.wav)
+            self.updateWarm()
+            AppLog.shared.event("mic", "recorder replaced: start hung")
+            guard let current = self.session, let gate = self.startGate, case .recording = self.machine.state else { return }
+            let wav = self.paths.recordings.appendingPathComponent("\(current.id)-\(self.recorderAttempt).wav")
+            self.session?.wav = wav
+            fresh.onPCM = { pcm in gate.push(pcm) }
+            self.startRecorder(current.id, wav: wav)
+        }
+    }
+
+    private func startRecorder(_ id: String, wav: URL) {
+        let recorder = self.recorder
+        recorderReady = false
+        recorderAttempt += 1
+        let attempt = recorderAttempt
+        recorder.beginAsync(to: wav) { [weak self] error in
+            DispatchQueue.main.async {
+                // Ответ брошенного рекордера к этой записи уже не относится.
+                guard let self, self.recorder === recorder else { return }
+                // Опоздавший ответ прошлой записи не значит, что вход готов для этой.
+                if self.recorderAttempt == attempt { self.recorderReady = true }
+                self.recorderStarted(id, error: error)
+            }
+        }
+    }
+
     // MARK: хоткеи и машина состояний
 
     /// `pressedAt` — время самого нажатия: короткий тап при занятом главном потоке остаётся коротким.
@@ -875,7 +966,7 @@ final class AppController {
             switch effect {
             case .startRecording(let id): beginRecording(id)
             case .stopRecording(let id): endRecording(id)
-            case .discardRecording(let id): discardRecording(id)
+            case .discardRecording(let id): discardRecording(id, linger: machine.doubleTapEnabled)
             case .cancelRecording(let id): cancelRecording(id)
             case .insertResult(let id): Task { await insert(id) }
             case .showError(let message): showError(message)
@@ -938,9 +1029,8 @@ final class AppController {
         session?.menuTarget = pendingMenuTarget
         pendingMenuTarget = nil
         perf?.begin("recorder.start")
-        recorder.beginAsync(to: wav) { [weak self] error in
-            DispatchQueue.main.async { self?.recorderStarted(id, error: error) }
-        }
+        startRecorder(id, wav: wav)
+        watchMicStart(id)
         delivery.recordingBegan()
         hotkeys.isRecording = true
         upkeep.recordingStarted(meetingRecording: meetingRecorder != nil)
@@ -1054,6 +1144,7 @@ final class AppController {
         AppLog.shared.event("keys", "recorder started error=\(error.map { String(describing: $0) } ?? "nil")")
         guard let error else {
             upkeep.gate.succeeded("recorder")
+            if model.dictationPaused { recorder.isPaused = true }  // паузу нажали, пока вход запускался
             // Микрофон «запустился», но звука нет — так выглядит залипший после смены устройств вход.
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -1154,6 +1245,16 @@ final class AppController {
         stopRecordingUI()
         guard session?.id == id else {
             apply(machine.handle(.failure(L10n.isRussian ? "Запись не сохранилась" : "Recording was not saved")))
+            return
+        }
+        let waited = Perf.now - micStartedAt
+        if MicStartWatch.failsStop(heard: micHeard, after: waited) {
+            // Звука не было вовсе: не ждём зависший запуск и не распознаём пустоту.
+            AppLog.shared.event("mic", "stopped without audio after \(Int(waited * 1000)) ms")
+            discardRecording(id)
+            apply(machine.handle(.failure(L10n.isRussian ? "Микрофон не включился, звука нет. Попробуйте ещё раз"
+                                                         : "The mic didn’t start, no audio. Try again")))
+            if !recorderReady { replaceRecorder() }
             return
         }
         let stop = recorder.endAsync()
@@ -1281,10 +1382,11 @@ final class AppController {
         apply(machine.handle(.failure(refusal)))
     }
 
-    private func discardRecording(_ id: String) {
+    /// `linger` — короткий тап: за ним может прийти второй, вход закрываем чуть позже.
+    private func discardRecording(_ id: String, linger: Bool = false) {
         stopRecordingUI()
         if let current = session, current.id == id {
-            recorder.discardAsync(file: current.wav)
+            recorder.discardAsync(file: current.wav, linger: linger)
         }
         startGate?.close()
         startGate = nil
