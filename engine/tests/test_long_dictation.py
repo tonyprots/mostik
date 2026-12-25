@@ -127,12 +127,13 @@ def test_catch_up_progress_after_stop():
     session = Session("p", "ru", pool=FakePool(), verifier=None, emit=events.append)
     for chunk in (tone(1), silence(1), tone(1), silence(1), tone(1), silence(0.3)):
         session.append(pcm16(chunk))  # звук пришёл, шаги не успели: всё распознаётся на finish
-    session.stopping = True
+    session.begin_stop()
     session.finish()
     asr = [e for e in events if e.get("stage") == "asr"]
     assert asr and all(e["task"] == "dictation" and e["session"] == "p" for e in asr)
     assert [e["done"] for e in asr] == sorted(e["done"] for e in asr)
-    assert all(0 < e["done"] <= e["total"] == 53 for e in asr)  # 5,3 с звука в десятых
+    assert asr[0]["done"] == 0  # первое событие — сразу на отпускании
+    assert all(e["done"] <= e["total"] == 53 for e in asr)  # 5,3 с звука в десятых
     assert asr[-1]["done"] >= 50  # к концу распознано почти всё
 
 
@@ -141,6 +142,48 @@ def test_no_catch_up_progress_while_recording():
     session = Session("r", "ru", pool=FakePool(), verifier=None, emit=events.append)
     _feed(session, np.concatenate([tone(1), silence(1), tone(1), silence(1)]))
     assert not [e for e in events if e.get("stage") == "asr"]
+
+
+def test_catch_up_counts_from_release_not_from_start():
+    """Большая часть речи распознана по ходу записи: полоса всё равно идёт с нуля, а не с 80 %."""
+    events: list[dict] = []
+    session = Session("tail", "ru", pool=FakePool(), verifier=None, emit=events.append)
+    _feed(session, np.concatenate([tone(1), silence(1)] * 4))
+    session.append(pcm16(tone(1)))
+    session.begin_stop()
+    first = [e for e in events if e.get("stage") == "asr"]
+    assert len(first) == 1 and first[0]["done"] == 0
+    assert first[0]["total"] < session.samples * 10 // session_mod.SAMPLE_RATE / 2  # только остаток
+    session.finish()
+    assert [e for e in events if e.get("stage") == "asr"][-1]["done"] > 0
+
+
+def test_eta_adds_up_all_stages():
+    """Прогноз общий: остаток распознавания, проверяющая и причёсывание."""
+    session = Session("eta", "ru", pool=FakePool(), verifier=None)
+    session.append(pcm16(silence(10)))
+    assert session.eta_ms() is None and session.eta_fields() == {}  # скорость ещё не мерили
+    session.asr_rate = 0.1
+    assert session.eta_ms() == 1000
+    session.polish_hint_ms = 3000.0
+    assert session.eta_fields() == {"eta_ms": 4000}
+    session.polish_hint_ms = None  # причёсывание будет, но сколько идёт — неизвестно
+    assert session.eta_ms() is None
+
+
+def test_eta_counts_verifier_only_when_it_is_awaited(monkeypatch):
+    session = Session("eta-v", "ru", pool=FakePool(), verifier=Silent(ema=2.0))
+    session.append(pcm16(silence(10)))
+    session.asr_rate = 0.1
+    session._wait_ms = 500  # короткая: проверяющая за полсекунды не успеет, и ждать её не будут
+    assert session.eta_ms() == 1000
+    session._wait_ms = 5000
+    assert session.eta_ms() == 3000
+    monkeypatch.setattr(session_mod, "LONG_DICTATION_S", 5.0)
+    session._wait_ms = 0  # длинная ждёт всегда
+    assert session.eta_ms() == 3000
+    session.skip_wait()
+    assert session.eta_ms() == 1000
 
 
 def test_window_seams_drop_false_periods():

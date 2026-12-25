@@ -129,12 +129,12 @@ public struct HUDView: View {
 
     /// Микрофон уже выключен: вместо волны — индикатор обработки, без подписи «микрофон выключен» (R3b).
     @ViewBuilder private var transcribing: some View {
-        if let share = model.verifyProgress { verifying(share) } else { transcribingPlain }
+        if let progress = model.verifyProgress { verifying(progress) } else { transcribingPlain }
     }
 
-    /// Длинная диктовка: вторая модель сверяет текст — полоса и выход «Вставить сразу» без сверки.
-    /// `asr` — основная модель догоняет речь: полоса без кнопки, вставлять ещё нечего.
-    private func verifying(_ share: Double) -> some View {
+    /// Полоса одна на все этапы, меняется только подпись. `asr` — основная модель догоняет речь: без кнопки,
+    /// вставлять ещё нечего. Сверка второй моделью и причёсывание — с выходом «Вставить сразу».
+    private func verifying(_ progress: DictationProgress) -> some View {
         let catchingUp = model.verifyStage == "asr"
         return HStack(spacing: 0) {
             if model.busyHint {
@@ -147,7 +147,7 @@ public struct HUDView: View {
                     .fixedSize()
                     .foregroundStyle(Palette.inkSecondary)
                     .padding(.trailing, DS.Space.s)
-                CreepingProgress(share: share).frame(width: 72).id(model.verifyStage)  // своя полоса у этапа
+                RunningProgress(progress: progress).frame(width: 72)
             }
             Spacer(minLength: DS.Space.s)
             if catchingUp {
@@ -422,21 +422,20 @@ private struct StretchWave: View {
     }
 }
 
-/// Полоса сверки: ползёт сама между редкими долями движка и добегает до конца по готовности
-/// (`ProgressCreep`). В снимке — настоящая доля.
-private struct CreepingProgress: View {
-    let share: Double
+/// Полоса после отпускания клавиши: едет сама по прогнозу движка и добегает до конца по готовности
+/// (`DictationProgress`). В снимке стоит на месте.
+private struct RunningProgress: View {
+    let progress: DictationProgress
     @Environment(\.mostikSnapshot) private var snapshot
-    @State private var start = Date()
 
     var body: some View {
         if snapshot {
-            ProgressBar(value: share)
+            ProgressBar(value: progress.from)
         } else {
             TimelineView(.animation(minimumInterval: 1.0 / 30)) { context in
-                ProgressBar(value: ProgressCreep.shown(share: share, elapsed: context.date.timeIntervalSince(start)))
+                ProgressBar(value: progress.shown(at: context.date))
             }
-            .accessibilityValue(Text(verbatim: "\(Int((share * 100).rounded())) %"))
+            .accessibilityValue(Text(verbatim: "\(Int((progress.shown(at: Date()) * 100).rounded())) %"))
         }
     }
 }

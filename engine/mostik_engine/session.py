@@ -9,6 +9,7 @@
 """
 from __future__ import annotations
 
+import math
 import threading
 import time
 from concurrent.futures import CancelledError
@@ -57,6 +58,8 @@ LONG_WAIT_CAP_S = 180.0
 # процессор и память, а на 8 ГБ очередь росла до минут после отпускания клавиши.
 LAG_SHED_S = 20.0
 PACK_MAX_S = 24.0
+# По окнам короче скорость основной модели не меряем: в них почти всё — цена вызова.
+RATE_MIN_S = 2.0
 
 
 def plan_windows(
@@ -281,6 +284,15 @@ class Session:
         self.step_queued = False
         # Клавишу отпустили (`cmd_stop`): дальше распознавание догоняет — сообщаем ход в плашку.
         self.stopping = False
+        # Прогноз для полосы в плашке (`eta_ms`): до какого сэмпла распознано, сколько было на `stop`,
+        # сколько проверяющую ждёт короткая диктовка.
+        self._recognized = 0
+        self._stop_from = 0
+        self._wait_ms = 0.0
+        # Секунд работы основной модели на секунду звука и ожидаемое причёсывание, мс (0 — его не будет,
+        # None — ещё не мерили). Начальные значения ставит сервер — по прошлым диктовкам.
+        self.asr_rate: float | None = None
+        self.polish_hint_ms: float | None = 0.0
         # Отставание больше `LAG_SHED_S`: проверяющая для этой записи выключена (`_shed_verifier`).
         self.verifier_shed = False
         # Причёсывание после `final` (D3): {backend, style, timeout_s} или None. Ставит сервер.
@@ -380,7 +392,7 @@ class Session:
             self._pack(window, flush=final and number == len(planned) - 1)
             self._recognize(window, waveform[start:end])
             if self.stopping:
-                self._report_catch_up(window.end, total)
+                self._report_catch_up()
         if final and not planned:
             self._flush()
         self._cut += cut
@@ -389,11 +401,57 @@ class Session:
             self._shed_verifier(behind_s)
         return made
 
-    def _report_catch_up(self, done: int, total: int) -> None:
-        """Плашка после отпускания: сколько звука основная модель уже распознала (десятые секунды)."""
-        if total > 0:
+    def begin_stop(self, wait_verifier_ms: float = 0.0) -> None:
+        """Клавишу отпустили (поток протокола): отсчёт хода — от уже распознанного, а не от начала записи.
+        Первое событие уходит сразу, чтобы полоса в плашке пошла с нуля."""
+        self._wait_ms = max(0.0, wait_verifier_ms)
+        self._stop_from = max(self._recognized, self._cut)
+        self.stopping = True
+        self._report_catch_up()
+
+    def _report_catch_up(self) -> None:
+        """Плашка после отпускания: сколько из оставшегося на `stop` звука распознано (десятые секунды)."""
+        total = self.samples - self._stop_from
+        done = min(max(self._recognized - self._stop_from, 0), total)
+        if total >= SAMPLE_RATE // 10:
             self.emit({"event": "progress", "task": "dictation", "session": self.id, "stage": "asr",
-                       "done": done * 10 // SAMPLE_RATE, "total": total * 10 // SAMPLE_RATE})
+                       "done": done * 10 // SAMPLE_RATE, "total": total * 10 // SAMPLE_RATE,
+                       **self.eta_fields()})
+
+    def eta_fields(self) -> dict[str, int]:
+        """`eta_ms` для события `progress`; прогноза ещё нет — поля нет."""
+        eta = self.eta_ms()
+        return {} if eta is None else {"eta_ms": round(eta)}
+
+    def eta_ms(self) -> float | None:
+        """Сколько ещё до готового текста: остаток распознавания, сверка и причёсывание вместе.
+
+        Одна полоса идёт через все этапы, поэтому прогноз общий. Чего-то из этого ещё не мерили — None.
+        """
+        left_s = max(0, self.samples - max(self._recognized, self._cut)) / SAMPLE_RATE
+        if self.polish_hint_ms is None or (left_s and self.asr_rate is None):
+            return None
+        verify_s = self._verify_forecast_s(left_s)
+        if verify_s is None:
+            return None
+        return (left_s * (self.asr_rate or 0.0) + verify_s) * 1000 + self.polish_hint_ms
+
+    def _verify_forecast_s(self, left_s: float) -> float | None:
+        """Сколько ждать проверяющую с учётом пачек, которые ещё не ушли; ждать не будем — 0."""
+        if self.verifier is None or not self.verifier.available or self.verifier_shed or self._skip_wait:
+            return 0.0
+        long = self.samples / SAMPLE_RATE >= LONG_DICTATION_S
+        if not long and not self._wait_ms:
+            return 0.0
+        forecast = self.verifier_forecast_s()
+        ahead = math.ceil(left_s / PACK_MAX_S)
+        cost = getattr(self.verifier, "call_ema_s", None)
+        if forecast is None or (ahead and not cost):
+            return None if long else self._wait_ms / 1000
+        forecast += ahead * (cost or 0.0)
+        if long:
+            return min(forecast, LONG_WAIT_CAP_S)
+        return forecast if forecast * 1000 <= self._wait_ms else 0.0
 
     def _shed_verifier(self, behind_s: float) -> None:
         """Основная модель не успевает за речью: проверяющую до конца записи не зовём и не ждём."""
@@ -459,6 +517,11 @@ class Session:
             self.failed_windows += 1
             _log(f"{self.id}: окно {window.index} не распознано: {crash_report.describe(error)}")
         window.primary_ms = (time.monotonic() - started) * 1000
+        self._recognized = max(self._recognized, window.end)
+        length_s = window.end_s - window.start_s
+        if length_s > 0 and (length_s >= RATE_MIN_S or self.asr_rate is None):
+            rate = window.primary_ms / 1000 / length_s
+            self.asr_rate = rate if self.asr_rate is None else 0.7 * self.asr_rate + 0.3 * rate
         _log(
             f"{self.id}: окно {window.index} {window.start_s:.1f}–{window.end_s:.1f} с, "
             f"основная {window.primary_ms:.0f} мс"
@@ -673,6 +736,7 @@ class Session:
         # Определение языка не успело к первому окну (холодный Whisper): дожидаемся здесь.
         self._apply_late_language(wait=True)
         self._flush()
+        self._recognized = self.samples  # хвост тишины не распознаётся — в прогнозе его больше нет
         # Поздняя смена языка уже закончилась, все пачки отправлены. Дальше нужны
         # только тексты, границы окон и длительность, даже если сверка ждёт минуты.
         with self._lock:

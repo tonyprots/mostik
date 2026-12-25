@@ -693,15 +693,16 @@ final class AppController {
             } else {
                 model.partialText += " " + text
             }
-        case .progress(let task, let stage, let done, let total, let detail, let progressSession):
+        case .progress(let task, let stage, let done, let total, let detail, let progressSession, let eta):
             if modelsController.progress(task: task, done: done, total: total) { return }
             // ИИ встречи идёт своей очередью и не трогает состояние расшифровки.
             if task == "meeting_ai" { meetingAI.progress(stage: stage, done: done, total: total); return }
-            // Длинная диктовка ждёт вторую модель: полоса в плашке и «Вставить сразу».
+            // Клавишу отпустили: полоса в плашке, а пока ждём вторую модель или причёсывание — и «Вставить сразу».
             if task == "dictation" {
                 if let progressSession, progressSession == session?.processingID, model.hud == .transcribing, total > 0 {
                     model.verifyStage = stage
-                    model.verifyProgress = min(Double(done) / Double(total), 1)
+                    let now = Date()
+                    model.verifyProgress = (model.verifyProgress ?? DictationProgress(at: now)).expecting(eta, at: now)
                 }
                 return
             }
@@ -1342,8 +1343,8 @@ final class AppController {
             }
             guard self.machine.currentSession == id else { return }
             self.session?.result = result
-            // Сверка кончилась: полоса «Сверяю» добегает до конца, пока идёт вставка (ProgressCreep).
-            if self.model.verifyProgress != nil { self.model.verifyProgress = 1 }
+            // Текст готов: полоса добегает до конца, пока идёт вставка (DictationProgress).
+            self.model.verifyProgress = self.model.verifyProgress?.finished(at: Date())
             self.apply(self.machine.handle(.resultReady))
         }
     }
@@ -1739,8 +1740,8 @@ final class AppController {
             if latePending, lateFixes[id]?.replaceable == true { summary += ru ? " · причёсываю…" : " · polishing…" }
             // Правка словаря без сомнений — «поправить слово ›» в той же плашке (L2), не отдельная карточка.
             let spelling = LearnPromptPolicy.showsSpellingChip(doubts: shownDoubts, corrections: result.corrections.count) ? id : nil
-            // Полная полоса «Сверяю» видна мгновение, прежде чем плашка сменится итогом.
-            if model.verifyProgress != nil { try? await Task.sleep(for: .seconds(ProgressCreep.finishHold)) }
+            // Полная полоса видна мгновение, прежде чем плашка сменится итогом.
+            if model.verifyProgress != nil { try? await Task.sleep(for: .seconds(DictationProgress.finishHold)) }
             if ownsHUD(id) { model.hud = .done(summary: summary, doubts: shownDoubts, agent: agent, spelling: spelling) }
         case .clipboard(let reason) where reason == DeliveryReason.notInserted.rawValue:
             // R2: поле не изменилось — карточка, текст в буфере и в истории.

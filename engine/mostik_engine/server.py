@@ -174,6 +174,10 @@ class Engine:
         self._sessions_lock = threading.Lock()
         self._live: dict[str, Session] = {}  # включая остановленные, ждущие проверяющую
         self._polishing: dict[str, tuple[Session, polish_mod.CancelToken]] = {}
+        # Для полосы в плашке (`Session.eta_ms`): скорость основной модели по языкам и сколько
+        # обычно идёт причёсывание — с прошлых диктовок.
+        self._asr_rates: dict[str, float] = {}
+        self._polish_ms: dict[tuple[str, str], float] = {}
         self._terms: dict[tuple, tuple[TermIndex, list[str]]] = {}
         # «Скрыть термин» во вкладке «Словарь»: найденный термин не идёт в подсказку распознаванию.
         self.hidden_terms: frozenset[str] = frozenset()
@@ -340,6 +344,9 @@ class Engine:
             limit=int(payload.get("doubts_limit") or DEFAULT_LIMIT),
         )
         session.polish = self._polish_config(payload)
+        session.asr_rate = self._asr_rates.get(language)
+        if session.polish and not session.polish.get("late"):  # позднее причёсывание вставки не ждёт
+            session.polish_hint_ms = self._polish_ms.get((session.polish["backend"], session.polish["style"]))
         # Правила речи (P3, V4) и контекст из приложения (P1, команда `context`).
         session.rules = speech_rules.parse_rules(payload.get("rules"))
         session.polish_context = polish_mod.clean_context(payload.get("context"))
@@ -848,8 +855,8 @@ class Engine:
             session = self.sessions.pop(session_id, None)
         if session is None:
             raise EngineError("internal", f"нет сессии {session_id!r}")
-        session.stopping = True  # шаг, что сейчас в работе, уже сообщает ход распознавания
         wait_ms = float(command.get("wait_verifier_ms", 500) or 0)
+        session.begin_stop(wait_ms)  # шаг, что сейчас в работе, уже сообщает ход распознавания
         self.submit(PRIORITY_SESSION, lambda: self._finish(session, wait_ms, stop_at, command.get("id")))
 
     def cmd_skip_verifier(self, command: dict) -> None:
@@ -901,7 +908,7 @@ class Engine:
                 audio_timing: tuple[float, float] | None = None) -> None:
         def on_wait(done: int, total: int) -> None:
             self.emit({"event": "progress", "task": "dictation", "session": session.id,
-                       "stage": "verify", "done": done, "total": total})
+                       "stage": "verify", "done": done, "total": total, **session.eta_fields()})
 
         try:
             if session.cancelled:
@@ -910,6 +917,8 @@ class Engine:
                 result = session.finish(wait_ms, stop_at, on_wait=on_wait)
             else:
                 result = session.finish_text(wait_ms, stop_at, audio_timing, on_wait)
+            if session.asr_rate is not None:
+                self._asr_rates[session.language] = session.asr_rate
             if session.cancelled:
                 return
             self._deliver_result(session, result, stop_at, command_id)
@@ -992,7 +1001,8 @@ class Engine:
             return
         # Плашка: «Причёсываю» и «Вставить сразу» — и у короткой диктовки.
         self.emit({"event": "progress", "task": "dictation", "session": session.id,
-                   "stage": "polish", "done": 0, "total": 1})
+                   "stage": "polish", "done": 0, "total": 1,
+                   **({"eta_ms": round(session.polish_hint_ms)} if session.polish_hint_ms else {})})
         try:
             result.update(self.polish_result(session, result, config))
         except Exception:  # noqa: BLE001 — сбой стадии не теряет диктовку
@@ -1061,6 +1071,10 @@ class Engine:
                   for doubt in result.get("doubts", [])]
         timings = dict(result.get("timings") or {})
         timings["polish_ms"] = outcome.ms
+        if outcome.polished:
+            key = (config["backend"], config["style"])
+            known = self._polish_ms.get(key)
+            self._polish_ms[key] = outcome.ms if known is None else 0.7 * known + 0.3 * outcome.ms
         log(f"{session.id}: полировка {config['backend']}/{config['style']} — {outcome.status}, "
             f"{outcome.ms:.0f} мс")
         return {
