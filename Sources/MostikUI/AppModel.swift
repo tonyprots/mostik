@@ -136,8 +136,8 @@ public final class AppModel: ObservableObject {
             if hud != .transcribing { verifyProgress = nil; verifyStage = "verify"; busyHint = false }
         }
     }
-    /// Длинная диктовка ждёт вторую модель: доля проверенных пачек 0…1; nil — ожидания нет.
-    @Published public var verifyProgress: Double? = nil
+    /// Полоса после отпускания клавиши, одна на все этапы до готового текста; nil — движок ещё не ответил.
+    @Published public var verifyProgress: DictationProgress? = nil
     /// Чего ждём под полосой: `verify` — вторую модель, `polish` — причёсывание (кнопка обрывает и его),
     /// `asr` — основная модель догоняет речь после отпускания клавиши (кнопки нет: без неё текста нет).
     @Published public var verifyStage: String = "verify"

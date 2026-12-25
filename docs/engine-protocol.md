@@ -140,7 +140,7 @@
 | `final` | итог `stop` или `transcribe_file` | `session`, `text`, `raw_text`, `doubts`, `corrections`, `language`, `verifier` (`done`, `late`, `off`, …), `polished`, тайминги; при сбое — `error` и спасённый текст |
 | `polish_partial` | кусок причёсанного текста по ходу | `session`, `text` |
 | `polished` | причёсанный текст пришёл после вставки сырого | `session`, `text`, `polished`, `polish.status` |
-| `progress` | ход длинной задачи | `task` (`meeting`, `meeting_ai`, `dictation`, …), `stage`, `done`, `total`, `model`?, `track`? |
+| `progress` | ход длинной задачи | `task` (`meeting`, `meeting_ai`, `dictation`, …), `stage`, `done`, `total`, `model`?, `track`?; у `dictation` — `eta_ms`? |
 | `models_progress` | загрузка моделей | `key`, `file`?, `done`, `total` (байты), `installed`? |
 | `meeting_done` | встреча расшифрована | `id`, `transcript_md`, `transcript_json`, `meeting_md`, `manifest`, `speakers`, `seconds` |
 | `meeting_ai_done` | заметки или сводка готовы | `id` и поля из `docs/polish-contract.md` |

@@ -58,14 +58,14 @@ public enum Snapshots {
         do {
             let model = demoModel()
             model.hud = .transcribing
-            model.verifyProgress = 0.6
+            model.verifyProgress = DictationProgress(from: 0.6)
             write(hudStage(HUDView(model: model)), "hud-verifying", dir, width: 460, height: 108)
         }
         do {
             let model = demoModel()
             model.hud = .transcribing
             model.verifyStage = "polish"
-            model.verifyProgress = 0.3
+            model.verifyProgress = DictationProgress(from: 0.3)
             write(hudStage(HUDView(model: model)), "hud-polishing", dir, width: 460, height: 108)
         }
         // Основная модель догоняет речь после отпускания: полоса без «Вставить сразу».
@@ -73,7 +73,7 @@ public enum Snapshots {
             let model = demoModel()
             model.hud = .transcribing
             model.verifyStage = "asr"
-            model.verifyProgress = 0.7
+            model.verifyProgress = DictationProgress(from: 0.7)
             write(hudStage(HUDView(model: model)), "hud-catching-up", dir, width: 460, height: 108)
         }
         // Нажатие во время расшифровки: запись не началась — плашка говорит, когда начнётся.
@@ -82,7 +82,7 @@ public enum Snapshots {
             model.hud = .transcribing
             model.busyHint = true
             write(hudStage(HUDView(model: model)), "hud-busy-hint", dir, width: 460, height: 108)
-            model.verifyProgress = 0.4
+            model.verifyProgress = DictationProgress(from: 0.4)
             write(hudStage(HUDView(model: model)), "hud-busy-hint-verifying", dir, width: 460, height: 108)
         }
 
