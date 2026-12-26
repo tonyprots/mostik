@@ -256,12 +256,12 @@ struct AssistantSettingsSection: View {
     }
 
     @ViewBuilder private var meetings: some View {
-        FormToggle(title: L("Подсказки Mostik", "Mostik suggestions"),
-                   hint: s.hints ? L("Справка перед встречей и предложения после неё — над списком встреч.",
-                                     "A brief before a meeting and suggestions after it, above the meeting list.")
-                                 : L("Выключено: ни справок перед встречей, ни предложений.", "Off: no briefs, no suggestions."),
-                   details: L("Перед встречей календаря — тихая справка: прошлые встречи с этими людьми и открытые обещания. После расшифровки — найденные задачи, новые термины для словаря и имена говорящих, каждое с кнопками «Принять» и «Отклонить». Всё считается на этом Mac. Уведомления — только в рабочие часы, по выходным — если разрешено в «Агентах».",
-                              "Before a calendar meeting, a quiet brief: past meetings with these people and open promises. After transcription, found tasks, new glossary terms and speaker names, each with Accept and Reject. Everything is computed on this Mac. Notifications only in working hours, on weekends only if allowed under Agents."),
+        FormToggle(title: L("Предложения после встречи", "Suggestions after a meeting"),
+                   hint: s.hints ? L("Найденные задачи, термины и имена говорящих — над списком встреч.",
+                                     "Found tasks, terms and speaker names, above the meeting list.")
+                                 : L("Выключено: после встречи Mostik ничего не предлагает.", "Off: Mostik suggests nothing after a meeting."),
+                   details: L("После расшифровки — найденные задачи, новые термины для словаря и имена говорящих, каждое с кнопками «Принять» и «Отклонить». Всё считается на этом Mac. Уведомления — только в рабочие часы, по выходным — если разрешено в «Агентах».",
+                              "After transcription: found tasks, new glossary terms and speaker names, each with Accept and Reject. Everything is computed on this Mac. Notifications only in working hours, on weekends only if allowed under Agents."),
                    isOn: bind(\.hints))
         FormDivider()
         let cloudReady = MeetingCloudPolicy.cloudAllowed(model.settings)
@@ -299,7 +299,7 @@ struct AssistantSettingsSection: View {
     /// Подсказка — по тому, что на самом деле подключено, а не только по переключателю (ревью).
     private var proposalsHint: String {
         guard s.proposals else {
-            return L("Выключено: агент только читает и пишет заметки.", "Off: the agent only reads and adds notes.")
+            return L("Выключено: агент ничего не может предложить.", "Off: the agent can’t suggest anything.")
         }
         if tools.proposalsReachable {
             return L("Предложения ждут вашего решения в ленте над списком встреч.",

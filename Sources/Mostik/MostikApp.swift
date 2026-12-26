@@ -142,7 +142,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
     func showOnboarding() {
         guard let model else { return }
         if onboardingWindow == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 520),
+            let window = NSWindow(contentRect: NSRect(origin: .zero, size: OnboardingView.size),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.title = "Mostik"
             window.contentViewController = NSHostingController(rootView: OnboardingView(model: model).tint(Palette.accent))

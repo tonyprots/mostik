@@ -245,7 +245,7 @@ struct SettingsTab: View {
 
         // Слепой раунд 4: сценарии и прежние «Исключения» — одна группа с явным порядком.
         let p = model.settings.polish
-        let appRules = p.scenarios.count + p.forcedOn.count + p.forcedOff.count
+        let appRules = p.scenarios.count + p.forcedOff.count
         FormDisclosure(title: L("Приложения и сайты", "Apps and sites"),
                        contents: L("Сценарии и исключения", "Scenarios and exceptions"),
                        state: appRules == 0 ? L("везде общие правила", "general rules everywhere")
@@ -258,11 +258,14 @@ struct SettingsTab: View {
             PolishExtrasSection(model: model, parts: [.scenarios])
             if backend != .off {
                 FormDivider()
-                FormRow(title: L("Исключения: не причёсывать или всегда", "Exceptions: never or always polish"),
-                        hint: L("Везде, кроме окон агентов: агенту нужен точный текст.",
-                                "Everywhere except agent windows: an agent needs the exact text.")) { EmptyView() }
-                AppOverrideList(overrides: p.forcedOn.map { ($0, true) } + p.forcedOff.map { ($0, false) },
-                                onTitle: L("причёсывать", "polish"), offTitle: L("как сказано", "as spoken"),
+                // Только «не причёсывать»: причёсывание и так действует везде, `forcedOn` ничего не менял.
+                FormRow(title: L("Исключения: не причёсывать", "Exceptions: never polish"),
+                        hint: L("Текст причёсывается везде. В этих приложениях он встанет как сказано.",
+                                "Text is polished everywhere. In these apps it goes in as spoken."),
+                        details: L("В окнах агентов текст причёсывается обычным стилем, без перефраза. Чтобы агент получал сказанное дословно, добавьте его приложение сюда.",
+                                   "In agent windows text is polished in the plain style, without rephrasing. To give an agent your exact words, add its app here.")) { EmptyView() }
+                AppOverrideList(overrides: p.forcedOff.map { ($0, false) },
+                                onTitle: nil, offTitle: L("как сказано", "as spoken"),
                                 set: { bundle, on in var s = model.settings; s.polish.setOverride(bundle, on); model.onUpdateSettings(s) })
             }
         }
@@ -354,8 +357,8 @@ struct SettingsTab: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Palette.doubt)
                     .accessibilityHidden(true)
-                Text(L("Каждая диктовка, которую нужно причесать, уйдёт в облако Anthropic или OpenAI по вашей подписке Claude или Codex. Звук не отправляется, только текст. В окнах агентов не причёсываем.",
-                       "Every dictation to be polished goes to Anthropic or OpenAI cloud under your Claude/Codex subscription. Only text is sent, never audio. Agent windows are not polished."))
+                Text(L("Каждая диктовка, которую нужно причесать, уйдёт в облако Anthropic или OpenAI по вашей подписке Claude или Codex, в окнах агентов тоже. Туда же уйдут голосовая правка и действия голосом, если вы их включите. Звук не отправляется, только текст.",
+                       "Every dictation to be polished goes to Anthropic or OpenAI cloud under your Claude/Codex subscription, in agent windows too. So do voice edit and voice actions if you turn them on. Only text is sent, never audio."))
                     .font(TType.callout)
                     .foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
@@ -451,7 +454,7 @@ struct SettingsTab: View {
                          "Claude Code isn’t on this Mac, so text goes in as spoken. Install in Terminal: curl -fsSL https://claude.ai/install.sh | bash, then sign in with claude.")
             }
             let name = model.polishCLIUsing == "codex" ? "Codex" : (model.polishCLIUsing == "claude" ? "Claude Code" : "Claude/Codex")
-            return L("Через \(name) по подписке. Текст появится через 2–3 с.", "Via \(name) on your subscription. Text appears in 2–3 s.")
+            return L("Через \(name) по подписке. Текст появится через 3–6 с.", "Via \(name) on your subscription. Text appears in 3–6 s.")
         case .mlx:
             if let gb = MemoryProfile.lowGigabytes() {
                 return L("На Mac с \(gb) ГБ модели тесно рядом с распознаванием: диктовка и весь Mac тормозят. Лучше Claude/Codex или «Выкл».",
@@ -479,8 +482,8 @@ struct SettingsTab: View {
                 return what + " " + L("Программа claude не найдена в PATH и ~/.local/bin, поэтому текст вставляется как сказано.",
                                       "The claude program wasn’t found in PATH or ~/.local/bin, so text goes in as spoken.")
             }
-            return what + " " + L("Работает через claude -p (модель sonnet), а без Claude Code — через codex exec: 3–6 с после того, как отпустите клавишу. Если ответа нет за 30 с, вставится текст как сказано.",
-                                  "Runs via claude -p (sonnet), or codex exec without Claude Code: 3–6 s after you release the key. If there’s no reply within 30 s, the text goes in as spoken.")
+            return what + " " + L("Работает через claude -p (модель sonnet), а если Claude Code нет или вход в него истёк — через codex exec: 3–6 с после того, как отпустите клавишу. Если ответа нет за 30 с, вставится текст как сказано.",
+                                  "Runs via claude -p (sonnet), or codex exec if Claude Code is missing or signed out: 3–6 s after you release the key. If there’s no reply within 30 s, the text goes in as spoken.")
         case .mlx:
             let size = localModelRow.map { ModelCatalog.size($0.size, russian: L10n.isRussian) } ?? L("около 3,6 ГБ", "about 3.6 GB")
             if model.polishAvailable["mlx"] == true {
@@ -877,31 +880,47 @@ struct SettingsSidebar: View {
 /// Только читает настройки; менять — в разделе пути, по кнопке.
 struct PrivacyLedger: View {
     @ObservedObject var model: AppModel
+    /// Свой наблюдатель: что подключено, публикует `AgentToolsModel`, а не `AppModel`.
+    @ObservedObject private var tools: AgentToolsModel
     /// Строка «Проверка обновлений» — без переключателя: проверка всегда включена.
-    var updates: UpdateChecksSection? = nil
+    private let updates: UpdateChecksSection?
+
+    init(model: AppModel, updates: UpdateChecksSection? = nil) {
+        self.model = model
+        tools = model.agentTools
+        self.updates = updates
+    }
 
     var body: some View {
         let s = model.settings
-        let cloud = s.polish.effectiveBackend.isCloud
+        // Команду mostik в терминале может вызвать любой агент, даже без плагина.
+        let leaves = DataLeaving(s, agentAccess: tools.agentAccess || tools.cliLinked)
         FormGroup(title: L("Что уходит с этого Mac", "What leaves this Mac"),
-                  footer: L("Звук диктовок и встреч не отправляется никуда. Встречи с пометкой «Только на этом Mac» не уходят никогда.",
-                            "Dictation and meeting audio is never sent anywhere. Meetings marked “This Mac only” never leave it.")) {
-            line(L("Текст диктовки", "Dictated text"),
-                 cloud ? L("Уходит в Anthropic или OpenAI: причёсывает Claude/Codex.", "Goes to Anthropic or OpenAI: Claude/Codex polishes it.")
-                       : L("Остаётся на этом Mac.", "Stays on this Mac."),
-                 out: cloud, pane: .text)
+                  footer: L("Звук диктовок и встреч Mostik не отправляет никуда. Встречи с пометкой «Только на этом Mac» не уходят никогда. Модели скачиваются с Hugging Face — по кнопке «Скачать».",
+                            "Mostik never sends dictation or meeting audio anywhere. Meetings marked “This Mac only” never leave it. Models are downloaded from Hugging Face when you click Download.")) {
+            line(L("Текст диктовки", "Dictated text"), dictation(leaves),
+                 out: leaves.dictationToCloud || leaves.agents, pane: .text)
             FormDivider()
-            let context = cloud && s.polish.context.enabled && s.polish.context.toCloud
             line(L("Текст вокруг курсора", "Text around the cursor"),
-                 context ? L("Уходит в Anthropic или OpenAI вместе с диктовкой.", "Goes to Anthropic or OpenAI with the dictation.")
-                         : L("В облако не уходит.", "Never goes to the cloud."),
-                 out: context, pane: .text)
+                 leaves.clipboardToCloud ? L("Уходит в Anthropic или OpenAI вместе с диктовкой, и буфер обмена тоже.", "Goes to Anthropic or OpenAI with the dictation, and so does the clipboard.")
+                 : leaves.contextToCloud ? L("Уходит в Anthropic или OpenAI вместе с диктовкой.", "Goes to Anthropic or OpenAI with the dictation.")
+                                       : L("В облако не уходит.", "Never goes to the cloud."),
+                 out: leaves.contextToCloud, pane: .text)
             FormDivider()
-            let meetings = MeetingCloudPolicy.cloudAllowed(s)
-            line(L("Расшифровки встреч", "Meeting transcripts"),
-                 meetings ? L("Уходят в Anthropic или OpenAI для заметок и сводки.", "Go to Anthropic or OpenAI for notes and summary.")
-                          : L("Остаются на этом Mac.", "Stay on this Mac."),
-                 out: meetings, pane: .meetings)
+            line(L("Правка и действия голосом", "Voice edit and voice actions"), voice(leaves),
+                 out: leaves.voiceEditToCloud || leaves.voiceIntentsToCloud, pane: .text)
+            FormDivider()
+            line(L("Расшифровки встреч", "Meeting transcripts"), transcripts(leaves),
+                 out: leaves.meetingsToCloud || leaves.agents, pane: .meetings)
+            FormDivider()
+            line(L("Подключённые агенты", "Connected agents"),
+                 leaves.agents
+                    ? L("По запросу читают встречи, расшифровки, историю диктовок, словарь и календарь. Прочитанное уходит в облако их модели.",
+                        "On request they read meetings, transcripts, dictation history, glossary and calendar. What they read goes to their model’s cloud.")
+                    : L("Mostik не видит подключённых агентов.", "Mostik sees no connected agents."),
+                 details: L("Claude Code, Codex и команда mostik в терминале. Стоит ли пакет Mostik в Claude Desktop или другом клиенте MCP, Mostik не знает: если вы его ставили, он читает то же самое.",
+                            "Claude Code, Codex and the mostik terminal command. Mostik can’t tell whether its package is installed in Claude Desktop or another MCP client; if you installed it, it reads the same data."),
+                 out: leaves.agents, pane: .agents)
             FormDivider()
             let hint = s.agentContext.hookEnabled
             line(L("Ближайшая встреча — агенту", "Your next meeting, to agents"),
@@ -913,16 +932,66 @@ struct PrivacyLedger: View {
                          ? L("На старте — нет; подключённый по MCP агент видит календарь с именами участников.", "Not at start; an agent connected over MCP sees the calendar with attendees’ names.")
                          : L("На старте — нет; подключённый по MCP агент видит календарь без имён участников.", "Not at start; an agent connected over MCP sees the calendar without attendees’ names.")),
                  out: hint || s.agentContext.includeAttendees, pane: .agents)
+            // Необязательные выходы в сеть — только когда включены.
+            if !leaves.calendars.isEmpty {
+                FormDivider()
+                line(L("Календарь", "Calendar"),
+                     leaves.calendars.map { $0 == .google ? "Google" : L("Яндекс", "Yandex") }.joined(separator: L(" и ", " and "))
+                        + L(": Mostik раз в 5 минут запрашивает события. Встречи и диктовки туда не уходят.",
+                            ": Mostik requests events every 5 minutes. No meetings or dictations go there."),
+                     out: true, pane: .meetings)
+            }
+            if leaves.meetingCommand {
+                FormDivider()
+                line(L("Своя команда после встречи", "Your command after a meeting"),
+                     L("Получает папку встречи. Что из неё уйдёт дальше, решает сама команда.",
+                       "Gets the meeting folder. What it sends on is up to the command."),
+                     out: true, pane: .meetings)
+            }
             // Пока лента обновлений не задана, строки нет.
             if model.updatesConfigurable, let updates {
                 FormDivider()
                 updates
             }
         }
+        .onAppear { tools.onRefresh() }
     }
 
-    private func line(_ title: String, _ state: String, out: Bool, pane: SettingsPane) -> some View {
-        FormRow(title: title, hint: state, status: out ? Palette.doubt : Palette.accent) {
+    private func dictation(_ leaves: DataLeaving) -> String {
+        if leaves.polishToCloud {
+            return L("Уходит в Anthropic или OpenAI: причёсывает Claude/Codex.", "Goes to Anthropic or OpenAI: Claude/Codex polishes it.")
+        }
+        if !leaves.cloudScenarios.isEmpty {
+            let names = leaves.cloudScenarios.joined(separator: ", ")
+            return L("Уходит в Anthropic или OpenAI только по сценариям: \(names).", "Goes to Anthropic or OpenAI only in these scenarios: \(names).")
+        }
+        return leaves.agents
+            ? L("Для причёсывания не уходит, но историю диктовок читают подключённые агенты.", "Not sent for polishing, but connected agents can read your dictation history.")
+            : L("Остаётся на этом Mac.", "Stays on this Mac.")
+    }
+
+    private func voice(_ leaves: DataLeaving) -> String {
+        switch (leaves.voiceEditToCloud, leaves.voiceIntentsToCloud) {
+        case (true, true): return L("Выделенный текст и команды уходят в Anthropic или OpenAI.", "The selected text and commands go to Anthropic or OpenAI.")
+        case (true, false): return L("Выделенный текст и команда правки уходят в Anthropic или OpenAI.", "The selected text and the edit command go to Anthropic or OpenAI.")
+        case (false, true): return L("Текст команды уходит в Anthropic или OpenAI.", "The command text goes to Anthropic or OpenAI.")
+        case (false, false): return L("В облако не уходят.", "Not sent to the cloud.")
+        }
+    }
+
+    private func transcripts(_ leaves: DataLeaving) -> String {
+        if leaves.meetingsToCloud {
+            return leaves.questionsToCloud
+                ? L("Уходят в Anthropic или OpenAI для заметок, сводки и ответов на вопросы.", "Go to Anthropic or OpenAI for notes, summary and answers to questions.")
+                : L("Уходят в Anthropic или OpenAI для заметок и сводки.", "Go to Anthropic or OpenAI for notes and summary.")
+        }
+        return leaves.agents
+            ? L("Для сводки не уходят, но их читают подключённые агенты.", "Not sent for summaries, but connected agents can read them.")
+            : L("Остаются на этом Mac.", "Stay on this Mac.")
+    }
+
+    private func line(_ title: String, _ state: String, details: String? = nil, out: Bool, pane: SettingsPane) -> some View {
+        FormRow(title: title, hint: state, details: details, status: out ? Palette.doubt : Palette.accent) {
             if pane != model.settingsPane, model.visibleSettingsPanes.contains(pane) {
                 // Кнопка называет, куда ведёт; текст — по правой колонке контролов.
                 Button(L("Открыть «\(pane.title)»", "Open \(pane.title)")) { model.openSettings(.pane(pane.rawValue)) }
@@ -1119,15 +1188,16 @@ private struct MeetingNotesChoice: View {
         self.ai = model.meetingAI
     }
 
-    private var cloud: Bool { model.settings.polish.effectiveBackend.isCloud }
+    /// Модель встреч бывает своя, не та же, что у диктовки: спрашиваем именно её.
+    private var cloud: Bool { model.settings.meetingEffectiveBackend.isCloud }
     private var pending: Bool { ai.consentFor == MeetingAIModel.settingsConsent }
 
     var body: some View {
         let on = MeetingCloudPolicy.toggleIsOn(model.settings)
         FormRow(title: L("Заметки, сводка и задачи", "Notes, summary and tasks"),
                 hint: hint(on: on || pending),
-                details: L("После расшифровки пометки становятся заметками, появляются сводка и задачи. Модель та же, что причёсывает текст; ей уходит текст расшифровки, не звук. С Claude нужно отдельное согласие: в расшифровке чужие голоса. При смене модели Mostik спросит снова.",
-                           "After transcription, marks become notes, plus a summary and tasks. Same model as polishing; it gets the transcript text, not audio. Claude needs a separate consent, since the transcript holds other people’s voices. Change the model and Mostik asks again.")) {
+                details: L("После расшифровки пометки становятся заметками, появляются сводка и задачи. Работает модель, выбранная выше; ей уходит текст расшифровки, не звук. С Claude нужно отдельное согласие: в расшифровке чужие голоса. При смене модели Mostik спросит снова.",
+                           "After transcription, marks become notes, plus a summary and tasks. The model chosen above does it; it gets the transcript text, not audio. Claude needs a separate consent, since the transcript holds other people’s voices. Change the model and Mostik asks again.")) {
             Segmented(options: [(false, L("Выкл", "Off")), (true, cloud ? "Claude/Codex" : L("На этом Mac", "On this Mac"))],
                       selection: Binding(get: { on || pending }, set: { choose($0) }))
                 .accessibilityLabel(L("Заметки, сводка и задачи", "Notes, summary and tasks"))
@@ -1227,8 +1297,8 @@ enum MeetingModelChoice: Hashable {
             return localInstalled ? L("Расшифровки не уходят с этого Mac.", "Transcripts stay on this Mac.")
                                   : L("Модель на этом Mac не скачана.", "The on-device model isn’t downloaded.")
         case .claude:
-            return localInstalled ? L("Встречи «Только на этом Mac» — тут.", "“This Mac only” stay on this Mac.")
-                                  : L("Локальным встречам нужна модель.", "“This Mac only” needs the model.")
+            return localInstalled ? L("Встречи «Только на этом Mac» обрабатывает модель на этом Mac.", "The on-device model handles “This Mac only” meetings.")
+                                  : L("Для встреч «Только на этом Mac» скачайте модель на этом Mac.", "“This Mac only” meetings need the on-device model. Download it first.")
         }
     }
 }

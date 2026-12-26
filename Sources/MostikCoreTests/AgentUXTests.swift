@@ -54,6 +54,8 @@ func runAgentUXTests() {
     check(QuietHintPolicy.allowed(hints, now: at(20, 12), calendar: calendar), "выходные разрешены")
     hints.hints = false
     check(!QuietHintPolicy.allowed(hints, now: at(21, 10), calendar: calendar), "общий выключатель")
+    check(QuietHintPolicy.inHours(hints, now: at(21, 10), calendar: calendar), "справке нужны только рабочие часы")
+    check(!QuietHintPolicy.inHours(hints, now: at(21, 20), calendar: calendar), "и вне рабочих часов её нет")
 
     // Записи ленты: разбор, подписи, порядок.
     let json: JSONValue = .array([

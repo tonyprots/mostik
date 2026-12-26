@@ -50,6 +50,10 @@ public struct OnboardingView: View {
 
     private let count = 5
 
+    /// Размер окна. Содержимое шага не прокручивается, поэтому высота — по самому длинному:
+    /// «Модель» с предупреждениями про память и про Claude Code.
+    public static let size = CGSize(width: 560, height: 600)
+
     public var body: some View {
         VStack(spacing: 0) {
             progress
@@ -73,7 +77,7 @@ public struct OnboardingView: View {
         }
         .padding(.horizontal, DS.Space.xl)
         .padding(.bottom, DS.Space.l)
-        .frame(width: 560, height: 520)
+        .frame(width: Self.size.width, height: Self.size.height)
         .background(Palette.canvas)
         .foregroundStyle(Palette.ink)
         .animation(Motion.spring, value: step)
@@ -110,14 +114,16 @@ public struct OnboardingView: View {
                     "Mostik records only when you tell it to. Audio never leaves this Mac."),
             rows: [PermissionRow(title: L("Микрофон", "Microphone"),
                                  state: model.permissions.microphone ? .granted : pending(.microphone),
-                                 hint: asked.contains(.microphone) && !model.permissions.microphone
+                                 hint: model.permissions.microphone
+                                   ? L("Для диктовки и встреч.", "For dictation and meetings.")
+                                   : asked.contains(.microphone)
                                    ? L("Включите Mostik в Системных настройках → Микрофон.", "Turn Mostik on in System Settings → Microphone.")
                                    : L("macOS спросит один раз.", "macOS asks once."),
                                  button: model.permissions.microphone ? nil
                                    : (asked.contains(.microphone) ? L("Открыть настройки", "Open Settings") : L("Разрешить", "Allow"),
                                       { request(.microphone) })),
                    speechModelsRow],
-            footer: AnyView(languageLine)
+            above: AnyView(languageLine)
         )
     }
 
@@ -130,7 +136,7 @@ public struct OnboardingView: View {
         }
         let missing = models.missing
         if missing.isEmpty {
-            return PermissionRow(title: title, state: .granted, hint: L("Модели на\u{00A0}этом Mac, без облака.", "Models on this Mac, no cloud."))
+            return PermissionRow(title: title, state: .ready, hint: L("Модели на\u{00A0}этом Mac, без облака.", "Models on this Mac, no cloud."))
         }
         let size = ModelCatalog.size(ModelCatalog.bytesToDownload(missing), russian: L10n.isRussian)
         if missing.contains(where: { models.scheduled($0.key) }) {
@@ -152,7 +158,7 @@ public struct OnboardingView: View {
     }
 
     /// Язык диктовки — одной строкой: по умолчанию язык Mac, от него зависит,
-    /// какую модель качать.
+    /// какую модель качать, поэтому он выше кнопки «Скачать».
     private var languageLine: some View {
         HStack(spacing: DS.Space.s) {
             Text(L("Язык диктовки", "Dictation language")).font(TType.callout).foregroundStyle(Palette.inkSecondary)
@@ -297,6 +303,17 @@ public struct OnboardingView: View {
             }
             .toggleStyle(MostikCheckboxStyle())
             .frame(maxWidth: .infinity, alignment: .leading)
+            // Окно закроется, значка в Dock нет: без этой строки непонятно, где теперь Mostik.
+            Label {
+                Text(L("Mostik живёт в строке меню вверху экрана: там запись встреч, история и Настройки. Esc отменяет запись.",
+                       "Mostik lives in the menu bar at the top of the screen: meeting recording, history and Settings are there. Esc cancels a recording."))
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "menubar.rectangle").accessibilityHidden(true)
+            }
+            .font(TType.callout)
+            .foregroundStyle(Palette.inkSecondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear { if !snapshot { model.doctor.onRun() } }
         .sheet(isPresented: $fixingWord) {
@@ -385,7 +402,7 @@ public struct OnboardingView: View {
 
     struct PermissionRow {
         /// `notAsked` — ещё не просили (нейтрально), `denied` — просили и не дали.
-        enum State { case granted, notAsked, denied, relaunch, later, optional, downloading, checking }
+        enum State { case granted, ready, notAsked, denied, relaunch, later, optional, downloading, checking }
         var title: String
         var state: State
         var hint: String
@@ -408,10 +425,11 @@ public struct OnboardingView: View {
         }
     }
 
-    private func stepBody(art: AnyView, title: String, text: String, rows: [PermissionRow], footer: AnyView? = nil) -> some View {
+    private func stepBody(art: AnyView, title: String, text: String, rows: [PermissionRow], above: AnyView? = nil) -> some View {
         VStack(spacing: DS.Space.l) {
             header(art: art, title: title, text: text)
             VStack(spacing: DS.Space.s) {
+                if let above { above }
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                         if index > 0 { Hairline() }
@@ -421,7 +439,6 @@ public struct OnboardingView: View {
                 .padding(.horizontal, DS.Space.m)
                 .background(Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous).strokeBorder(Palette.edge))
-                if let footer { footer }
             }
         }
     }
@@ -443,7 +460,7 @@ public struct OnboardingView: View {
                     .accessibilityHint(stateText(row.state))
             } else {
                 Text(stateText(row.state)).font(TType.callout)
-                    .foregroundStyle(row.state == .granted ? Palette.accent : Palette.inkSecondary)
+                    .foregroundStyle(row.state == .granted || row.state == .ready ? Palette.accent : Palette.inkSecondary)
             }
         }
         .padding(.vertical, DS.Space.s)
@@ -453,7 +470,7 @@ public struct OnboardingView: View {
     /// Статус разрешения символом 15 pt: выдано — заполненная галка акцентом, остальное — контурные знаки.
     private func stateMark(_ state: PermissionRow.State) -> some View {
         let name: String = switch state {
-        case .granted: "checkmark.circle.fill"
+        case .granted, .ready: "checkmark.circle.fill"
         case .notAsked: "circle.dashed"
         case .denied: "exclamationmark.circle"
         case .relaunch: "arrow.clockwise.circle"
@@ -464,7 +481,7 @@ public struct OnboardingView: View {
         }
         return Image(systemName: name)
             .font(.system(size: 15, weight: .regular))
-            .foregroundStyle(state == .granted ? Palette.accent : (state == .denied ? Palette.doubt : Palette.inkSecondary))
+            .foregroundStyle(state == .granted || state == .ready ? Palette.accent : (state == .denied ? Palette.doubt : Palette.inkSecondary))
             .frame(width: 18)
             .accessibilityHidden(true)
     }
@@ -472,6 +489,7 @@ public struct OnboardingView: View {
     private func stateText(_ state: PermissionRow.State) -> String {
         switch state {
         case .granted: L("Разрешено", "Allowed")
+        case .ready: L("Готово", "Ready")
         case .notAsked: L("Ещё не спрашивали", "Not asked yet")
         case .denied: L("Не разрешено", "Not allowed")
         case .relaunch: L("После перезапуска", "After relaunch")

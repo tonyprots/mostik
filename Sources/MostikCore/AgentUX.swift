@@ -60,10 +60,14 @@ public enum AskPolicy {
 // MARK: - Подсказки: когда можно показывать
 
 public enum QuietHintPolicy {
-    /// Тихая подсказка (бриф перед встречей) — только при включённом общем выключателе и в рабочие часы;
-    /// выходные — по той же настройке, что у подсказки агенту.
+    /// Плашка о предложении — только при включённых предложениях и в рабочие часы.
     public static func allowed(_ settings: AgentContextSettings, now: Date, calendar: Calendar = .current) -> Bool {
-        guard settings.hints else { return false }
+        settings.hints && inHours(settings, now: now, calendar: calendar)
+    }
+
+    /// Рабочие часы и выходные — по той же настройке, что у подсказки агенту. Справке перед встречей
+    /// (`archive.brief`) нужны только они: у неё свой выключатель.
+    public static func inHours(_ settings: AgentContextSettings, now: Date, calendar: Calendar = .current) -> Bool {
         let weekday = calendar.component(.weekday, from: now)
         if (weekday == 1 || weekday == 7), !settings.weekends { return false }
         let start = settings.workStart, end = settings.workEnd

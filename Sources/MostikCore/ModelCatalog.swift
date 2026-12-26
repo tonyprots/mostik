@@ -142,6 +142,15 @@ public struct ModelDownloadQueue: Equatable, Sendable {
 
     public var busy: Bool { !running.isEmpty }
 
+    /// Всё, что ещё не скачано: идущее и ждущее. Перед перезапуском приложения запоминается,
+    /// чтобы новый процесс продолжил (`resumable`).
+    public var unfinished: [String] { running + pending }
+
+    /// Что докачать после перезапуска: только запрошенное раньше, известное движку и ещё не стоящее.
+    public static func resumable(_ saved: [String], rows: [ModelRow]) -> [String] {
+        saved.filter { key in rows.contains { $0.key == key && !$0.installed } }
+    }
+
     /// Чем меньше, тем раньше: распознавание (0) → разделение по голосам (1) → остальное (2).
     public static func priority(_ row: ModelRow?) -> Int {
         guard let row else { return 2 }

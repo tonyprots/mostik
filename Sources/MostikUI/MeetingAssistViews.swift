@@ -109,7 +109,7 @@ struct FramesStatusRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: DS.Space.xs)
                 if assist.framesState == .blocked(.noPermission) {
-                    Button(L("Проверка", "Checkup")) { assist.onOpenCheckup() }
+                    Button(L("Диагностика", "Diagnostics")) { assist.onOpenCheckup() }
                         .buttonStyle(.mostik(.quiet, compact: true))
                     Button(L("Системные настройки…", "System Settings…")) { assist.onOpenScreenSettings() }
                         .buttonStyle(.mostik(.secondary, compact: true))

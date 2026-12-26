@@ -3,6 +3,7 @@ import MostikCore
 
 /// Приватность: облачное согласие встреч, «чувствительные» встречи, поле consent в командах движка.
 func runPrivacyTests() {
+    runDataLeavingTests()
     // Главный сценарий: согласие дано при локальной модели → бэкенд сменили на Claude → облако закрыто.
     do {
         var s = MostikSettings()
@@ -256,4 +257,61 @@ func runCalendarAgentPrivacyTests() {
     } else {
         check(false, "NSCalendarsFullAccessUsageDescription не прочитан")
     }
+}
+
+/// Сводка «Что уходит с этого Mac» говорит то же, что делает приложение.
+private func runDataLeavingTests() {
+    let quiet = DataLeaving(MostikSettings(), agentAccess: false)
+    check(!quiet.dictationToCloud && !quiet.contextToCloud && !quiet.voiceEditToCloud && !quiet.voiceIntentsToCloud
+          && !quiet.meetingsToCloud && !quiet.agents && quiet.calendars.isEmpty && !quiet.meetingCommand,
+          "по умолчанию ничего не уходит")
+    check(DataLeaving(MostikSettings(), agentAccess: true).agents, "подключённый агент виден в сводке")
+
+    // Облако в сценарии при локальной общей модели — как в `plan`.
+    var s = MostikSettings()
+    s.polish = PolishSettings(backend: .mlx, cloudConsent: true)
+    s.polish.scenarios = [Scenario(name: "Почта", apps: ["com.apple.mail"], backend: .claude),
+                          Scenario(name: "Выключен", enabled: false, apps: ["a"], backend: .claude),
+                          Scenario(name: "Без приложений", backend: .claude),
+                          Scenario(name: "Локальный", apps: ["b"], backend: .mlx)]
+    equal(DataLeaving(s, agentAccess: false).cloudScenarios, ["Почта"], "только включённый сценарий с облаком")
+    equal(s.polish.plan(bundleID: "com.apple.mail", host: nil, isAgent: false).polish?.backend, .claude, "и он правда уходит в облако")
+    s.polish.context.toCloud = true
+    check(DataLeaving(s, agentAccess: false).contextToCloud, "контекст уходит вместе со сценарием")
+    check(!DataLeaving(s, agentAccess: false).clipboardToCloud, "буфер — только если включён отдельно")
+    s.polish.context.clipboard = true
+    check(DataLeaving(s, agentAccess: false).clipboardToCloud)
+    s.polish.cloudConsent = false
+    check(!DataLeaving(s, agentAccess: false).dictationToCloud, "без согласия не уходит")
+
+    // Голосовая правка и действия голосом.
+    var voice = MostikSettings()
+    voice.polish = PolishSettings(backend: .claude, cloudConsent: true)
+    voice.voiceEdit = true
+    voice.voiceIntents.enabled = true
+    let cloud = DataLeaving(voice, agentAccess: false)
+    check(cloud.polishToCloud && cloud.voiceEditToCloud && cloud.voiceIntentsToCloud, "правка и действия голосом — той же облачной моделью")
+    voice.polish.backend = .mlx
+    let local = DataLeaving(voice, agentAccess: false)
+    check(!local.voiceEditToCloud && !local.voiceIntentsToCloud, "локальная модель — не уходит")
+
+    // Своя модель встреч при локальной диктовке; вопросы — только вместе с облаком встреч.
+    var meetings = MostikSettings()
+    meetings.polish.backend = .mlx
+    meetings.meetingBackend = .claude
+    meetings.agentContext.askCloud = true
+    check(!DataLeaving(meetings, agentAccess: false).questionsToCloud, "без согласия вопросы не уходят")
+    meetings.grantMeetingAI()
+    let asked = DataLeaving(meetings, agentAccess: false)
+    check(asked.meetingsToCloud && asked.questionsToCloud && !asked.dictationToCloud, "встречи уходят, диктовка — нет")
+
+    var net = MostikSettings()
+    net.calendarAccounts.google = CalendarAccounts.Account(login: "alex@example.com")
+    net.meetingHook.enabled = true
+    check(DataLeaving(net, agentAccess: false).calendars.isEmpty, "календари не отмечены — запросов нет")
+    net.calendarAccounts.google?.calendars = [RemoteCalendar(id: "work", name: "Work")]
+    equal(DataLeaving(net, agentAccess: false).calendars, [.google])
+    check(!DataLeaving(net, agentAccess: false).meetingCommand, "команда не задана")
+    net.meetingHook.command = "~/bin/after.sh"
+    check(DataLeaving(net, agentAccess: false).meetingCommand)
 }

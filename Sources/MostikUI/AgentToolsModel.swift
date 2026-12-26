@@ -190,9 +190,17 @@ struct AgentToolsSection: View {
                                   "The agent gets read access to your meetings and glossary, plus the /mostik command. Over MCP it doesn’t write notes into meetings until you turn on the plugin’s allow_notes option; the mostik terminal command doesn’t block writing.")
                            + " " + AgentIntegration.claudePluginDetails(),
                        status: done && !tools.claudeLegacy ? Palette.accent : Palette.inkTertiary) {
-            Button(tools.busy ? L("Подключаю…", "Connecting…") : button) { tools.onPrepare(.claudeCode) }
-                .disabled(tools.busy)
-                .buttonStyle(.mostik(.secondary, compact: true))
+            HStack(spacing: DS.Space.xs) {
+                Button(tools.busy ? L("Подождите…", "Working…") : button) { tools.onPrepare(.claudeCode) }
+                    .disabled(tools.busy)
+                    .buttonStyle(.mostik(.secondary, compact: true))
+                // Как у Codex: чужой маркетплейс mostik — и плагин чужой, его не снимаем.
+                if plugin.state != .none && !plugin.foreignMarketplace {
+                    Button(L("Отключить…", "Remove…")) { tools.onRemove(.claudeCode) }
+                        .disabled(tools.busy)
+                        .buttonStyle(.mostik(.quiet, compact: true))
+                }
+            }
             if writable {
                 // Запись — явный выбор (настройка плагина или прежняя регистрация без --read-only): молча не закрываем.
                 if plugin.allowNotes {
@@ -260,7 +268,7 @@ struct AgentToolsSection: View {
                            + " " + AgentIntegration.codexPluginDetails(),
                        status: connected ? Palette.accent : Palette.inkTertiary) {
             HStack(spacing: DS.Space.xs) {
-                Button(tools.busy ? L("Подключаю…", "Connecting…") : button) { tools.onPrepare(.codex) }
+                Button(tools.busy ? L("Подождите…", "Working…") : button) { tools.onPrepare(.codex) }
                     .disabled(tools.busy)
                     .buttonStyle(.mostik(.secondary, compact: true))
                 // Чужой маркетплейс mostik — плагин mostik@mostik тоже чужой, его не снимаем.
@@ -381,6 +389,7 @@ struct AgentInstallSheet: View {
 
     private var title: String {
         if pending.plan.target == .claudeCode {
+            if removing { return L("Отключить плагин Mostik от Claude Code", "Remove the Mostik plugin from Claude Code") }
             return migrating ? L("Переход на плагин Claude Code", "Switching to the Claude Code plugin")
                              : L("Плагин Mostik для Claude Code", "The Mostik plugin for Claude Code")
         }
@@ -417,8 +426,11 @@ struct AgentInstallSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if removing {
-                Text(L("Codex уберёт плагин и его копию. Прежняя установка, если она есть, и чужие плагины не меняются.",
-                       "Codex removes the plugin and its copy. An old setup, if any, and other plugins stay as they are."))
+                Text(pending.plan.target == .claudeCode
+                     ? L("Claude Code уберёт плагин Mostik. Прежняя установка, если она есть, и чужие плагины не меняются.",
+                         "Claude Code removes the Mostik plugin. An old setup, if any, and other plugins stay as they are.")
+                     : L("Codex уберёт плагин и его копию. Прежняя установка, если она есть, и чужие плагины не меняются.",
+                         "Codex removes the plugin and its copy. An old setup, if any, and other plugins stay as they are."))
                     .font(TType.callout).foregroundStyle(Palette.inkTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
@@ -429,8 +441,8 @@ struct AgentInstallSheet: View {
                     .padding(DS.Space.s)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Palette.canvas, in: RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
-                Text(L("Другие записи в этих файлах, чужие хуки, серверы и плагины не меняются. Ближайшая встреча на старте сессии не передаётся — это включается в Настройках → Агенты → Ещё.",
-                       "Nothing else in these files changes, nor other hooks, servers or plugins. Your next meeting isn’t shared at session start; turn it on in Settings → Agents → More."))
+                Text(L("Другие записи в этих файлах, чужие хуки, серверы и плагины не меняются. Ближайшая встреча на старте сессии не передаётся — это включается в Настройках → Агенты, «Ближайшая встреча — агенту на старте».",
+                       "Nothing else in these files changes, nor other hooks, servers or plugins. Your next meeting isn’t shared at session start; turn it on in Settings → Agents, “Your next meeting, to the agent at start”."))
                     .font(TType.callout).foregroundStyle(Palette.inkTertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }

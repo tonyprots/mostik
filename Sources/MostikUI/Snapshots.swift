@@ -327,7 +327,7 @@ public enum Snapshots {
             let model = demoModel()
             model.permissions = AppModel.Permissions(microphone: step > 0, accessibility: step > 1, postEvents: step > 1)
             model.doctor.checks = doctorAllGood()
-            write(OnboardingView(model: model, step: step), "onboarding-\(step + 1)", dir, width: 560, height: 520)
+            write(OnboardingView(model: model, step: step), "onboarding-\(step + 1)", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
         }
         // Модели распознавания на первом шаге: не скачаны и скачиваются.
         for downloading in [false, true] {
@@ -343,9 +343,9 @@ public enum Snapshots {
                 first.models.start([key])
                 first.models.progress[key] = ModelProgress(key: key, done: 420_000_000, total: 1_050_000_000)
             }
-            write(OnboardingView(model: first, step: 0), downloading ? "onboarding-1-models-downloading" : "onboarding-1-models", dir, width: 560, height: 520)
+            write(OnboardingView(model: first, step: 0), downloading ? "onboarding-1-models-downloading" : "onboarding-1-models", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
             if !downloading {
-                write(OnboardingView(model: first, step: 4), "onboarding-5-models", dir, width: 560, height: 520)
+                write(OnboardingView(model: first, step: 4), "onboarding-5-models", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
             }
         }
         // Шаг «Модель»: диктовка без модели, встречи на этом Mac — раскрыто «Настроить отдельно»,
@@ -356,20 +356,26 @@ public enum Snapshots {
                                       size: 3_580_000_000, installed: false)]
         split.models.downloading = true
         split.models.progress["gemma-4-e2b"] = ModelProgress(key: "gemma-4-e2b", done: 1_250_000_000, total: 3_580_000_000)
-        write(OnboardingView(model: split, step: 3), "onboarding-4-split", dir, width: 560, height: 520)
+        split.polishAvailable = ["claude": false]  // самые длинные пояснения: Claude Code и Codex нет
+        write(OnboardingView(model: split, step: 3), "onboarding-4-split", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
+        let noCLI = demoModel()
+        noCLI.settings.polish.backend = .mlx
+        noCLI.models.rows = split.models.rows
+        noCLI.polishAvailable = ["claude": false]
+        write(OnboardingView(model: noCLI, step: 3), "onboarding-4-no-cli", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
         // Доступ выдан на ходу: вставка включится после перезапуска.
         let relaunch = demoModel()
         relaunch.permissions = AppModel.Permissions(microphone: true, accessibility: true, postEvents: false)
-        write(OnboardingView(model: relaunch, step: 1), "onboarding-2-relaunch", dir, width: 560, height: 520)
+        write(OnboardingView(model: relaunch, step: 1), "onboarding-2-relaunch", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
         // R3c: микрофон уже просили и не дали — предупреждение вместо нейтрального кружка.
         let denied = demoModel()
         denied.permissions = AppModel.Permissions()
-        write(OnboardingView(model: denied, step: 0, asked: [.microphone]), "onboarding-1-denied", dir, width: 560, height: 520)
+        write(OnboardingView(model: denied, step: 0, asked: [.microphone]), "onboarding-1-denied", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
         // R3c: пробная диктовка удалась — «Получилось» и выделенное «Готово».
         let practiced = demoModel()
         practiced.doctor.checks = doctorAllGood()
         write(OnboardingView(model: practiced, step: 4, practice: L("Проверка связи, раз-два.", "Testing, one two.")),
-              "onboarding-5-done", dir, width: 560, height: 520)
+              "onboarding-5-done", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
         renderAgentTools(to: dir)
         renderAgentUX(to: dir)  // G3+: «Спросить» и лента предложений
 

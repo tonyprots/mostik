@@ -34,12 +34,12 @@ struct DoctorSection: View {
         var lines = [L("Последняя попытка записи", "Last recording attempt") + " · " + Fmt.time(attempt.at) + " · " + trigger]
         if let refusal = attempt.refusal { lines.append(refusal) }
         if attempt.session != nil {
-            lines.append(attempt.receivedAudio ? L("Первый буфер звука получен.", "First audio buffer received.")
-                                                : L("Первый буфер звука не получен.", "No first audio buffer received."))
+            lines.append(attempt.receivedAudio ? L("Звук с микрофона пошёл.", "Microphone audio came through.")
+                                                : L("Звука с микрофона не было.", "No microphone audio came through."))
             switch attempt.windowVisible {
-            case true: lines.append(L("WindowServer подтвердил показ плашки.", "WindowServer confirmed the recording panel was visible."))
-            case false: lines.append(L("WindowServer не видит плашку записи.", "WindowServer couldn’t see the recording panel."))
-            default: lines.append(L("Подтверждения показа плашки нет.", "Panel visibility has not been confirmed."))
+            case true: lines.append(L("Окошко диктовки было на экране.", "The dictation window was on screen."))
+            case false: lines.append(L("Окошко диктовки не появилось на экране.", "The dictation window did not appear on screen."))
+            default: lines.append(L("Появилось ли окошко диктовки, неизвестно.", "It is not known whether the dictation window appeared."))
             }
         }
         return lines.joined(separator: "\n")

@@ -58,6 +58,16 @@ private func runModelQueueTests(_ rows: [ModelRow]) {
     equal(q.finished(), nil, "очередь пуста")
     check(!q.busy)
 
+    // Перезапуск после Универсального доступа: идущее и ждущее запоминается и докачивается.
+    var before = ModelDownloadQueue()
+    _ = before.request(["gigaam", "vad"], priority: priority)
+    _ = before.request(["gemma"], priority: priority)
+    equal(before.unfinished, ["gigaam", "vad", "gemma"], "к перезапуску помним и идущее, и очередь")
+    let after = [ModelRow(key: "gigaam", label: "", purpose: "ru", required: true, size: 1, installed: false),
+                 ModelRow(key: "vad", label: "", purpose: "vad", required: true, size: 1, installed: true)]
+    equal(ModelDownloadQueue.resumable(before.unfinished, rows: after), ["gigaam"], "стоящее и незнакомое движку не качаем")
+    equal(ModelDownloadQueue().unfinished, [], "нечего продолжать")
+
     var low = ModelDownloadQueue()
     _ = low.request(["gigaam"], priority: priority)
     equal(low.request(["gemma"], priority: priority), .wait, "LLM ждёт распознавание, не вытесняет")

@@ -51,7 +51,7 @@ def _local_path(entry: catalog.ModelEntry):
 
     force_hub_offline()
     if not is_cached(entry):
-        raise ModelMissing(f"{entry.label}: модель не установлена ({entry.repo}, ~{entry.download_gb} ГБ) — скачайте в Настройках → Модели")
+        raise ModelMissing(f"{entry.label}: модель не установлена ({entry.repo}, ~{entry.download_gb} ГБ) — скачайте в Настройках → Приватность и данные → Дополнительно")
     return fetch(entry).path
 
 
@@ -163,7 +163,7 @@ class ModelPool:
                 started = time.monotonic()
                 if entry is catalog.WHISPER_TURBO:
                     if not is_cached(entry):
-                        raise ModelMissing(f"{entry.label}: модель не установлена ({entry.repo}, ~{entry.download_gb} ГБ) — скачайте в Настройках → Модели")
+                        raise ModelMissing(f"{entry.label}: модель не установлена ({entry.repo}, ~{entry.download_gb} ГБ) — скачайте в Настройках → Приватность и данные → Дополнительно")
                     model = RemoteRecognizer("whisper", client=self._whisper)
                     model.load()
                 else:

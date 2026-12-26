@@ -3,6 +3,20 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English summary follows each release.
 
+## Не выпущено
+
+### Настройки и первый запуск
+- «Что уходит с этого Mac» перечисляет всё: подключённых агентов, голосовую правку и действия голосом, отдельные сценарии с Claude/Codex, запросы к Google и Яндекс Календарю, свою команду после встречи. Раньше сводка писала «остаётся на этом Mac», даже когда расшифровки читал подключённый агент.
+- Согласие на Claude/Codex больше не обещает, что в окнах агентов текст не причёсывается: он причёсывается и там. Если для встреч выбрана своя модель, строка «Заметки, сводка и задачи» называет её, а не модель диктовки.
+- Загрузка моделей, начатая при первом запуске, продолжается после перезапуска Мостика, когда выдан Универсальный доступ. Язык диктовки выбирается до загрузки.
+- Шаг «Сводки и чистый текст» помещается в окно и с раздельной настройкой. На последнем шаге сказано, что Мостик живёт в строке меню.
+- «Отключить…» есть и у Claude Code, а не только у Codex.
+- Справка перед встречей включается одной настройкой, предложения после встречи — другой. Раньше справке были нужны обе.
+- Из исключений убран вариант «причёсывать»: он ничего не менял.
+- Длинные пояснения и предупреждения в Настройках видны целиком.
+
+English: “What leaves this Mac” now lists everything: connected agents, voice edit and voice actions, single scenarios that use Claude/Codex, Google and Yandex Calendar requests, and your after-meeting command. The cloud consent no longer claims agent windows are not polished. A model download started during setup continues after Mostik relaunches itself. The setup step for the language model fits its window, and the last step says Mostik lives in the menu bar. Claude Code has a Remove button. The pre-meeting brief has a single switch. The “polish” exception, which did nothing, is gone, and long hints in Settings are no longer cut off.
+
 ## 0.1.14 — 2026-12-26
 
 ### Диктовка

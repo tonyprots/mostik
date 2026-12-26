@@ -48,6 +48,8 @@ extension Snapshots {
                                                                              status: .init(), legacy: .init(), now: stamp)),
             ("agent-tools-migrate-claude", AgentIntegration.claudePluginPlan(configDir: config, cliPath: cli, claudePath: "/Users/demo/.local/bin/claude",
                                                                              status: .init(), legacy: legacy, now: stamp)),
+            ("agent-tools-remove-claude", AgentIntegration.claudePluginRemovePlan(claudePath: "/Users/demo/.local/bin/claude",
+                                                                                  status: ClaudePluginStatus(state: .installed, marketplacePath: market))),
         ]
         for (name, plan) in claudePlans {
             var backups: [String: String] = [:]

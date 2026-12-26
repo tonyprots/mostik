@@ -2080,6 +2080,7 @@ final class AppController {
     }
 
     private func relaunch() {
+        modelsController.rememberForRelaunch()
         let path = Bundle.main.bundlePath
         let task = Process()
         task.executableURL = URL(fileURLWithPath: Relaunch.shell)

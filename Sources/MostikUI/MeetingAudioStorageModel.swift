@@ -1,7 +1,7 @@
 import Foundation
 import MostikCore
 
-/// REC-8: состояние строки «Хранение звука» и разового «Сжать старые записи».
+/// REC-8: состояние строки «Формат звука встреч» и разового «Сжать старые записи».
 /// Своя модель, чтобы не толкаться в `AppModel` с соседними фичами; связка — `MeetingAudioStorageController`.
 @MainActor
 public final class MeetingAudioStorageModel: ObservableObject {

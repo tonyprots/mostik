@@ -30,7 +30,28 @@ final class ModelsController {
         model.models.language = language
         guard let rows = try? await engine().models() else { return [] }
         model.models.update(rows)
+        resumeAfterRelaunch(rows)
         return model.models.missing
+    }
+
+    // MARK: загрузка через перезапуск
+
+    private static let resumeKey = "models.resumeAfterRelaunch"
+
+    /// Mostik перезапускается сам, когда выдан Универсальный доступ, — а загрузку, начатую кнопкой,
+    /// онбординг обещал не прерывать. Запоминаем, что качалось; скачанная часть остаётся на диске.
+    func rememberForRelaunch() {
+        let keys = model.models.queue.unfinished
+        guard !keys.isEmpty else { return }
+        UserDefaults.standard.set(keys, forKey: Self.resumeKey)
+    }
+
+    /// Продолжить один раз: запись убирается сразу, чтобы остановленная потом загрузка не началась снова.
+    private func resumeAfterRelaunch(_ rows: [ModelRow]) {
+        guard let saved = UserDefaults.standard.stringArray(forKey: Self.resumeKey) else { return }
+        UserDefaults.standard.removeObject(forKey: Self.resumeKey)
+        let keys = ModelDownloadQueue.resumable(saved, rows: rows)
+        if !keys.isEmpty { model.models.start(keys) }
     }
 
     /// Текст статуса движка, пока моделей нет: что нужно и где скачать.

@@ -209,7 +209,8 @@ struct FormRow<Control: View>: View {
     }
 }
 
-/// Подпись строки: заголовок с «i» и пояснение — обычно одна строка, длинное (как выйти из сбоя) — две.
+/// Подпись строки: заголовок с «i» и пояснение — обычно одна строка, длинное (как выйти из сбоя) — сколько нужно.
+/// Предел — на случай чужого текста ошибки: свои предупреждения не должны обрываться на «…».
 struct FormLabel: View {
     let title: String
     var hint: String? = nil
@@ -228,7 +229,7 @@ struct FormLabel: View {
             if let hint {
                 Text(hint).font(FormType.hint)
                     .foregroundStyle(warning ? Palette.doubt : Palette.inkSecondary)
-                    .lineLimit(2)
+                    .lineLimit(6)
                     .truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
                     .help(hint)
@@ -266,7 +267,7 @@ struct FormCollapsed: View {
         HStack(alignment: .center, spacing: DS.Space.m) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(TType.body).foregroundStyle(Palette.inkSecondary).lineLimit(1)
-                Text(reason).font(FormType.hint).foregroundStyle(Palette.inkSecondary).lineLimit(2)
+                Text(reason).font(FormType.hint).foregroundStyle(Palette.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -470,12 +471,12 @@ enum AppName {
     }
 }
 
-/// Список исключений по приложениям: имя приложения, выбор из двух вариантов, «убрать»,
-/// внизу — «Добавить приложение» из запущенных или по идентификатору.
+/// Список исключений по приложениям: имя приложения, выбор из двух вариантов (или один вариант
+/// подписью, если `onTitle` — nil), «убрать», внизу — «Добавить приложение» из запущенных или по идентификатору.
 struct AppOverrideList: View {
     /// Идентификатор приложения → выбран первый вариант (`true`) или второй.
     let overrides: [(String, Bool)]
-    let onTitle: String
+    let onTitle: String?
     let offTitle: String
     var set: (String, Bool?) -> Void
     @State private var typing = false
@@ -490,8 +491,12 @@ struct AppOverrideList: View {
                     Text(AppName.of(bundle)).font(TType.body).foregroundStyle(Palette.ink).lineLimit(1)
                         .help(bundle)
                     Spacer(minLength: DS.Space.s)
-                    Segmented(options: [(true, onTitle), (false, offTitle)],
-                              selection: Binding(get: { on }, set: { set(bundle, $0) }))
+                    if let onTitle {
+                        Segmented(options: [(true, onTitle), (false, offTitle)],
+                                  selection: Binding(get: { on }, set: { set(bundle, $0) }))
+                    } else {
+                        Text(offTitle).font(TType.callout).foregroundStyle(Palette.inkSecondary)
+                    }
                     Button { set(bundle, nil) } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 10, weight: .semibold))
@@ -520,7 +525,7 @@ struct AppOverrideList: View {
                     Menu {
                         let apps = AppName.running().filter { app in !overrides.contains { $0.0 == app.id } }
                         ForEach(apps, id: \.id) { app in
-                            Button(app.name) { set(app.id, true) }
+                            Button(app.name) { set(app.id, onTitle != nil) }
                         }
                         if !apps.isEmpty { Divider() }
                         Button(L("Другое — по идентификатору…", "Other, by identifier…")) { typing = true }
@@ -547,7 +552,7 @@ struct AppOverrideList: View {
     private func add(_ id: String) {
         let trimmed = id.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
-        set(trimmed, true)
+        set(trimmed, onTitle != nil)
         typed = ""
         typing = false
     }

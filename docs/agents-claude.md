@@ -32,6 +32,8 @@ claude plugin install mostik@mostik --scope user
 
 **Состояние** читается из файлов Claude Code (`CLAUDE_CONFIG_DIR` или `~/.claude`), без запуска `claude`: `plugins/installed_plugins.json` (стоит ли), `settings.json` → `enabledPlugins["mostik@mostik"]` (включён ли) и `pluginConfigs["mostik@mostik"].options.allow_notes`, `plugins/known_marketplaces.json` (откуда читается маркетплейс). «Подключено» — плагин стоит на уровне пользователя, включён и читается из папки этого приложения. Запись в `installed_plugins.json` со `scope: local` или `project` (с `projectPath`) не считается: такой плагин виден только в одном проекте, и «Подключить…» ставит его на уровне пользователя. Плагин из другой копии Mostik — «Обновить…» перенаправляет маркетплейс (`marketplace add` с новым путём). Выключен — «Включить…» (`claude plugin enable`). Маркетплейс с именем `mostik` не из папки (чужой) Mostik не перенаправляет и ничего не ставит.
 
+**«Отключить…»** — `claude plugin uninstall mostik@mostik --scope user` и `claude plugin marketplace remove mostik`. Прежняя установка, если она осталась, и чужие плагины не меняются; из чужого маркетплейса с именем `mostik` ничего не снимается.
+
 ## Переход с прежней установки
 
 Прежняя установка — три части, и считаются только записи Mostik:

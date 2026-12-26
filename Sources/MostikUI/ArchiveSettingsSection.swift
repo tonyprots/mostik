@@ -1,7 +1,7 @@
 import SwiftUI
 import MostikCore
 
-/// Архив встреч (П6-Г): справка перед встречей (W1) и итоги недели (W6) — в «Встречи → Ещё».
+/// Архив встреч (П6-Г): справка перед встречей (W1) и итоги недели (W6) — в «Встречи → Подготовка и подсказки».
 /// Всё работает локально внутри приложения, без launchd; встречи «только на этом Mac» не участвуют.
 /// День и час итогов — умолчание без контрола (решение автора): пятница, 17:00.
 struct ArchiveSettingsSection: View {
@@ -13,8 +13,8 @@ struct ArchiveSettingsSection: View {
                        hint: model.settings.calendarEnabled ? L("О чём договорились в прошлый раз с теми же людьми — за 10 минут до начала.",
                                                                 "What you agreed with the same people last time, 10 minutes ahead.")
                                                             : L("Нужен календарь — он включается выше.", "Needs the calendar, turned on above."),
-                       details: L("За 10 минут до встречи из календаря: на чём остановились, открытые обещания и решения прошлых встреч с теми же людьми. Справка сохраняется файлом в папке briefs.",
-                                  "10 minutes before a calendar meeting: where you left off, open promises and past decisions with the same people. Saved as a file in the briefs folder."),
+                       details: L("За 10 минут до встречи из календаря: на чём остановились, открытые обещания и решения прошлых встреч с теми же людьми. Справка сохраняется файлом в папке briefs, а в рабочие часы появляется и над списком встреч.",
+                                  "10 minutes before a calendar meeting: where you left off, open promises and past decisions with the same people. Saved as a file in the briefs folder and, in working hours, also shown above the meeting list."),
                        warning: !model.settings.calendarEnabled,
                        isOn: bind(\.archive.brief))
             FormDivider()

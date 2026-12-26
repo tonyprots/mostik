@@ -176,7 +176,7 @@ func runSettingsSchemaTests() {
     guard let v1 = MostikSettings.decode((try? Data(contentsOf: fixtures.appendingPathComponent("settings-v1.json"))) ?? Data()) else {
         check(false, "Fixtures/settings-v1.json не прочитан"); return
     }
-    equal(v1.schemaVersion, 1)
+    equal(v1.schemaVersion, MostikSettings.currentSchemaVersion, "файл версии 1 доведён до текущей схемы")
     equal(v1.language, "ru")
     equal(v1.retentionDays, 7, "поле verifierWaitMs из фикстуры убрано из настроек и молча пропускается")
     check(v1.meetingReminder == false)
@@ -192,6 +192,13 @@ func runSettingsSchemaTests() {
 
     // Миграция: только вперёд, файл новее сборки не трогается.
     equal(SettingsMigration.forward([:])["schemaVersion"] as? Int, MostikSettings.currentSchemaVersion)
+    // 1 → 2: справку выключал и общий выключатель подсказок — после разделения она остаётся выключенной.
+    let hintsOff = MostikSettings.decode(Data(#"{"schemaVersion":1,"agentContext":{"hints":false},"archive":{"brief":true,"digestHour":12}}"#.utf8))
+    check(hintsOff?.archive.brief == false && hintsOff?.agentContext.hints == false, "подсказки были выключены — справки не появляются")
+    equal(hintsOff?.archive.digestHour, 12, "остальной «Архив» не меняется")
+    equal(MostikSettings.decode(Data(#"{"schemaVersion":1,"agentContext":{"hints":true}}"#.utf8))?.archive.brief, true, "подсказки были включены — справка как была")
+    equal(MostikSettings.decode(Data(#"{"schemaVersion":2,"agentContext":{"hints":false},"archive":{"brief":true}}"#.utf8))?.archive.brief, true,
+          "в новой схеме две настройки независимы")
     let future: [String: Any] = ["schemaVersion": 99, "newThing": "x"]
     equal(SettingsMigration.forward(future)["schemaVersion"] as? Int, 99, "версия новее — без «миграции назад»")
 
@@ -223,5 +230,5 @@ func runSettingsSchemaTests() {
     let plain = dir.appendingPathComponent("plain.json")
     try? MostikSettings().save(to: plain)
     let text = (try? String(contentsOf: plain, encoding: .utf8)) ?? ""
-    check(text.contains("\"schemaVersion\" : 1"), "новая версия схемы пишется в файл")
+    check(text.contains("\"schemaVersion\" : \(MostikSettings.currentSchemaVersion)"), "новая версия схемы пишется в файл")
 }

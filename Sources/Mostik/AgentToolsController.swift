@@ -27,7 +27,7 @@ final class AgentToolsController {
         tools.onPrepare = { [weak self] target in self?.prepare(target) }
         tools.onInstall = { [weak self] in self?.install() }
         tools.onOpenDesktop = { [weak self] in self?.openDesktopPackage() }
-        tools.onRemove = { [weak self] target in if target == .codex { self?.prepareCodexRemove() } }
+        tools.onRemove = { [weak self] target in self?.prepareRemove(target) }
     }
 
     func start() {
@@ -441,7 +441,26 @@ final class AgentToolsController {
         return true
     }
 
-    /// «Отключить…» для Codex: снять плагин и маркетплейс Mostik командами codex. Прежняя установка не трогается.
+    /// «Отключить…»: снять плагин и маркетплейс Mostik командами агента. Прежняя установка не трогается.
+    private func prepareRemove(_ target: AgentTarget) {
+        if target == .codex { prepareCodexRemove() } else { prepareClaudeRemove() }
+    }
+
+    private func prepareClaudeRemove() {
+        let tools = model.agentTools
+        let (status, _, claude) = Self.claudeState(home: home)
+        let plan = AgentIntegration.claudePluginRemovePlan(claudePath: claude, status: status)
+        guard !plan.steps.isEmpty else {
+            tools.message = status.foreignMarketplace
+                ? L("Маркетплейс mostik в Claude Code чужой — Mostik его плагин не снимает.", "The mostik marketplace in Claude Code isn’t Mostik’s — Mostik doesn’t remove its plugin.")
+                : L("Плагин Mostik в Claude Code не стоит.", "The Mostik plugin isn’t installed in Claude Code.")
+            refresh()
+            return
+        }
+        tools.message = nil
+        tools.pending = .init(plan: plan, backups: [:])
+    }
+
     private func prepareCodexRemove() {
         let tools = model.agentTools
         let (status, _, codex) = Self.codexState(home: home, cliPath: cliPath)
@@ -508,7 +527,8 @@ final class AgentToolsController {
                     text += L(" Копии: ", " Backups: ") + outcome.backups.map { NSString(string: $0).abbreviatingWithTildeInPath }.joined(separator: ", ") + "."
                 }
                 if removing {
-                    text += L(" Плагин Mostik снят из Codex; открытые сессии работают до перезапуска.", " The Mostik plugin is removed from Codex; open sessions keep it until restarted.")
+                    text += claude ? L(" Плагин Mostik снят из Claude Code; открытые сессии работают до перезапуска.", " The Mostik plugin is removed from Claude Code; open sessions keep it until restarted.")
+                                   : L(" Плагин Mostik снят из Codex; открытые сессии работают до перезапуска.", " The Mostik plugin is removed from Codex; open sessions keep it until restarted.")
                 } else if claude {
                     text += L(" Новые сессии Claude Code подхватят плагин сами.", " New Claude Code sessions pick up the plugin.")
                     // Прежняя регистрация разрешала запись: плагин встал только на чтение — говорим, как включить.

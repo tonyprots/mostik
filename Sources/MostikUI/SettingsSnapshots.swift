@@ -13,7 +13,7 @@ extension Snapshots {
         case .text: return ("settings-text", 1190)
         case .meetings: return ("settings-meetings-pane", 720)
         case .agents: return ("settings-agents", 840)
-        case .privacy: return ("settings-privacy", 1020)
+        case .privacy: return ("settings-privacy", 1240)
         }
     }
 
@@ -48,7 +48,7 @@ extension Snapshots {
         model.models.update(demoModelRows())
         if pane == .text {
             model.settings.polish = PolishSettings(backend: .mlx, style: .business,
-                                                   forcedOn: ["com.apple.mail"], forcedOff: ["ru.keepcoder.Telegram"])
+                                                   forcedOff: ["ru.keepcoder.Telegram"])
             model.polishAvailable = ["claude": true, "mlx": true]
         }
         return model
@@ -80,6 +80,17 @@ extension Snapshots {
                       width: 900, height: 2400)
             }
         }
+        // Сводка, когда наружу уходит всё, что может: облако, агент, календарь, своя команда.
+        let open = settingsDemo(.privacy)
+        open.settings.polish = PolishSettings(backend: .claude, cloudConsent: true)
+        open.settings.voiceEdit = true
+        open.settings.voiceIntents.enabled = true
+        open.settings.grantMeetingAI()
+        open.settings.agentContext.askCloud = true
+        open.settings.calendarAccounts.google = CalendarAccounts.Account(login: "alex@example.com", calendars: [RemoteCalendar(id: "work", name: "Work")])
+        open.settings.meetingHook = MeetingHookSettings(enabled: true, command: "~/bin/after-meeting.sh")
+        open.agentTools.agentAccess = true
+        write(SettingsWindowView(model: open), "settings-privacy-open", dir, width: 900, height: 1300)
         for dark in [false, true] {
             write(SettingsWindowView(model: settingsDemo(.privacy, reveal: SettingsRoute.advanced)),
                   "settings-privacy-advanced" + (dark ? "-dark" : ""), dir, width: 900, height: 2800, dark: dark)

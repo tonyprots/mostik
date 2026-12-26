@@ -6,7 +6,7 @@ import Foundation
 // проверка декодированием и длительностью, потом замена. Любой сбой — WAV остаётся, в лог строка.
 // Решения здесь; кодек (`afconvert`, AVFoundation) — в MostikKit (`MeetingAudioCodec.swift`).
 
-/// Формат хранения звука встречи — настройка «Хранение звука».
+/// Формат хранения звука встречи — настройка «Формат звука встреч».
 public enum MeetingAudioFormat: String, CaseIterable, Sendable {
     /// Без потерь: FLAC, примерно вдвое меньше WAV, звук бит в бит. Умолчание.
     case flac
