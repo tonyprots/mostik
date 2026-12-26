@@ -65,3 +65,13 @@ public struct CalendarAccounts: Codable, Equatable, Sendable {
         return UIText.pick("календарей: \(selected.count)", "\(selected.count) calendars")
     }
 }
+
+extension MostikSettings {
+    /// Аккаунты, за событиями которых Mostik ходит в сеть: календарь включён и отмечен хоть один календарь.
+    /// Выключенный календарь ничего не запрашивает; вход и отмеченные календари при этом остаются.
+    public var onlineCalendars: [CalendarAccounts.Kind] {
+        guard calendarEnabled else { return [] }
+        return (calendarAccounts.google?.calendars.isEmpty == false ? [.google] : [])
+            + (calendarAccounts.yandex?.calendars.isEmpty == false ? [.yandex] : [])
+    }
+}

@@ -260,8 +260,8 @@ struct AssistantSettingsSection: View {
                    hint: s.hints ? L("Найденные задачи, термины и имена говорящих — над списком встреч.",
                                      "Found tasks, terms and speaker names, above the meeting list.")
                                  : L("Выключено: после встречи Mostik ничего не предлагает.", "Off: Mostik suggests nothing after a meeting."),
-                   details: L("После расшифровки — найденные задачи, новые термины для словаря и имена говорящих, каждое с кнопками «Принять» и «Отклонить». Всё считается на этом Mac. Уведомления — только в рабочие часы, по выходным — если разрешено в «Агентах».",
-                              "After transcription: found tasks, new glossary terms and speaker names, each with Accept and Reject. Everything is computed on this Mac. Notifications only in working hours, on weekends only if allowed under Agents."),
+                   details: L("После расшифровки — найденные задачи, новые термины для словаря и имена говорящих, каждое с кнопками «Принять» и «Отклонить». Всё считается на этом Mac. Уведомления — только в рабочие часы, их задают в «Агентах».",
+                              "After transcription: found tasks, new glossary terms and speaker names, each with Accept and Reject. Everything is computed on this Mac. Notifications only in working hours, set under Agents."),
                    isOn: bind(\.hints))
         FormDivider()
         let cloudReady = MeetingCloudPolicy.cloudAllowed(model.settings)
