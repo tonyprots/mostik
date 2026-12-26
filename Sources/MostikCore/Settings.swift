@@ -4,7 +4,7 @@ public struct MostikSettings: Codable, Equatable, Sendable {
     /// Версия схемы `settings.json`. Файл без поля — 0, до версий. Миграции только вперёд
     /// (`SettingsMigration`); старое поле не удаляется в той же версии, где появилось новое. Файл новее этой
     /// сборки (откат на старую версию) читается как есть, его версия и незнакомые поля сохраняются (`save`).
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
     public var schemaVersion: Int = MostikSettings.currentSchemaVersion
     /// "ru" | "en". По умолчанию — из языков Mac: раньше всегда "ru", и англоязычный
     /// человек на первом запуске качал русскую модель и диктовал в неё.
@@ -272,9 +272,18 @@ public struct MostikSettings: Codable, Equatable, Sendable {
 /// Шаг не удаляет поле, которое читают предыдущие версии, — его убирают на версию позже.
 public enum SettingsMigration {
     /// Шаг n → n+1; nil — шага нет. 0 → 1: файл до версий, поля те же — только отметка версии.
+    /// 1 → 2: `agentContext.hints` больше не выключает справку перед встречей. У кого она была выключена
+    /// им, та же справка выключается своей настройкой `archive.brief`.
     static func step(from version: Int, _ object: [String: Any]) -> [String: Any]? {
         switch version {
         case 0: return object
+        case 1:
+            guard (object["agentContext"] as? [String: Any])?["hints"] as? Bool == false else { return object }
+            var result = object
+            var archive = object["archive"] as? [String: Any] ?? [:]
+            archive["brief"] = false
+            result["archive"] = archive
+            return result
         default: return nil
         }
     }

@@ -30,7 +30,7 @@ extension Snapshots {
             write(LiveDraftFallbackRow(live: failed.meetingLive, meeting: "m1").padding(DS.Space.l).background(Palette.canvas),
                   "meeting-live-draft" + suffix, dir, width: 640, dark: dark)
 
-            // Настройки: «Хранение звука» и «Сжать старые записи».
+            // Настройки: «Формат звука встреч» и «Сжать старые записи».
             let storage = demoModel()
             storage.audioStorage.backlog = .init(meetings: 12, wavBytes: 8_400_000_000)
             write(MeetingAudioStorageRow(model: storage).padding(DS.Space.l).frame(maxWidth: .infinity, alignment: .topLeading)

@@ -207,6 +207,15 @@ func runClaudePluginSetupTests() {
         equal(leftover.steps.map(\.arguments), [["mcp", "remove", "--scope", "user", "mostik"]])
         check(!leftover.removesPlugin, "переход Claude из одних mcp remove не помечен как снятие плагина")
 
+        // «Отключить…» — как у Codex: только плагин и маркетплейс Mostik, чужое не трогаем.
+        let remove = AgentIntegration.claudePluginRemovePlan(claudePath: claude, status: current)
+        equal(remove.steps.map(\.arguments), [["plugin", "uninstall", "mostik@mostik", "--scope", "user"], ["plugin", "marketplace", "remove", "mostik"]])
+        check(remove.removesPlugin && remove.target == .claudeCode, "план «Отключить…» помечен как снятие")
+        check(AgentIntegration.claudePluginRemovePlan(claudePath: nil, status: current).steps.allSatisfy { $0.kind == .manual }, "без claude — команды для Терминала")
+        check(AgentIntegration.claudePluginRemovePlan(claudePath: claude, status: none).steps.isEmpty, "не стоит — снимать нечего")
+        check(AgentIntegration.claudePluginRemovePlan(claudePath: claude, status: ClaudePluginStatus(state: .installed, foreignMarketplace: true)).steps.isEmpty,
+              "чужой плагин не снимаем")
+
         legacy.skillFolder = "/Users/demo/.claude/skills/mostik"
         legacy.mcpUser = true
         legacy.mcpProjects = ["/Users/demo/code/b"]

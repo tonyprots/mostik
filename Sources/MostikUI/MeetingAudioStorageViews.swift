@@ -1,7 +1,7 @@
 import SwiftUI
 import MostikCore
 
-/// REC-8: «Хранение звука» в «Приватность и данные → Хранение»: в каком виде лежит звук встречи
+/// REC-8: «Формат звука встреч» в «Приватность и данные → Хранение»: в каком виде лежит звук встречи
 /// после расшифровки, и разовое сжатие старых записей с оценкой места.
 struct MeetingAudioStorageRow: View {
     @ObservedObject var model: AppModel
@@ -16,7 +16,7 @@ struct MeetingAudioStorageRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            FormRow(title: L("Хранение звука", "Audio storage"),
+            FormRow(title: L("Формат звука встреч", "Meeting audio format"),
                     hint: hint,
                     details: L("Встреча записывается в WAV. Когда расшифровка готова, звук перекодируется: сначала рядом пишется новый файл, Mostik проверяет, что он читается и совпадает по длительности, и только потом удаляет WAV. Если что-то не так — WAV остаётся. «Прослушать», отрывки, повтор расшифровки и продолжение записи работают с любым форматом.",
                                "Meetings are recorded as WAV. Once the transcript is ready, the audio is re-encoded: the new file is written alongside, Mostik checks it decodes and matches in length, and only then removes the WAV. If anything is off, the WAV stays. Play, clips, re-transcription and continuing a recording work with any format.")) {

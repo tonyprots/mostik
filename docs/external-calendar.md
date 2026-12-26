@@ -2,7 +2,7 @@
 
 Google, Яндекс и Календарь macOS подключаются в Настройках без команды ([calendars.md](calendars.md)). Если календарь не подходит ни под один из них (рабочий сервер со своим API, свой скрипт), его можно подключить командой: Mostik сам запускает выбранный файл и читает из него события.
 
-Подключение: «Настройки → Встречи → Ещё → Команда календаря → Выбрать…». События команды сливаются с остальными источниками: одна и та же встреча (название без учёта регистра и минута начала) остаётся в версии Календаря macOS, Google или Яндекса.
+Подключение: «Настройки → Встречи → Внешние команды → Команда календаря → Выбрать…». События команды сливаются с остальными источниками: одна и та же встреча (название без учёта регистра и минута начала) остаётся в версии Календаря macOS, Google или Яндекса.
 
 ## Как Mostik запускает команду
 
@@ -104,4 +104,4 @@ print(json.dumps({"events": [
 
 ---
 
-**English.** Settings → Meetings → More → Calendar command runs an executable of your choice every 5 minutes with `--from`/`--to` (ISO 8601, UTC) and reads events from stdout as JSON (`{"events": [...]}` or a bare array; fields as in the table above). No shell, a stripped environment (system `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `TMPDIR`, `MOSTIK_CALENDAR_FORMAT=1`), 20 s timeout, 2 MB / 2000 events cap. The file must be yours or root's, executable and not writable by others. A path set outside Mostik is not run until you confirm it. Events are merged with the other sources; duplicates keep the macOS, Google or Yandex version.
+**English.** Settings → Meetings → External commands → Calendar command runs an executable of your choice every 5 minutes with `--from`/`--to` (ISO 8601, UTC) and reads events from stdout as JSON (`{"events": [...]}` or a bare array; fields as in the table above). No shell, a stripped environment (system `PATH`, `HOME`, `USER`, `LOGNAME`, `LANG`, `TMPDIR`, `MOSTIK_CALENDAR_FORMAT=1`), 20 s timeout, 2 MB / 2000 events cap. The file must be yours or root's, executable and not writable by others. A path set outside Mostik is not run until you confirm it. Events are merged with the other sources; duplicates keep the macOS, Google or Yandex version.

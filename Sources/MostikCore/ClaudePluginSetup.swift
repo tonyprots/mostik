@@ -324,6 +324,25 @@ public extension AgentIntegration {
         return AgentInstallPlan(target: .claudeCode, steps: steps)
     }
 
+    /// План «Отключить…»: снять плагин и маркетплейс Mostik командами `claude`. Прежнюю установку не трогает.
+    /// Маркетплейс `mostik` чужой — плагин `mostik@mostik` тоже не наш: план пустой.
+    static func claudePluginRemovePlan(claudePath: String?, status: ClaudePluginStatus) -> AgentInstallPlan {
+        guard !status.foreignMarketplace else { return AgentInstallPlan(target: .claudeCode, steps: [], removesPlugin: true) }
+        var steps: [AgentInstallStep] = []
+        func command(_ arguments: [String], _ summary: String) {
+            steps.append(AgentInstallStep(kind: claudePath == nil ? .manual : .runCommand, path: "",
+                                          summary: summary, preview: claudeCommandLine(arguments), arguments: arguments))
+        }
+        if status.state != .none {
+            command(["plugin", "uninstall", pluginID, "--scope", "user"], UIText.pick("Убрать плагин mostik", "Remove the mostik plugin"))
+        }
+        if status.marketplacePath != nil {
+            command(["plugin", "marketplace", "remove", pluginMarketplace],
+                    UIText.pick("Убрать маркетплейс Mostik", "Remove the Mostik marketplace"))
+        }
+        return AgentInstallPlan(target: .claudeCode, steps: steps, removesPlugin: true)
+    }
+
     /// Команда, чтобы выключить запись заметок у плагина (настройка `allow_notes`).
     static func pluginNotesOffCommand() -> String { pluginNotesCommand(on: false) }
 

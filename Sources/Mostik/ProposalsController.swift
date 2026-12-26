@@ -79,7 +79,8 @@ final class ProposalsController {
         let item = notifier.take(items, now: now)
         proposals.items = items
         proposals.failures = proposals.failures.filter { id, _ in items.contains { $0.id == id } }
-        guard let item, QuietHintPolicy.allowed(settings, now: now) else { return }
+        guard let item, item.kind == .brief ? QuietHintPolicy.inHours(settings, now: now)
+                                            : QuietHintPolicy.allowed(settings, now: now) else { return }
         if item.kind == .brief {
             // Только название события: содержимое прошлых встреч на плашке попало бы в демонстрацию экрана.
             notice(item.title(), L10n.isRussian ? "Справка — в ленте над списком встреч." : "The brief is above the meeting list.")
@@ -91,8 +92,8 @@ final class ProposalsController {
     // MARK: бриф перед встречей
 
     private func briefIfDue(now: Date) {
-        // Справки выключены в «Архиве» (`archive.brief`) — их нет и в ленте: одна настройка на оба места.
-        guard settings.hints, model.settings.archive.brief, QuietHintPolicy.allowed(settings, now: now),
+        // «Справка перед встречей» (`archive.brief`) — одна настройка и на файл, и на ленту.
+        guard model.settings.archive.brief, QuietHintPolicy.inHours(settings, now: now),
               model.settings.calendarEnabled, calendar.isReady,
               let due = ArchiveSchedule.briefDue(events: calendar.meetings(around: now, days: 1), now: now,
                                                  lead: TimeInterval(model.settings.archive.briefLeadMinutes * 60),

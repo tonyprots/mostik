@@ -233,7 +233,7 @@ public struct MenuBarContentView: View {
     private func polishNote(_ backend: PolishBackend, on: Bool) -> String {
         if polishNeedsAttention(backend, on: on) { return L("нет входа", "signed out") }
         switch backend {
-        case .claude: return "Claude"
+        case .claude: return model.polishCLIUsing == "codex" ? "Codex" : "Claude"
         case .mlx: return L("на этом Mac", "on this Mac")
         case .off: return ""
         }

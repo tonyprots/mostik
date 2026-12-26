@@ -93,6 +93,54 @@ extension MostikSettings {
     }
 }
 
+// MARK: - Сводка «Что уходит с этого Mac»
+
+/// Куда при этих настройках уходят данные — факты для сводки в «Приватности и данных». Считается по тем же
+/// правилам, по которым приложение отправляет (`PolishSettings.plan`, `voiceEditAvailability`,
+/// `MeetingCloudPolicy`), чтобы сводка не расходилась с делом.
+public struct DataLeaving: Equatable, Sendable {
+    /// Каждую диктовку причёсывает облако.
+    public var polishToCloud: Bool
+    /// Общего облака нет, но эти сценарии отправляют диктовку в облако сами.
+    public var cloudScenarios: [String]
+    public var contextToCloud: Bool
+    /// Вместе с контекстом — и буфер обмена (включается отдельно).
+    public var clipboardToCloud: Bool
+    public var voiceEditToCloud: Bool
+    public var voiceIntentsToCloud: Bool
+    public var meetingsToCloud: Bool
+    /// «Облачный ИИ для вопросов»: вопрос и найденные реплики.
+    public var questionsToCloud: Bool
+    /// Подключённый агент читает встречи, историю, словарь и календарь.
+    public var agents: Bool
+    /// Календари, за событиями которых Mostik ходит в сеть.
+    public var calendars: [CalendarAccounts.Kind]
+    public var meetingCommand: Bool
+
+    public var dictationToCloud: Bool { polishToCloud || !cloudScenarios.isEmpty }
+
+    public init(_ s: MostikSettings, agentAccess: Bool) {
+        let polish = s.polish
+        polishToCloud = polish.effectiveBackend.isCloud
+        cloudScenarios = polishToCloud ? [] : polish.scenarios.filter {
+            $0.enabled && !($0.apps.isEmpty && $0.hosts.isEmpty)
+                && $0.backend.map { polish.usable($0).isCloud } == true
+        }.map(\.name)
+        contextToCloud = (polishToCloud || !cloudScenarios.isEmpty) && polish.context.enabled && polish.context.toCloud
+        clipboardToCloud = contextToCloud && polish.context.clipboard
+        voiceEditToCloud = s.voiceEditAvailability.backend?.isCloud == true
+        voiceIntentsToCloud = s.voiceIntents.enabled && polishToCloud
+        meetingsToCloud = MeetingCloudPolicy.cloudAllowed(s)
+        questionsToCloud = meetingsToCloud && s.agentContext.askCloud
+        agents = agentAccess
+        // Запросы идут, пока у аккаунта отмечен хоть один календарь, — общий выключатель календаря их не останавливает.
+        let accounts = s.calendarAccounts
+        calendars = (accounts.google?.calendars.isEmpty == false ? [.google] : [])
+            + (accounts.yandex?.calendars.isEmpty == false ? [.yandex] : [])
+        meetingCommand = s.meetingHook.enabled && !s.meetingHook.command.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+}
+
 // MARK: - Поле consent в командах движка
 
 /// Какие согласия действуют сейчас — снимок для `EngineClient`, который ставит поле `consent`.
