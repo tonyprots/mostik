@@ -315,9 +315,9 @@ public struct DictationPlan: Equatable, Sendable {
 }
 
 extension PolishSettings {
-    /// Бэкенд с учётом согласия на облако: `claude` без согласия — выключено.
+    /// Бэкенд с учётом быстрого выключателя и согласия на облако: `claude` без согласия — выключено.
     func usable(_ backend: PolishBackend) -> PolishBackend {
-        backend == .claude && !cloudConsent ? .off : backend
+        isPaused || (backend == .claude && !cloudConsent) ? .off : backend
     }
 
     /// Полный план диктовки: общее правило (`decide`), затем сценарий (P2), затем разовый режим.

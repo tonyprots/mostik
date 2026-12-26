@@ -12,10 +12,13 @@ English summary follows each release.
 - Шаг «Сводки и чистый текст» помещается в окно и с раздельной настройкой. На последнем шаге сказано, что Мостик живёт в строке меню.
 - «Отключить…» есть и у Claude Code, а не только у Codex.
 - Справка перед встречей включается одной настройкой, предложения после встречи — другой. Раньше справке были нужны обе.
+- Выключенный календарь больше ничего не запрашивает у Google и Яндекса и не запускает свою команду календаря. Вход и отмеченные календари остаются.
+- Выключатель причёсывания в меню действует и на сценарии со своей моделью. Раньше сценарий с Claude продолжал отправлять текст в облако.
+- Рабочие часы и выходные видны в Настройках всегда: по ним приходят не только подсказки агенту, но и справка с предложениями.
 - Из исключений убран вариант «причёсывать»: он ничего не менял.
 - Длинные пояснения и предупреждения в Настройках видны целиком.
 
-English: “What leaves this Mac” now lists everything: connected agents, voice edit and voice actions, single scenarios that use Claude/Codex, Google and Yandex Calendar requests, and your after-meeting command. The cloud consent no longer claims agent windows are not polished. A model download started during setup continues after Mostik relaunches itself. The setup step for the language model fits its window, and the last step says Mostik lives in the menu bar. Claude Code has a Remove button. The pre-meeting brief has a single switch. The “polish” exception, which did nothing, is gone, and long hints in Settings are no longer cut off.
+English: “What leaves this Mac” now lists everything: connected agents, voice edit and voice actions, single scenarios that use Claude/Codex, Google and Yandex Calendar requests, and your after-meeting command. The cloud consent no longer claims agent windows are not polished. A model download started during setup continues after Mostik relaunches itself. The setup step for the language model fits its window, and the last step says Mostik lives in the menu bar. Claude Code has a Remove button. The pre-meeting brief has a single switch. Turning the calendar off now stops requests to Google and Yandex and the calendar command. The polishing switch in the menu also stops scenarios with their own model. Working hours are always visible in Settings. The “polish” exception, which did nothing, is gone, and long hints in Settings are no longer cut off.
 
 ## 0.1.14 — 2026-12-26
 

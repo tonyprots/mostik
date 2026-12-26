@@ -127,6 +127,8 @@ public struct PolishSettings: Codable, Equatable, Sendable {
 
     /// Есть ли что переключать из меню: причёсывание включено или выключено быстрым выключателем.
     public var quickToggleAvailable: Bool { backend != .off || pausedBackend != nil }
+    /// Причёсывание выключено из меню: не причёсывается ничего, сценарии со своей моделью — тоже (Антон, 2026-12-26).
+    public var isPaused: Bool { backend == .off && pausedBackend != nil }
     /// Бэкенд, о котором говорит быстрый выключатель: включённый или отложенный.
     public var quickBackend: PolishBackend { backend != .off ? backend : (pausedBackend ?? .off) }
 
