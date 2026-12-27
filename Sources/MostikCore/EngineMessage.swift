@@ -260,13 +260,16 @@ public enum EngineCodec {
                 return .polished(session: object["session"]?.stringValue ?? "", text: object["text"]?.stringValue ?? "",
                                  polished: object["polished"]?.boolValue ?? false, status: status)
             case "progress":
-                return .progress(task: object["task"]?.stringValue ?? "",
-                                 stage: object["stage"]?.stringValue ?? "",
-                                 done: object["done"]?.intValue ?? 0,
-                                 total: object["total"]?.intValue ?? 0,
-                                 detail: object["model"]?.stringValue ?? "",
-                                 session: object["session"]?.stringValue,
-                                 eta: object["eta_ms"]?.intValue.map { Double($0) / 1000 })
+                // По частям и с типами: одним выражением это не укладывается в предел проверки типов Xcode 26.3.
+                let task: String = object["task"]?.stringValue ?? ""
+                let stage: String = object["stage"]?.stringValue ?? ""
+                let done: Int = object["done"]?.intValue ?? 0
+                let total: Int = object["total"]?.intValue ?? 0
+                let model: String = object["model"]?.stringValue ?? ""
+                let etaMs: Int? = object["eta_ms"]?.intValue
+                let eta: Double? = etaMs.map { Double($0) / 1000 }
+                return .progress(task: task, stage: stage, done: done, total: total, detail: model,
+                                 session: object["session"]?.stringValue, eta: eta)
             case "models_progress":
                 // Загрузка моделей по кнопке (П8, пункт 5): байты, задача `models:<key>`.
                 return .progress(task: ModelProgress.taskPrefix + (object["key"]?.stringValue ?? ""),

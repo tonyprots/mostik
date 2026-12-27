@@ -224,8 +224,11 @@ do {
     check(codeOff.codeProjectPath == "/m" && codeOff.codeAutoProject, "включили — проект и автопоиск как раньше")
 
     var buf: [UInt8] = [2, 0, 0, 0]
-    buf += Array("/opt/homebrew/bin/node".utf8) + [0, 0, 0]
-    buf += Array("node".utf8) + [0] + Array("/opt/homebrew/bin/codex".utf8) + [0] + Array("PATH=/bin".utf8) + [0]
+    // По строке на часть: одним выражением это не укладывается в предел проверки типов Xcode 26.3.
+    buf += Array("/opt/homebrew/bin/node\0\0\0".utf8)
+    buf += Array("node\0".utf8)
+    buf += Array("/opt/homebrew/bin/codex\0".utf8)
+    buf += Array("PATH=/bin\0".utf8)
     equal(ProjectResolver.parseProcArgs(buf), ["node", "/opt/homebrew/bin/codex"], "KERN_PROCARGS2")
     equal(ProjectResolver.parseProcArgs([1, 0]), [])
 }
