@@ -141,14 +141,13 @@ struct AgentToolsSection: View {
                        settings.agentContext.hookExplicit = true
                        model.onUpdateSettings(settings)
                    }))
-        if s.hookEnabled {
-            FormDivider()
-            hoursRow
-            FormDivider()
-            toggle(L("И по выходным", "Weekends too"),
-                   L("Суббота и воскресенье — тоже рабочие дни.", "Saturday and Sunday count as working days."),
-                   nil, \.weekends)
-        }
+        // Часы общие: по ним приходят и подсказка агенту, и справка, и предложения, — поэтому видны всегда.
+        FormDivider()
+        hoursRow
+        FormDivider()
+        toggle(L("И по выходным", "Weekends too"),
+               L("Суббота и воскресенье — тоже рабочие дни.", "Saturday and Sunday count as working days."),
+               nil, \.weekends)
         FormDivider()
         cliRow
     }
@@ -332,7 +331,8 @@ struct AgentToolsSection: View {
 
     private var hoursRow: some View {
         FormRow(title: L("Рабочие часы", "Working hours"),
-                hint: L("Вне них подсказки нет.", "No hint outside them.")) {
+                hint: L("Только в эти часы — подсказка агенту и уведомления о справке и предложениях.",
+                        "The agent hint and notifications about briefs and suggestions come only in these hours.")) {
             HStack(spacing: DS.Space.xs) {
                 StepperField(value: bind(\.workStart), range: 0...23) { L("с \($0):00", "from \($0):00") }
                 StepperField(value: bind(\.workEnd), range: 1...24) { L("до \($0):00", "to \($0):00") }

@@ -87,6 +87,7 @@ extension Snapshots {
         open.settings.voiceIntents.enabled = true
         open.settings.grantMeetingAI()
         open.settings.agentContext.askCloud = true
+        open.settings.calendarEnabled = true
         open.settings.calendarAccounts.google = CalendarAccounts.Account(login: "alex@example.com", calendars: [RemoteCalendar(id: "work", name: "Work")])
         open.settings.meetingHook = MeetingHookSettings(enabled: true, command: "~/bin/after-meeting.sh")
         open.agentTools.agentAccess = true

@@ -27,7 +27,7 @@ final class CalendarAccountsController {
             let kind = source.kind
             source.onUpdate = { [weak self] status in self?.show(kind, status) }
         }
-        apply(model.settings.calendarAccounts)
+        apply(model.settings)
         model.onConnectCalendar = { [weak self] in self?.connect($0) }
         model.onOpenInternetAccounts = {
             if let url = URL(string: "x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension") {
@@ -42,24 +42,26 @@ final class CalendarAccountsController {
     }
 
     func settingsChanged(old: MostikSettings, new: MostikSettings) {
-        guard old.calendarAccounts != new.calendarAccounts else { return }
-        apply(new.calendarAccounts)
+        guard old.calendarAccounts != new.calendarAccounts || old.calendarEnabled != new.calendarEnabled else { return }
+        apply(new)
     }
 
     // MARK: настройки → провайдеры
 
-    private func apply(_ accounts: CalendarAccounts) {
+    /// Календарь выключен — запросов к Google и Яндексу нет; вход и отмеченные календари остаются.
+    private func apply(_ settings: MostikSettings) {
+        let accounts = settings.calendarAccounts, online = settings.onlineCalendars
         calendar.eventKit.select((accounts.mac ?? []).map(\.id))
         model.calendarSourceStatus[.mac] = accounts.mac.map {
             CalendarSourceStatus(CalendarAccounts.summary(selected: $0, total: nil))
         }
-        configureGoogle(accounts.google)
-        configureYandex(accounts.yandex)
+        configureGoogle(accounts.google, online: online.contains(.google))
+        configureYandex(accounts.yandex, online: online.contains(.yandex))
         onEventsChanged()
     }
 
-    private func configureGoogle(_ account: CalendarAccounts.Account?) {
-        guard let account, !account.calendars.isEmpty else { return configure(calendar.google, nil, account) }
+    private func configureGoogle(_ account: CalendarAccounts.Account?, online: Bool) {
+        guard let account, online else { return configure(calendar.google, nil, account) }
         guard let client = googleClient, let refresh = CalendarSecrets.read(.google) else {
             calendar.google.configure(nil)
             model.calendarSourceStatus[.google] = needsSignIn
@@ -72,8 +74,8 @@ final class CalendarAccountsController {
         }, account)
     }
 
-    private func configureYandex(_ account: CalendarAccounts.Account?) {
-        guard let account, !account.calendars.isEmpty else { return configure(calendar.yandex, nil, account) }
+    private func configureYandex(_ account: CalendarAccounts.Account?, online: Bool) {
+        guard let account, online else { return configure(calendar.yandex, nil, account) }
         guard let password = CalendarSecrets.read(.yandex) else {
             calendar.yandex.configure(nil)
             model.calendarSourceStatus[.yandex] = needsSignIn

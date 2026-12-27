@@ -24,16 +24,18 @@ final class ExternalCalendarController {
         // Содержимое файла сверяется перед каждым запуском; прежнее согласие дополняется им само.
         let store = self.store
         calendar.command.mayRun = { path in CalendarCommandTrust.gate(path, store: store) == .run }
-        let check = CalendarCommandTrust.reconcile(model.settings.calendarCommand, store: store)
-        calendar.command.setPath(check.active)
-        if let path = check.ask {
-            DispatchQueue.main.async { [weak self] in self?.confirm(path) }
-        }
+        apply(model.settings)
     }
 
     func settingsChanged(old: MostikSettings, new: MostikSettings) {
-        guard old.calendarCommand != new.calendarCommand else { return }
-        let check = CalendarCommandTrust.reconcile(new.calendarCommand, store: store)
+        guard old.calendarCommand != new.calendarCommand || old.calendarEnabled != new.calendarEnabled else { return }
+        apply(new)
+    }
+
+    /// Календарь выключен — команда не запускается и ни о чём не спрашивает; путь остаётся в настройках.
+    private func apply(_ settings: MostikSettings) {
+        guard settings.calendarEnabled else { return calendar.command.setPath(nil) }
+        let check = CalendarCommandTrust.reconcile(settings.calendarCommand, store: store)
         calendar.command.setPath(check.active)
         if let path = check.ask {
             DispatchQueue.main.async { [weak self] in self?.confirm(path) }
@@ -87,7 +89,7 @@ final class ExternalCalendarController {
     /// Путь появился в настройках не через Mostik: показать его и спросить. По умолчанию — «Не запускать».
     /// `changed` — путь знакомый, но файл по нему уже не тот, на который давали согласие.
     private func confirm(_ path: String, changed: Bool = false) {
-        guard model.settings.calendarCommand == path, changed || !CalendarCommandTrust.isTrusted(path, store: store) else { return }
+        guard model.settings.calendarEnabled, model.settings.calendarCommand == path, changed || !CalendarCommandTrust.isTrusted(path, store: store) else { return }
         let ru = L10n.isRussian
         let alert = NSAlert()
         alert.alertStyle = .warning

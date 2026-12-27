@@ -133,10 +133,7 @@ public struct DataLeaving: Equatable, Sendable {
         meetingsToCloud = MeetingCloudPolicy.cloudAllowed(s)
         questionsToCloud = meetingsToCloud && s.agentContext.askCloud
         agents = agentAccess
-        // Запросы идут, пока у аккаунта отмечен хоть один календарь, — общий выключатель календаря их не останавливает.
-        let accounts = s.calendarAccounts
-        calendars = (accounts.google?.calendars.isEmpty == false ? [.google] : [])
-            + (accounts.yandex?.calendars.isEmpty == false ? [.yandex] : [])
+        calendars = s.onlineCalendars
         meetingCommand = s.meetingHook.enabled && !s.meetingHook.command.trimmingCharacters(in: .whitespaces).isEmpty
     }
 }

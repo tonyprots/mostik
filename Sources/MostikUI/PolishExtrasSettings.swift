@@ -140,6 +140,10 @@ struct PolishExtrasSection: View {
                                               : L10n.plural(p.scenarios.count, ru: "сценарий", "сценария", "сценариев", en: "scenario", "scenarios"),
                     details: L("В выбранном приложении или на сайте — свой язык, стиль, перевод, Enter после вставки и слова под вопросом. Сайт Mostik узнаёт по адресу страницы в браузере. Подошли несколько — действует верхний.",
                                "In a chosen app or site: its own language, style, translation, Enter after paste and unsure words. Mostik matches sites by the browser’s page address. If several match, the top one wins.")) { EmptyView() }
+            if p.isPaused && !p.scenarios.isEmpty {
+                FormNote(text: L("Причёсывание выключено в меню Mostik, поэтому сценарии тоже не причёсывают.",
+                                 "Polishing is off in the Mostik menu, so scenarios don’t polish either."))
+            }
             ForEach(Array(p.scenarios.enumerated()), id: \.element.id) { index, scenario in
                 FormDivider()
                 ScenarioEditor(scenario: scenarioBinding(index), packs: extras.packs, onRemove: { removeScenario(index) })

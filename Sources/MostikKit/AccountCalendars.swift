@@ -93,9 +93,10 @@ public final class AccountCalendar: CalendarProvider, @unchecked Sendable {
     }
 
     private func finish(_ result: Result<[CalendarEvent], Error>, generation gen: Int) {
+        var outdated = false
         let status: CalendarFetchStatus? = lock.withLock {
             running = false
-            guard gen == generation else { return nil }
+            guard gen == generation else { outdated = true; return nil }
             fetchedAt = Date()
             switch result {
             case .success(let list):
@@ -110,6 +111,8 @@ public final class AccountCalendar: CalendarProvider, @unchecked Sendable {
             }
         }
         if let status { report(status) }
+        // Пока шёл запрос, календарь выключили и включили: ответ старый, нужен новый.
+        if outdated { refresh() }
     }
 
     private func report(_ status: CalendarFetchStatus) {

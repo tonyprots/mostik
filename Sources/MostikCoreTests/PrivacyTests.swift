@@ -281,6 +281,16 @@ private func runDataLeavingTests() {
     check(!DataLeaving(s, agentAccess: false).clipboardToCloud, "буфер — только если включён отдельно")
     s.polish.context.clipboard = true
     check(DataLeaving(s, agentAccess: false).clipboardToCloud)
+    // Выключено из меню — сценарий с Claude тоже молчит; включили — вернулся.
+    s.polish.setQuickEnabled(false)
+    check(!DataLeaving(s, agentAccess: false).dictationToCloud, "быстрый выключатель действует и на сценарии")
+    check(s.polish.plan(bundleID: "com.apple.mail", host: nil, isAgent: false).polish == nil, "и диктовка идёт без причёсывания")
+    check(s.polish.plan(bundleID: "com.apple.mail", host: nil, isAgent: false, mode: .translate).polish == nil)
+    s.polish.setQuickEnabled(true)
+    equal(DataLeaving(s, agentAccess: false).cloudScenarios, ["Почта"])
+    // «Выкл» в Настройках — другое: общего причёсывания нет, но сценарий со своей моделью работает.
+    s.polish.backend = .off
+    equal(s.polish.plan(bundleID: "com.apple.mail", host: nil, isAgent: false).polish?.backend, .claude)
     s.polish.cloudConsent = false
     check(!DataLeaving(s, agentAccess: false).dictationToCloud, "без согласия не уходит")
 
@@ -310,7 +320,10 @@ private func runDataLeavingTests() {
     net.meetingHook.enabled = true
     check(DataLeaving(net, agentAccess: false).calendars.isEmpty, "календари не отмечены — запросов нет")
     net.calendarAccounts.google?.calendars = [RemoteCalendar(id: "work", name: "Work")]
+    check(DataLeaving(net, agentAccess: false).calendars.isEmpty, "календарь выключен — запросов нет, хотя аккаунт подключён")
+    net.calendarEnabled = true
     equal(DataLeaving(net, agentAccess: false).calendars, [.google])
+    equal(net.onlineCalendars, [.google], "Яндекс не подключён")
     check(!DataLeaving(net, agentAccess: false).meetingCommand, "команда не задана")
     net.meetingHook.command = "~/bin/after.sh"
     check(DataLeaving(net, agentAccess: false).meetingCommand)
