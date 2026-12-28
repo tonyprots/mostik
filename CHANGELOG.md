@@ -3,6 +3,13 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English summary follows each release.
 
+## Не выпущено
+
+### Первый запуск
+- У строки «Вставка текста» больше нет надписи «Ещё не спрашивали»: отдельно macOS об этом не спрашивает, вставка включается вместе с Универсальным доступом.
+
+English: In setup, the “Pasting text” row no longer says “Not asked yet”: it comes on together with Accessibility.
+
 ## 0.1.16 — 2026-12-28
 
 ### Обновления

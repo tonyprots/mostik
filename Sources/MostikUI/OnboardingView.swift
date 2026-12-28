@@ -183,7 +183,8 @@ public struct OnboardingView: View {
     private var accessibility: some View {
         let p = model.permissions
         let returned = accessJustGranted && p.accessibility && p.postEvents
-        let pasteState: PermissionRow.State = p.postEvents ? .granted : (p.accessibility ? .relaunch : pending(.accessibility))
+        // Отдельного запроса на вставку у macOS нет: она включается вместе с Универсальным доступом.
+        let pasteState: PermissionRow.State = p.postEvents ? .granted : (p.accessibility ? .relaunch : .follows)
         return stepBody(
             art: AnyView(KeyCap(symbol: HUDHint.keySymbol(model.settings.holdKey), caption: HoldKeyCap.caption(model.settings.holdKey), size: 60).accessibilityHidden(true)),
             title: returned ? L("Доступ получен", "Access granted") : L("Универсальный доступ", "Accessibility"),
@@ -412,7 +413,8 @@ public struct OnboardingView: View {
 
     struct PermissionRow {
         /// `notAsked` — ещё не просили (нейтрально), `denied` — просили и не дали.
-        enum State { case granted, ready, notAsked, denied, relaunch, later, optional, downloading, checking }
+        /// `follows` — своего запроса нет, включится вместе с соседней строкой: статус текстом не нужен.
+        enum State { case granted, ready, notAsked, denied, relaunch, follows, later, optional, downloading, checking }
         var title: String
         var state: State
         var hint: String
@@ -487,7 +489,7 @@ public struct OnboardingView: View {
         case .later: "clock"
         case .optional: "circle.dashed"
         case .downloading: "arrow.down.circle"
-        case .checking: "circle.dashed"
+        case .checking, .follows: "circle.dashed"
         }
         return Image(systemName: name)
             .font(.system(size: 15, weight: .regular))
@@ -506,7 +508,7 @@ public struct OnboardingView: View {
         case .later: L("Спросят позже", "Asked later")
         case .optional: L("Можно позже", "Can wait")
         case .downloading: L("Скачивается", "Downloading")
-        case .checking: ""
+        case .checking, .follows: ""
         }
     }
 
