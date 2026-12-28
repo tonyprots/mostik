@@ -539,6 +539,13 @@ public final class EngineClient: @unchecked Sendable {
         return id
     }
 
+    /// Движок ещё должен ответить на команду или дописать текст: перезапуск ради обновления потерял бы ответ.
+    public var awaitingReply: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return !replyWaiters.isEmpty || !finalWaiters.isEmpty
+    }
+
     /// Команда с ответом `{ok, ...}`; ok:false и `error` с тем же id — исключение.
     /// Процесса нет, но он вот-вот будет (перезапуск, пауза после падения) — команда ждёт запуска в
     /// пределах своего таймаута, а не получает «движок не запущен» (S7).

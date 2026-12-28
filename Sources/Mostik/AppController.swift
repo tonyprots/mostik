@@ -504,12 +504,14 @@ final class AppController {
 
     private static let reopenAfterUpdateKey = "MostikReopenAfterUpdate"
 
-    /// Работа, которую перезапуск оборвал бы: запись, расшифровка с вставкой, встреча со сводкой, загрузка моделей.
+    /// Работа, которую перезапуск оборвал бы: запись, расшифровка с вставкой, встреча со сводкой, загрузка моделей,
+    /// своя команда после встречи и любая команда движку без ответа (название встречи, итоги недели, правка голосом).
     private var updateMustWait: Bool {
         if hotkeys.isRecording || machine.currentSession != nil || voiceEdit.isActive { return true }
         if meetingRecorder != nil || meetingAudioChange != nil || model.meetingTransition != nil { return true }
         if !meetingPipeline.isEmpty || meetingImport.active > 0 || !model.recognizingCancelled.isEmpty { return true }
         if model.models.downloading || model.audioStorage.progress != nil || model.agentTools.busy { return true }
+        if meetingFolders.anyHookRunning || engine.awaitingReply { return true }
         return model.meetingAI.working || !model.meetingSpeakers.busy.isEmpty
     }
 
