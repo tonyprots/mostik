@@ -21,6 +21,7 @@ func runModelCatalogTests() {
     equal(rows[1].partialBytes, 490_000_000, "докачка видна")
     equal(ModelCatalog.missing(rows, language: "ru").map(\.key), ["gigaam"], "для русского — только GigaAM")
     equal(ModelCatalog.missing(rows, language: "en").map(\.key), ["whisper"], "для английского — Whisper")
+    equal(ModelCatalog.missing(rows, language: "de").map(\.key), ["whisper"], "для остальных языков — тоже Whisper")
     check(!rows[3].neededFor(language: "ru"), "LLM по желанию")
     equal(ModelCatalog.bytesToDownload(ModelCatalog.missing(rows, language: "ru")), 400_000_000, "качаем только остаток")
     equal(ModelCatalog.size(1_620_000_000, russian: true), "1,6 ГБ")

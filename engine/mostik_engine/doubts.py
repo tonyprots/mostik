@@ -9,7 +9,7 @@ transcriber на диктовках давала десятки мест (61 в 
 from __future__ import annotations
 
 import re
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import Iterable
 
 from . import paths  # noqa: F401 — кладёт transcriber в sys.path
@@ -583,6 +583,61 @@ def take_verifier_latin(
     return corrected, kept, taken
 
 
+# Сколько спорных мест отдаётся полировщику и какой длины: длиннее — срыв одной из моделей, а не спор о слове.
+DISPUTES_LIMIT = 8
+DISPUTE_WORDS = 4
+
+
+def spot(text: str) -> str:
+    """Фрагмент без знаков по краям и регистра: сомнение хранит «маше.», а спорное место — «маше»."""
+    return normalize_text(_trim(text))
+
+
+def _names_number(text: str) -> bool:
+    return _without_numbers(text) != _trim_words(text)
+
+
+def select_disputes(
+    items: Iterable[ReviewItem],
+    text: str,
+    limit: int = DISPUTES_LIMIT,
+    rejected: frozenset[tuple[str, str]] = frozenset(),
+) -> list[tuple[str, str]]:
+    """Места, где модели услышали разные слова: пары «основная, проверяющая» — их рассудит полировщик.
+
+    В отличие от сомнений, сюда идут и обычные слова («отчилкой» или «точилкой», решает только смысл фразы),
+    но человеку они не показываются. Вариант — ровно то, что услышала проверяющая: слова из словарей,
+    которых никто не произносил, сюда не попадают, потому что полировщик может быть облачным.
+    """
+    found: list[tuple[str, str]] = []
+    for item in sorted(items, key=lambda entry: entry.start):
+        if item.kind in EXCLUDED_KINDS:
+            continue
+        heard, variant = _trim(_strip_fillers(item.primary_span)), _trim(_strip_fillers(item.verifier_span))
+        if not heard or not variant or _names_number(heard) or _names_number(variant):
+            # «Девять» или «десять» смысл не решит, а ошибка меняет время или сумму.
+            continue
+        words, other = len(heard.split()), len(variant.split())
+        if max(words, other) > DISPUTE_WORDS or abs(words - other) > LATIN_EXTRA_WORDS:
+            continue
+        key = (normalize_text(heard), normalize_text(variant))
+        # «ё» и слитное написание — не разные слова.
+        if key[0].replace(" ", "") == key[1].replace(" ", "") or key in rejected:
+            continue
+        # Латиницу основной на транслит не меняем, как и в сомнениях.
+        if _latin_words(heard) > _latin_words(variant) and _HAS_CYRILLIC.search(variant):
+            continue
+        if sounds_alike(heard, variant) < SOUND_SIMILARITY:
+            continue
+        # Место должно находиться однозначно: два одинаковых слова модель не различит.
+        if len(re.findall(rf"(?<!\w){re.escape(heard)}(?!\w)", text, re.I)) != 1 or (heard, variant) in found:
+            continue
+        found.append((heard, variant))
+        if len(found) >= limit:
+            break
+    return found
+
+
 @dataclass
 class Analysis:
     segments: list[Segment]
@@ -590,6 +645,8 @@ class Analysis:
     corrections: list[Correction]
     candidates: int
     review_items: int
+    # Места, где модели услышали разные слова (`select_disputes`): для полировщика, не для человека.
+    disputes: list[tuple[str, str]] = field(default_factory=list)
 
 
 def analyze(
@@ -616,4 +673,5 @@ def analyze(
         corrected, items, latin = take_verifier_latin(corrected, items, index)
         taken = [*taken, *latin]
     doubts, candidates = select_doubts(items, index, limit, rejected)
-    return Analysis(corrected, doubts, taken, candidates, len(items))
+    disputes = select_disputes(items, " ".join(segment.text for segment in corrected), rejected=rejected)
+    return Analysis(corrected, doubts, taken, candidates, len(items), disputes)

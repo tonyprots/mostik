@@ -301,36 +301,3 @@ struct GlossaryImportSection: View {
         }
     }
 }
-
-// MARK: - Автоопределение языка (L5)
-
-/// Строки в «Диктовке» Настроек: включатель и список языков. По умолчанию список — языки Mac.
-struct LanguageAutoRows: View {
-    @ObservedObject var model: AppModel
-    var preferred: [String] = Locale.preferredLanguages
-
-    /// Один переключатель вместо «Определять язык сам» и выбора языков (решение автора):
-    /// языков два, выбор из них — всегда русский и английский.
-    private var on: Bool {
-        model.settings.autoLanguage
-            && LanguageChoice.candidates(configured: model.settings.autoLanguages, preferred: preferred).count >= 2
-    }
-
-    var body: some View {
-        FormToggle(title: L("Русский и английский вперемешку", "Mixed Russian and English"),
-                   hint: on ? L("Язык — по первым секундам речи; не ясно — берётся язык выше.", "Language from the first seconds of speech; if unclear, the one above.")
-                            : L("Включите, если диктуете на обоих языках.", "Turn on if you dictate in both languages."),
-                   isOn: Binding(get: { on }, set: { value in
-                       update {
-                           $0.autoLanguage = value
-                           if value { $0.autoLanguages = LanguageChoice.normalize(LanguageChoice.supported) }
-                       }
-                   }))
-    }
-
-    private func update(_ change: (inout MostikSettings) -> Void) {
-        var s = model.settings
-        change(&s)
-        model.onUpdateSettings(s)
-    }
-}

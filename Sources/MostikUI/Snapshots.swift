@@ -93,7 +93,7 @@ public enum Snapshots {
             ("hud-edit-listening", VoiceEditModel.Phase.listening, AppModel.HUDPhase.recording, L("сделай списком", "make it a list")),
             ("hud-edit-working", .working, .transcribing, L("Сделать списком", "Make it a list")),
             ("hud-edit-done", .done, .done(summary: L("Заменено", "Replaced"), doubts: 0, agent: false),
-             L("Перевести на английский", "Translate to Russian")),
+             L("Перевести на английский", "Translate to Spanish")),
             ("hud-edit-failed", .failed(.refused), .error(VoiceEditModel.message(.refused)), ""),
         ] {
             let model = demoModel()
@@ -353,13 +353,12 @@ public enum Snapshots {
                                  ModelRow(key: "parakeet", label: "Parakeet", purpose: "en", required: true, size: 1_250_000_000, installed: false, missingBytes: 1_250_000_000)]
             if downloading {
                 let key = first.models.missing.first?.key ?? "gigaam"
-                first.models.start([key])
+                first.models.start(first.models.missing.map(\.key))
                 first.models.progress[key] = ModelProgress(key: key, done: 420_000_000, total: 1_050_000_000)
             }
             write(OnboardingView(model: first, step: 0), downloading ? "onboarding-1-models-downloading" : "onboarding-1-models", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
-            if !downloading {
-                write(OnboardingView(model: first, step: 4), "onboarding-5-models", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
-            }
+            first.doctor.checks = doctorAllGood()
+            write(OnboardingView(model: first, step: 4), downloading ? "onboarding-5-models-downloading" : "onboarding-5-models", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
         }
         // Шаг «Модель»: диктовка без модели, встречи на этом Mac — раскрыто «Настроить отдельно»,
         // Gemma качается.
@@ -376,6 +375,9 @@ public enum Snapshots {
         noCLI.models.rows = split.models.rows
         noCLI.polishAvailable = ["claude": false]
         write(OnboardingView(model: noCLI, step: 3), "onboarding-4-no-cli", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
+        // Claude Code стоит, но вход не выполнен.
+        noCLI.polishReasons = ["claude": "login"]
+        write(OnboardingView(model: noCLI, step: 3), "onboarding-4-login", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
         // Доступ выдан на ходу: вставка включится после перезапуска.
         let relaunch = demoModel()
         relaunch.permissions = AppModel.Permissions(microphone: true, accessibility: true, postEvents: false)

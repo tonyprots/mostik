@@ -148,10 +148,10 @@ public struct OnboardingView: View {
         if missing.contains(where: { models.scheduled($0.key) }) {
             return PermissionRow(title: title, state: .downloading,
                                  hint: MeetingProgressText.percent(speechFraction)
-                                   + L(" · можно идти дальше, загрузка не прервётся", " · you can go on, the download continues"))
+                                   + (step == count - 1 ? "" : L(" · можно идти дальше, загрузка не прервётся", " · you can go on, the download continues")))
         }
         return PermissionRow(title: title, state: models.error == nil ? .notAsked : .denied,
-                             hint: models.error ?? L("Один раз, \(size). Звук распознаётся на\u{00A0}этом Mac.", "Once, \(size). Speech is recognized on this Mac."),
+                             hint: models.error ?? L("Модель речи, \(size), один раз. Без неё диктовка не работает.", "Speech model, \(size), one time. Dictation doesn’t work without it."),
                              button: (L("Скачать", "Download"), { models.start(missing.map(\.key)) }))
     }
 
@@ -167,45 +167,86 @@ public struct OnboardingView: View {
     /// какую модель качать, поэтому он выше кнопки «Скачать».
     private var languageLine: some View {
         HStack(spacing: DS.Space.s) {
-            Text(L("Язык диктовки", "Dictation language")).font(TType.callout).foregroundStyle(Palette.inkSecondary)
+            Text(L("Основной язык диктовки", "Main dictation language")).font(TType.callout).foregroundStyle(Palette.inkSecondary)
             Spacer(minLength: DS.Space.s)
-            Segmented(options: [("ru", "Русский"), ("en", "English")],
-                      selection: Binding(get: { model.settings.language }, set: { value in
-                          var s = model.settings
-                          s.language = value
-                          model.onUpdateSettings(s)
-                      }))
-                .frame(width: 200)
+            MainLanguagePicker(model: model)
         }
         .padding(.horizontal, DS.Space.m)
     }
 
+    /// Одно действие на шаг: Универсальный доступ даёт и клавишу, и вставку, поэтому кнопка общая,
+    /// а две строки говорят, зачем он нужен.
     private var accessibility: some View {
         let p = model.permissions
         let returned = accessJustGranted && p.accessibility && p.postEvents
-        let pasteState: PermissionRow.State = p.postEvents ? .granted : (p.accessibility ? .relaunch : pending(.accessibility))
-        return stepBody(
-            art: AnyView(KeyCap(symbol: HUDHint.keySymbol(model.settings.holdKey), caption: HoldKeyCap.caption(model.settings.holdKey), size: 60).accessibilityHidden(true)),
-            title: returned ? L("Доступ получен", "Access granted") : L("Универсальный доступ", "Accessibility"),
-            text: returned
-                ? L("Mostik перезапустился, чтобы доступ заработал. Можно идти дальше.",
-                    "Mostik relaunched so the access could take effect. You can go on.")
-                : L("Без этого доступа Mostik заметит \(HoldKeys.name(model.settings.holdKey)) только в своём окне. Включите Mostik в списке в Системных настройках: он сам перезапустится и вернётся на этот шаг.",
-                    "Without it, Mostik notices \(HoldKeys.name(model.settings.holdKey)) only in its own window. Turn Mostik on in the list in System Settings: it relaunches itself and comes back to this step."),
-            rows: [
-                PermissionRow(title: L("Универсальный доступ", "Accessibility"),
-                              state: p.accessibility ? .granted : pending(.accessibility),
-                              hint: L("Клавиша записи в любом приложении.", "The record key in any app."),
-                              button: p.accessibility ? nil : (L("Открыть настройки", "Open Settings"), { request(.accessibility) })),
-                PermissionRow(title: L("Вставка текста", "Pasting text"),
-                              state: pasteState,
-                              hint: pasteState == .relaunch
-                                ? L("macOS включит после перезапуска Mostik — он перезапустится сам.",
-                                    "macOS applies it after Mostik relaunches — it relaunches on its own.")
-                                : L("Текст встаёт туда, где курсор. Включится вместе с Универсальным доступом.",
-                                    "Text lands at your cursor. Comes on together with Accessibility.")),
-            ]
-        )
+        let relaunching = p.accessibility && !p.postEvents
+        return VStack(spacing: DS.Space.l) {
+            header(art: AnyView(KeyCap(symbol: HUDHint.keySymbol(model.settings.holdKey), caption: HoldKeyCap.caption(model.settings.holdKey), size: 60).accessibilityHidden(true)),
+                   title: returned || relaunching ? L("Доступ получен", "Access granted") : L("Универсальный доступ", "Accessibility"),
+                   text: relaunching
+                       ? L("Перезапускаю Mostik, чтобы доступ заработал. Окно закроется на пару секунд и вернётся сюда же.",
+                           "Relaunching Mostik so the access takes effect. This window closes for a couple of seconds and comes back here.")
+                       : returned
+                       ? L("Mostik перезапустился, чтобы доступ заработал. Можно идти дальше.",
+                           "Mostik relaunched so the access could take effect. You can go on.")
+                       : L("Включите Mostik в списке в Системных настройках. Он сам перезапустится и вернётся на этот шаг.",
+                           "Turn Mostik on in the list in System Settings. It relaunches itself and comes back to this step."))
+            VStack(spacing: 0) {
+                benefitRow("keyboard", L("Клавиша записи", "Record key"),
+                           L("Работает в любом приложении.", "Works in any app."))
+                Hairline()
+                benefitRow("character.cursor.ibeam", L("Вставка текста", "Pasting text"),
+                           L("Текст встаёт туда, где курсор.", "Text lands at your cursor."))
+                Hairline()
+                accessAction(relaunching: relaunching)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, DS.Space.m)
+            }
+            .padding(.horizontal, DS.Space.m)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous).strokeBorder(Palette.edge))
+        }
+    }
+
+    /// Низ карточки шага 2: кнопка, пока доступа нет, и статус, когда он есть.
+    @ViewBuilder private func accessAction(relaunching: Bool) -> some View {
+        if relaunching {
+            Label(L("Перезапускаю…", "Relaunching…"), systemImage: "arrow.clockwise.circle")
+                .font(TType.callout).foregroundStyle(Palette.inkSecondary)
+        } else if model.permissions.accessibility {
+            Label(L("Разрешено", "Allowed"), systemImage: "checkmark.circle.fill")
+                .font(TType.bodyStrong).foregroundStyle(Palette.accent)
+        } else {
+            VStack(spacing: DS.Space.xs) {
+                Button(L("Открыть настройки", "Open Settings")) { request(.accessibility) }
+                    .buttonStyle(.mostik(.primary, large: true))
+                if asked.contains(.accessibility) {
+                    Text(L("Пока не включено. Найдите в списке Mostik и включите переключатель.",
+                           "Not on yet. Find Mostik in the list and turn its switch on."))
+                        .font(TType.callout).foregroundStyle(Palette.inkSecondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func benefitRow(_ symbol: String, _ title: String, _ text: String) -> some View {
+        HStack(spacing: DS.Space.s) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .regular))
+                .foregroundStyle(Palette.accent)
+                .frame(width: 26)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(TType.bodyStrong).foregroundStyle(Palette.ink)
+                Text(text).font(TType.callout).foregroundStyle(Palette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, DS.Space.s)
+        .accessibilityElement(children: .combine)
     }
 
     private var meetings: some View {
@@ -223,15 +264,18 @@ public struct OnboardingView: View {
                                         state: p.screenRecording ? .granted : .later,
                                         hint: p.screenRecording
                                           ? L("Встреча уже записывалась со звуком собеседников.", "A meeting was recorded with the other side’s audio.")
-                                          : L("В macOS это «Запись экрана и звука». Система спросит при первой записи встречи.",
-                                              "In macOS this is Screen & System Audio Recording. macOS asks on the first meeting recording."),
-                                        button: p.screenRecording ? nil : (L("Открыть", "Open"), { request(.screenRecording) })))
+                                          : L("Сейчас делать ничего не нужно: macOS спросит сама, когда вы запишете первую встречу.",
+                                              "Nothing to do now: macOS asks by itself when you record your first meeting.")))
                 Hairline()
                 actionRow(PermissionRow(title: L("Запись экрана", "Screen Recording"),
                                         state: p.screenCapture ? .granted : .optional,
                                         hint: L("Для имён собеседников с плиток Телемоста и рамки говорящего в Zoom, и для слайдов со встречи.",
-                                                "For speaker names from Telemost tiles and the Zoom speaker frame, and for meeting slides."),
-                                        button: p.screenCapture ? nil : (L("Открыть", "Open"), { request(.screenCapture) })))
+                                                "For speaker names from the Zoom speaker frame and call tiles, and for meeting slides.")
+                                          + (p.screenCapture ? "" : L(" macOS попросит перезапустить Mostik, не компьютер.",
+                                                                      " macOS will ask to relaunch Mostik, not your Mac.")),
+                                        button: p.screenCapture ? nil
+                                          : (asked.contains(.screenCapture) ? L("Открыть настройки", "Open Settings") : L("Разрешить", "Allow"),
+                                             { request(.screenCapture) })))
             }
             .padding(.horizontal, DS.Space.m)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
@@ -283,7 +327,7 @@ public struct OnboardingView: View {
                 } else if practiced {
                     HStack(spacing: DS.Space.m) {
                         Label {
-                            Text(L("Получилось", "It worked"))
+                            Text(L("Так же будет в любом приложении", "It works the same in any app"))
                         } icon: {
                             LivelyMostikGlyph(bars: Palette.accent, caret: Palette.accent).frame(width: 15, height: 15)
                         }
@@ -326,6 +370,9 @@ public struct OnboardingView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear { if !snapshot { model.doctor.onRun() } }
+        // Модель докачалась или движок поднялся, пока человек на этом шаге, — проверяем заново.
+        .onChange(of: models.needed) { if !snapshot { model.doctor.onRun() } }
+        .onChange(of: model.engineStatus == .ready) { if !snapshot { model.doctor.onRun() } }
         .sheet(isPresented: $fixingWord) {
             PracticeSpellingSheet(phrase: practice, save: model.onRememberPractice) { canonical in
                 expectedSpelling = canonical
@@ -344,6 +391,8 @@ public struct OnboardingView: View {
         var title: String
         var status: DoctorCheck.Status
         var detail: String
+        /// Ещё качается: это ожидание, а не ошибка.
+        var downloading = false
     }
 
     /// Что важно в первый запуск, словами человека: «движок» и «модели» — одна строка «Распознавание готово».
@@ -358,19 +407,30 @@ public struct OnboardingView: View {
             line([.microphone], L("Микрофон", "Microphone")),
             line([.accessibility], L("Клавиша работает везде", "Record key in any app")),
             line([.postEvents], L("Вставка текста", "Pasting text")),
-            line([.engine, .models], L("Распознавание готово", "Speech recognition ready")),
+            speechLine ?? line([.engine, .models], L("Распознавание готово", "Speech recognition ready")),
             line([.systemAudio], L("Звук собеседников", "Other side’s audio")),
         ].compactMap { $0 }
+    }
+
+    /// Пока модели нет, «Распознавание готово» с красным крестиком пугало: загрузка — обычный ход дела.
+    private var speechLine: CheckLine? {
+        guard models.needed else { return nil }
+        if speechOnItsWay {
+            return CheckLine(title: L("Модель скачивается", "Speech model downloading"), status: .unknown,
+                             detail: L("Готово на ", "Done: ") + MeetingProgressText.percent(speechFraction), downloading: true)
+        }
+        return CheckLine(title: L("Модель не скачана", "Speech model missing"), status: .warning,
+                         detail: L("Нажмите «Скачать» выше.", "Press Download above."))
     }
 
     /// Строка проверки: символ статуса и название; подробность — в подсказке и для VoiceOver.
     private func checkRow(_ check: CheckLine) -> some View {
         HStack(spacing: DS.Space.xs) {
-            Image(systemName: symbol(check.status))
+            Image(systemName: check.downloading ? "arrow.down.circle" : symbol(check.status))
                 .font(.system(size: 15, weight: .regular))
-                .foregroundStyle(color(check.status))
+                .foregroundStyle(check.downloading ? Palette.inkSecondary : color(check.status))
                 .frame(width: 18)
-                .accessibilityLabel(statusLabel(check.status))
+                .accessibilityLabel(check.downloading ? L("скачивается", "downloading") : statusLabel(check.status))
             Text(check.title).font(TType.body).foregroundStyle(Palette.ink)
                 .lineLimit(1)
             Spacer(minLength: 0)
@@ -412,7 +472,7 @@ public struct OnboardingView: View {
 
     struct PermissionRow {
         /// `notAsked` — ещё не просили (нейтрально), `denied` — просили и не дали.
-        enum State { case granted, ready, notAsked, denied, relaunch, later, optional, downloading, checking }
+        enum State { case granted, ready, notAsked, denied, later, optional, downloading, checking }
         var title: String
         var state: State
         var hint: String
@@ -483,7 +543,6 @@ public struct OnboardingView: View {
         case .granted, .ready: "checkmark.circle.fill"
         case .notAsked: "circle.dashed"
         case .denied: "exclamationmark.circle"
-        case .relaunch: "arrow.clockwise.circle"
         case .later: "clock"
         case .optional: "circle.dashed"
         case .downloading: "arrow.down.circle"
@@ -502,7 +561,6 @@ public struct OnboardingView: View {
         case .ready: L("Готово", "Ready")
         case .notAsked: L("Ещё не спрашивали", "Not asked yet")
         case .denied: L("Не разрешено", "Not allowed")
-        case .relaunch: L("После перезапуска", "After relaunch")
         case .later: L("Спросят позже", "Asked later")
         case .optional: L("Можно позже", "Can wait")
         case .downloading: L("Скачивается", "Downloading")
@@ -541,9 +599,15 @@ public struct OnboardingView: View {
         model.onUpdateSettings(s)
     }
 
+    /// Модель распознавания уже на этом Mac или скачивается.
+    private var speechOnItsWay: Bool {
+        models.known && models.missing.allSatisfy { models.scheduled($0.key) }
+    }
+
     private var stepDone: Bool {
         switch step {
-        case 0: model.permissions.microphone
+        // Модель должна хотя бы качаться: иначе пробовать диктовку в конце будет не с чем.
+        case 0: model.permissions.microphone && speechOnItsWay
         case 1: model.permissions.accessibility && model.permissions.postEvents
         default: true  // встречи — по желанию
         }

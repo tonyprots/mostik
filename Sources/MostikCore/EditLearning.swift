@@ -144,15 +144,11 @@ public struct GlossarySuggestion: Equatable, Hashable, Sendable, Identifiable {
 // MARK: L5 — язык диктовки
 
 public enum LanguageChoice {
-    public static let supported = ["ru", "en"]
-
     /// Коды языков: «ru-RU» → «ru», только поддерживаемые, без повторов, в порядке списка.
     public static func normalize(_ codes: [String]) -> [String] {
         var picked: [String] = []
         for code in codes {
-            let base = code.lowercased().replacingOccurrences(of: "_", with: "-")
-                .split(separator: "-").first.map(String.init) ?? ""
-            if supported.contains(base), !picked.contains(base) { picked.append(base) }
+            if let known = DictationLanguages.normalize(code), !picked.contains(known) { picked.append(known) }
         }
         return picked
     }
@@ -170,7 +166,39 @@ public enum LanguageChoice {
         guard list.count >= 2 else { return [] }
         // Язык по умолчанию — первым: на него движок откатывается, если не уверен.
         if let index = list.firstIndex(of: settings.language) { list.remove(at: index) } else { return [] }
-        return [settings.language] + list
+        // Языков два — основной и второй: ровно то, что человек видит в Настройках.
+        return [settings.language] + list.prefix(1)
+    }
+
+    /// Второй язык диктовки или nil, если язык один.
+    public static func second(_ settings: MostikSettings, preferred: [String] = Locale.preferredLanguages) -> String? {
+        request(settings: settings, preferred: preferred).dropFirst().first
+    }
+
+    /// Языки, на которых человек диктует: от них зависит, какие пункты настроек ему показывать.
+    public static func used(_ settings: MostikSettings, preferred: [String] = Locale.preferredLanguages) -> [String] {
+        [settings.language] + [second(settings, preferred: preferred)].compactMap { $0 }
+    }
+
+    /// Сменить основной язык. Второй остаётся; если основным стал второй, они меняются местами.
+    public static func setMain(_ code: String, in settings: inout MostikSettings,
+                               preferred: [String] = Locale.preferredLanguages) {
+        guard code != settings.language else { return }
+        let old = settings.language
+        let other = second(settings, preferred: preferred)
+        settings.language = code
+        setSecond(other == code ? old : other, in: &settings)
+    }
+
+    /// Выбрать второй язык; nil — диктовка на одном языке.
+    public static func setSecond(_ code: String?, in settings: inout MostikSettings) {
+        guard let code, code != settings.language else {
+            settings.autoLanguage = false
+            settings.autoLanguages = nil
+            return
+        }
+        settings.autoLanguage = true
+        settings.autoLanguages = [settings.language, code]
     }
 }
 

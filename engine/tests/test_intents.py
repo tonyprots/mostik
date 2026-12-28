@@ -289,7 +289,7 @@ def test_protocol_intent(intent_engine):
 
 def test_protocol_intent_validation(intent_engine):
     eng, sink, _ = intent_engine
-    for cid, fields in [(1, {}), (2, {"text": "x", "backend": "gpt"}), (3, {"text": "x", "language": "de"})]:
+    for cid, fields in [(1, {}), (2, {"text": "x", "backend": "gpt"}), (3, {"text": "x", "language": "eo"})]:
         send(eng, cmd="intent", id=cid, **fields)
         assert sink.wait(lambda e, cid=cid: e.get("id") == cid)["event"] == "error", fields
 

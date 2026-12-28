@@ -30,12 +30,14 @@ public struct ModelRow: Equatable, Sendable, Identifiable {
                   partialBytes: Int64(o["partial_bytes"]?.doubleValue ?? 0))
     }
 
-    /// Нужна ли модель для диктовки на языке `language` (ru/en): VAD всегда, основная — своего языка.
+    /// Нужна ли модель для диктовки на языке `language`: VAD всегда, GigaAM (`ru`) — для русского,
+    /// Whisper (`en`) — для всех остальных языков.
     public func neededFor(language: String) -> Bool {
         guard required else { return false }
         switch purpose {
         case "vad": return true
-        case "ru", "en": return purpose == language
+        case "ru": return language == "ru"
+        case "en": return language != "ru"
         default: return true
         }
     }

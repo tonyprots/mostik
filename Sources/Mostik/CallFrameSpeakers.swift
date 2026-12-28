@@ -147,7 +147,7 @@ final class CallFrameSpeakers {
     nonisolated static func recognize(_ image: CGImage) -> [NamePlates.Line] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
-        request.recognitionLanguages = ["ru-RU", "en-US"]
+        request.recognitionLanguages = OCRLanguages.pick(for: request)
         request.usesLanguageCorrection = false
         try? VNImageRequestHandler(cgImage: image).perform([request])
         let width = CGFloat(image.width), height = CGFloat(image.height)

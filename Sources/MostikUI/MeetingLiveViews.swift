@@ -556,7 +556,7 @@ struct MeetingLiveSettingsSection: View {
 
 // MARK: - A1: голос озвучки агента
 
-/// Строки выбора голоса (русский и английский) в «Голос и агенты»: установленные голоса macOS,
+/// Строки выбора голоса (английский, а русский — кто им пользуется) в «Голос и агенты»: установленные голоса macOS,
 /// Premium и улучшенные — первыми. Скачать новые голоса можно только в системных настройках.
 struct AgentVoicePickerRows: View {
     @ObservedObject var model: AppModel
@@ -570,9 +570,11 @@ struct AgentVoicePickerRows: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Hairline()
-            row(L("Русский голос", "Russian voice"), language: "ru", keyPath: \.voiceRU,
-                sample: "Проекту Мостик нужно разрешение.")  // l10n-guard: образец русского голоса
+            if model.usesRussian {
+                Hairline()
+                row(L("Русский голос", "Russian voice"), language: "ru", keyPath: \.voiceRU,
+                    sample: "Проекту Мостик нужно разрешение.")  // l10n-guard: образец русского голоса
+            }
             Hairline()
             row(L("Английский голос", "English voice"), language: "en", keyPath: \.voiceEN,
                 sample: "Mostik needs your permission.")

@@ -6,11 +6,11 @@ public struct MostikSettings: Codable, Equatable, Sendable {
     /// сборки (откат на старую версию) читается как есть, его версия и незнакомые поля сохраняются (`save`).
     public static let currentSchemaVersion = 2
     public var schemaVersion: Int = MostikSettings.currentSchemaVersion
-    /// "ru" | "en". По умолчанию — из языков Mac: раньше всегда "ru", и англоязычный
+    /// Код из `DictationLanguages`. По умолчанию — из языков Mac: раньше всегда "ru", и англоязычный
     /// человек на первом запуске качал русскую модель и диктовал в неё.
     public var language: String = MostikSettings.defaultLanguage()
-    /// Автоопределение языка (L5): выбор только из `autoLanguages`, а без него — из языков Mac,
-    /// пересечённых с ru и en. Выключено: смешанную речь детектор может принять не за тот язык.
+    /// Автоопределение языка (L5): выбор только из `autoLanguages`, а без него — из языков Mac;
+    /// основной и второй язык из Настроек. Выключено: смешанную речь детектор может принять не за тот язык.
     public var autoLanguage: Bool = false
     /// Свой список для автоопределения; nil — языки Mac (`Locale.preferredLanguages`).
     public var autoLanguages: [String]? = nil
@@ -141,13 +141,9 @@ public struct MostikSettings: Codable, Equatable, Sendable {
 
     public init() {}
 
-    /// Первый из ru/en в списке языков Mac; ни того ни другого — en.
+    /// Первый язык Mac, который Mostik распознаёт; ни одного — en.
     public static func defaultLanguage(_ preferred: [String] = Locale.preferredLanguages) -> String {
-        for tag in preferred {
-            let code = tag.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? ""
-            if code == "ru" || code == "en" { return code }
-        }
-        return "en"
+        LanguageChoice.normalize(preferred).first ?? "en"
     }
 
     public init(from decoder: Decoder) throws {

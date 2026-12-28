@@ -21,13 +21,26 @@ struct ModelBar: View {
 /// Группа «Модели» в Настройках (П8, пункт 5): строка на модель, размер, статус, ход загрузки.
 struct ModelsSection: View {
     @ObservedObject var models: ModelsModel
+    /// Языки, на которых человек диктует: модель только для чужого языка в списке не нужна.
+    var languages: [String]
+
+    /// Русская модель — тем, кто диктует по-русски, перепроверка английской — по-английски. Уже скачанная видна всегда.
+    private var rows: [ModelRow] {
+        models.rows.filter { row in
+            switch row.purpose {
+            case "ru": return row.installed || languages.contains("ru")
+            case "verifier-en": return row.installed || languages.contains("en")
+            default: return true
+            }
+        }
+    }
 
     var body: some View {
         FormGroup(title: L("Модели", "Models"), accessory: AnyView(actions)) {
             if !models.known {
                 FormNote(text: L("Движок ещё не ответил.", "The engine hasn’t answered yet."))
             }
-            ForEach(Array(models.rows.enumerated()), id: \.element.id) { index, row in
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 if index > 0 { FormDivider() }
                 line(row)
             }
@@ -96,7 +109,7 @@ struct ModelsSection: View {
         switch row.purpose {
         case "vad": return L("Отличает речь от тишины, нужна всегда", "Tells speech from silence, always needed")
         case "ru": return L("Русская диктовка", "Russian dictation")
-        case "en": return L("Английская диктовка", "English dictation")
+        case "en": return L("Диктовка на английском и других языках, кроме русского", "Dictation in English and other languages")
         case "verifier-en": return L("Перепроверка английской диктовки. Скачивается отдельно", "Second pass for English dictation. Separate download")
         case "llm": return L("Локальная правка текста и сводки встреч. Скачивается отдельно", "On-device text editing and meeting summaries. Separate download")
         case "diarization": return L("Разделение встречи по голосам", "Splits a meeting by speaker")

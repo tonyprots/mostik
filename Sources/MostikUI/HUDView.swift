@@ -327,14 +327,11 @@ public struct HUDView: View {
         } else {
             Menu {
                 Text(L("Для следующей диктовки", "For the next dictation"))
-                ForEach([("ru", "Русский"), ("en", "English")], id: \.0) { code, name in
-                    Button {
-                        var s = model.settings
-                        s.language = code
-                        model.onUpdateSettings(s)
-                    } label: {
-                        if model.settings.language == code { Label(name, systemImage: "checkmark") } else { Text(name) }
-                    }
+                // Свои языки и языки Mac — сразу, остальные полсотни — подменю.
+                let first = DictationLanguages.suggested(chosen: model.usedLanguages)
+                ForEach(first, id: \.self) { languageItem($0) }
+                Menu(L("Другие языки", "Other languages")) {
+                    ForEach(DictationLanguages.others(except: first), id: \.self) { languageItem($0) }
                 }
             } label: { chip }
             .menuStyle(.button)
@@ -343,6 +340,15 @@ public struct HUDView: View {
             .fixedSize()
             .help(L("Выбрать язык следующей диктовки", "Choose the language for the next dictation"))
             .accessibilityLabel(L("Выбрать язык следующей диктовки", "Choose the language for the next dictation"))
+        }
+    }
+
+    private func languageItem(_ code: String) -> some View {
+        let name = DictationLanguages.name(code)
+        return Button {
+            model.changeSettings { LanguageChoice.setMain(code, in: &$0) }
+        } label: {
+            if model.settings.language == code { Label(name, systemImage: "checkmark") } else { Text(name) }
         }
     }
 

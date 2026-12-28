@@ -16,6 +16,33 @@ from typing import Any, Iterable
 SAMPLE_PHRASES = {
     "ru": "Так, давай посмотрим задачу: проверим код, поправим тесты и выложим релиз.",
     "en": "Okay, let's look at the task: check the code, fix the tests, and ship the release.",
+    "be": "Так, давай паглядзім задачу: праверым код, паправім тэсты і выкладзем рэліз.",
+    "bg": "Добре, нека да погледнем задачата: ще проверим кода, ще оправим тестовете и ще пуснем версията.",
+    "ca": "D'acord, mirem la tasca: revisem el codi, arreglem les proves i publiquem la versió.",
+    "cs": "Dobře, podívejme se na úkol: zkontrolujeme kód, opravíme testy a vydáme verzi.",
+    "da": "Okay, lad os se på opgaven: tjekke koden, rette testene og udgive versionen.",
+    "de": "Gut, schauen wir uns die Aufgabe an: Code prüfen, Tests reparieren und die Version veröffentlichen.",
+    "el": "Ωραία, ας δούμε την εργασία: ελέγχουμε τον κώδικα, διορθώνουμε τα τεστ και βγάζουμε την έκδοση.",
+    "es": "Bien, veamos la tarea: revisamos el código, arreglamos las pruebas y publicamos la versión.",
+    "fi": "Hyvä, katsotaan tehtävää: tarkistetaan koodi, korjataan testit ja julkaistaan versio.",
+    "fr": "Bon, regardons la tâche : on vérifie le code, on corrige les tests et on publie la version.",
+    "hr": "Dobro, pogledajmo zadatak: provjerimo kod, popravimo testove i objavimo verziju.",
+    "hu": "Jó, nézzük a feladatot: ellenőrizzük a kódot, kijavítjuk a teszteket, és kiadjuk a verziót.",
+    "id": "Baik, mari kita lihat tugasnya: periksa kode, perbaiki tes, lalu rilis versinya.",
+    "it": "Bene, vediamo il compito: controlliamo il codice, sistemiamo i test e pubblichiamo la versione.",
+    "ja": "では、タスクを見てみましょう。コードを確認して、テストを直して、リリースします。",
+    "ko": "자, 작업을 봅시다. 코드를 확인하고, 테스트를 고치고, 버전을 배포합시다.",
+    "nl": "Goed, laten we naar de taak kijken: de code controleren, de tests repareren en de versie uitbrengen.",
+    "no": "Ok, la oss se på oppgaven: sjekke koden, rette testene og gi ut versjonen.",
+    "pl": "Dobrze, spójrzmy na zadanie: sprawdzimy kod, poprawimy testy i wydamy wersję.",
+    "pt": "Bom, vamos ver a tarefa: revisar o código, corrigir os testes e publicar a versão.",
+    "ro": "Bine, să ne uităm la sarcină: verificăm codul, reparăm testele și publicăm versiunea.",
+    "sk": "Dobre, pozrime sa na úlohu: skontrolujeme kód, opravíme testy a vydáme verziu.",
+    "sv": "Okej, låt oss titta på uppgiften: kontrollera koden, rätta testerna och släpp versionen.",
+    "tr": "Tamam, göreve bakalım: kodu kontrol edelim, testleri düzeltelim ve sürümü yayınlayalım.",
+    "uk": "Так, подивімося на завдання: перевіримо код, виправимо тести й випустимо реліз.",
+    "vi": "Được rồi, hãy xem nhiệm vụ: kiểm tra mã, sửa các bài kiểm thử và phát hành phiên bản.",
+    "zh": "好，我们来看一下任务：检查代码，修复测试，然后发布版本。",
 }
 # Whisper держит из подсказки только последние 223 токена, и лишнее срезается с начала —
 # вместе с фразой. 400 знаков кириллицы и терминов укладываются с запасом (замер в стенде L4).
@@ -48,6 +75,8 @@ def build_prompt(language: str | None, hotwords: Iterable[Any] | None, *, chars:
     (`docs/bench.md`, L4): с фразой в конце русские диктовки не теряют латиницу терминов
     (42 из 56 против 38 у порядка «фраза, термины»), а пунктуация у английского — 100 %."""
     phrase = SAMPLE_PHRASES.get(language or "", "")
+    if language and not phrase:
+        return None  # одни термины латиницей уводят Whisper с языка речи и отнимают пунктуацию
     terms = pick_terms(hotwords, chars=max(0, chars - len(phrase) - 2))
     head = ", ".join(terms)
     if head and not head.endswith((".", "!", "?")):

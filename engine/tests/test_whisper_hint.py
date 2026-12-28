@@ -17,7 +17,7 @@ def test_prompt_is_terms_then_phrase():
 def test_prompt_language_and_empty_cases():
     assert build_prompt("en", []).startswith("Okay,")
     assert build_prompt(None, ["Mostik"]) == "Mostik."
-    assert build_prompt("de", None) is None
+    assert build_prompt("kn", None) is None  # фразы-образца для языка нет
 
 
 def test_prompt_fits_budget_and_keeps_phrase():

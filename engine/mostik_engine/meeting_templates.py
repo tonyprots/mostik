@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import languages
 from .paths import mostik_home
 
 BUILTIN_TEMPLATES = Path(__file__).resolve().parent / "templates"
@@ -60,12 +61,12 @@ class Template:
     path: str = ""
 
     def text(self, language: str) -> str:
-        if language == "en" and self.instructions_en:
+        if languages.prompt_language(language) == "en" and self.instructions_en:
             return self.instructions_en
         return self.instructions
 
     def title(self, language: str) -> str:
-        return self.name_en if language == "en" and self.name_en else self.name
+        return self.name_en if languages.prompt_language(language) == "en" and self.name_en else self.name
 
     def as_json(self) -> dict[str, Any]:
         return {"id": self.id, "kind": self.kind, "name": self.name, "name_en": self.name_en,

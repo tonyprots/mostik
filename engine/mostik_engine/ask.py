@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from . import crash_report
+from . import languages
 from . import index as ix
 from . import polish as polish_mod
 from . import privacy
@@ -81,7 +82,7 @@ Reply between {a_open} and {a_close}, nothing before or after.""",
 }
 
 def system_prompt(language: str) -> str:
-    lang = "en" if language == "en" else "ru"
+    lang = languages.prompt_language(language)
     return _SYSTEM[lang].format(p_open="<passages>", p_close="</passages>", not_found=NOT_FOUND,
                                 a_open=ANSWER_OPEN, a_close=ANSWER_CLOSE)
 
@@ -110,7 +111,7 @@ def _date(iso: str | None) -> str:
 
 def describe(hit: ix.Hit, language: str) -> str:
     """Шапка отрывка для модели: откуда он и когда."""
-    ru = language != "en"
+    ru = languages.prompt_language(language) == "ru"
     if hit.kind == ix.KIND_MEETING:
         parts = [("Встреча «{}»" if ru else "Meeting \"{}\"").format(hit.file_title)]
         if hit.date:
@@ -123,7 +124,7 @@ def describe(hit: ix.Hit, language: str) -> str:
 
 
 def user_message(question: str, hits: Sequence[ix.Hit], *, language: str = "ru") -> str:
-    ru = language != "en"
+    ru = languages.prompt_language(language) == "ru"
     blocks: list[str] = []
     passages = []
     for number, hit in enumerate(hits, 1):

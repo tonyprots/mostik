@@ -104,7 +104,15 @@ struct VoiceIntentSettingsSection: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
-        // Порог уверенности — умолчание без контрола (решение автора).
+        if model.hasSpeechRules {
+            toggle
+        } else {
+            FormCollapsed(title: L("Встреча, напоминание, письмо", "Event, reminder, email"), reason: model.noSpeechRulesReason)
+        }
+    }
+
+    // Порог уверенности — умолчание без контрола (решение автора).
+    private var toggle: some View {
         FormToggle(title: L("Встреча, напоминание, письмо", "Event, reminder, email"), keys: ["⌃", "⌘", "K"],
                        hint: model.settings.polish.effectiveBackend.isCloud && model.settings.voiceIntents.enabled
                            ? L("С Claude текст команды уходит в облако.", "With Claude, the command text goes to the cloud.")

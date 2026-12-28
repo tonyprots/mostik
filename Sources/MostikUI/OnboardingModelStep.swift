@@ -9,6 +9,7 @@ struct OnboardingModelStep: View {
     @ObservedObject var model: AppModel
     @ObservedObject var models: ModelsModel
     @State private var split: Bool
+    @State private var checking = false
 
     init(model: AppModel) {
         self.model = model
@@ -86,17 +87,56 @@ struct OnboardingModelStep: View {
                 L(" Но на Mac с \(gb) ГБ ей тесно рядом с распознаванием: диктовка будет тормозить.",
                   " But with \(gb) GB of memory it crowds speech recognition and dictation slows down.") } ?? "")
     }
+    /// Сначала — заработает ли прямо сейчас, потом — куда уходит текст.
     private var cloudHint: String {
-        L("Нужен Claude Code или Codex на\u{00A0}этом Mac. Тексты диктовок и расшифровки встреч уходят в Anthropic или OpenAI, звук — никогда.",
-          "Needs Claude Code or Codex on this Mac. Dictated text and meeting transcripts go to Anthropic or OpenAI, never audio.")
-            + (model.polishAvailable["claude"] == false
-               ? L(" Сейчас ни того, ни другого нет: установите один, войдите и перезапустите Mostik.",
-                   " Neither is installed now: install one, sign in and relaunch Mostik.") : "")
+        let ready: String
+        if model.polishAvailable["claude"] == true {
+            // Вход проверяем только у Claude Code, поэтому про Codex лишнего не обещаем.
+            ready = model.polishCLIUsing == "codex"
+                ? L("Codex уже есть на\u{00A0}этом Mac.", "Codex is already on this Mac.")
+                : L("Claude Code уже есть на\u{00A0}этом Mac, больше ничего делать не нужно.",
+                    "Claude Code is already on this Mac, nothing else to do.")
+        } else if model.polishReasons["claude"] == "login" {
+            ready = L("Claude Code есть, но вход не выполнен. Введите в Терминале: claude auth login.",
+                      "Claude Code is here but not signed in. In Terminal, run: claude auth login.")
+        } else if model.polishAvailable["claude"] == false {
+            ready = L("На\u{00A0}этом Mac нет ни Claude Code, ни Codex. Установите один из них и войдите.",
+                      "Neither Claude Code nor Codex is on this Mac. Install one and sign in.")
+        } else {
+            ready = L("Нужен Claude Code или Codex на\u{00A0}этом Mac.", "Needs Claude Code or Codex on this Mac.")
+        }
+        return ready + " " + L("Тексты диктовок и расшифровки встреч уходят в Anthropic или OpenAI, звук — никогда.",
+                               "Dictated text and meeting transcripts go to Anthropic or OpenAI, never audio.")
+    }
+
+    /// Справа у «Claude/Codex»: готово или «Проверить» — поставить и войти можно, не закрывая это окно.
+    @ViewBuilder private var cloudStatus: some View {
+        if model.polishAvailable["claude"] == true {
+            Text(L("Готово", "Ready")).font(TType.callout).foregroundStyle(Palette.accent)
+        } else if model.polishAvailable["claude"] == false {
+            Button(checking ? L("Проверяю…", "Checking…") : L("Проверить", "Check")) {
+                checking = true
+                Task { @MainActor in
+                    await model.onCheckPolish()
+                    checking = false
+                }
+            }
+            .buttonStyle(.mostik(.secondary, compact: true))
+            .disabled(checking)
+        }
     }
 
     private func option(_ value: OnboardingModelChoice, title: String, hint: String) -> some View {
         let selected = choice == value
-        return Button { choose(value) } label: {
+        return HStack(spacing: DS.Space.s) {
+            optionButton(value, title: title, hint: hint, selected: selected)
+            // Своя кнопка, поэтому рядом, а не внутри кнопки варианта.
+            if value == .claude { cloudStatus }
+        }
+    }
+
+    private func optionButton(_ value: OnboardingModelChoice, title: String, hint: String, selected: Bool) -> some View {
+        Button { choose(value) } label: {
             HStack(alignment: .center, spacing: DS.Space.s) {
                 Image(systemName: selected ? "largecircle.fill.circle" : "circle")
                     .font(.system(size: 15, weight: .regular))
@@ -155,7 +195,7 @@ struct OnboardingModelStep: View {
             Hairline()
             explanation(localTitle, localHint) { localStatus }
             Hairline()
-            explanation("Claude/Codex", cloudHint) { EmptyView() }
+            explanation("Claude/Codex", cloudHint) { cloudStatus }
         }
     }
 

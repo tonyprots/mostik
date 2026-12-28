@@ -28,6 +28,16 @@ public enum DoubtResolution {
         return updated
     }
 
+    /// Причёсывание пришло после вставки: снимаются сомнения, которых нет среди оставшихся. Новых не добавляет:
+    /// то, что человек уже решил сам, не возвращается.
+    public static func settle(_ entry: HistoryEntry, remaining: [Doubt]) -> HistoryEntry {
+        var updated = entry
+        updated.doubts = entry.doubts.filter { doubt in
+            remaining.contains { same($0.heard, doubt.heard) && same($0.suggestion, doubt.suggestion) }
+        }
+        return updated
+    }
+
     /// Текст старой записи без блока «[Слова под вопросом: …]», который прежние версии дописывали агентам.
     public static func legacyBody(_ inserted: String) -> String {
         guard inserted.hasSuffix("]"), let range = inserted.range(of: "\n\n[", options: .backwards) else { return inserted }

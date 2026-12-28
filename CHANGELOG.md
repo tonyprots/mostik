@@ -3,7 +3,17 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English summary follows each release.
 
-## 0.1.16 — 2026-12-28
+## 0.1.17 — 2026-12-28
+
+### Языки
+- Диктовать и расшифровывать встречи можно больше чем на 50 языках, а не только на русском и английском. Язык выбирается из списка в Настройках, при первом запуске и в плашке записи. На новом Mac сразу стоит язык системы.
+- Причёсывание, сводки встреч и ответы на вопросы пишутся на языке речи.
+- Вместо «Русский и английский вперемешку» — «Второй язык»: любой из списка. Если для него нужна ещё одна модель, Мостик покажет её размер и кнопку «Скачать» здесь же.
+- Модель для русского скачивается, только если вы диктуете по-русски. Русский голос и Яндекс Календарь видны тем, кто диктует по-русски или у кого macOS на русском.
+- Правила речи, действия голосом и вторая проверка терминов пока работают на русском и английском. Для других языков Настройки так и говорят.
+
+### Причёсывание
+- Если две модели распознавания услышали разные слова, Claude или Codex выбирает верное по смыслу фразы. Нужны причёсывание через Claude/Codex и вторая модель, она скачивается в Настройках. Слова из словаря по-прежнему решаете вы.
 
 ### Обновления
 - Новая версия скачивается сама и ставится, когда вы отошли от Mac, а Мостик ничего не записывает и не расшифровывает. Включать ничего не нужно.
@@ -11,10 +21,19 @@ English summary follows each release.
 - Окно о новой версии больше не выскакивает само поверх работы.
 
 ### Первый запуск
+- На шаге «Универсальный доступ» одна кнопка: клавиша записи и вставка текста включаются вместе.
+- На шаге «Сводки и чистый текст» видно, готов ли Claude Code или Codex. Если нет, Мостик говорит, что сделать, а «Проверить» обновляет ответ без перезапуска.
+- «Запись экрана» включается кнопкой «Разрешить», а подпись «правый» больше не упирается в край клавиши.
+- «Дальше» на первом шаге становится главной кнопкой, только когда модель распознавания скачана или уже скачивается: без неё диктовка не работает.
+- У «Звука собеседников» нет кнопки «Открыть»: она вела в список, где Мостика ещё нет. macOS спросит сама при первой записи встречи.
+- Пока модель скачивается, в проверке стоит значок загрузки, а не красный крестик.
 - Запросы macOS на микрофон, звук встреч и календарь объясняют, зачем нужен доступ, на языке системы. Раньше пояснение всегда было на русском.
-- Мостик заранее говорит, что перезапустится, когда вы дадите Универсальный доступ. После перезапуска он возвращается на тот же шаг и пишет «Доступ получен». Раньше окно пропадало и открывалось уже на следующем шаге.
+- Мостик заранее говорит, что перезапустится, когда вы дадите Универсальный доступ. Потом он возвращается на тот же шаг и пишет «Доступ получен». Раньше окно пропадало и открывалось уже на следующем шаге.
 
-English: New versions now download by themselves and install when you are away from your Mac and Mostik is not recording or transcribing. When a version is ready, the menu shows an Update button instead of “Check for Updates…”, and the window shows a banner. Clicking it during a dictation or meeting updates Mostik once the work is done. The update window no longer pops up over your work. macOS prompts for the microphone, meeting audio and calendar are now explained in your system language, not always in Russian. Setup says in advance that Mostik relaunches after you grant Accessibility, and returns to the same step with “Access granted”.
+### Настройки
+- «Второе распознавание терминов» говорит, если вторая модель не скачана: раньше переключатель был включён, но ничего не делал.
+
+English: Dictation and meeting transcripts now work in more than 50 languages, not just Russian and English. Pick the language from a list in Settings, during setup or in the recording pill; a new Mac starts with its system language. Polished text, meeting summaries and answers come out in the language you speak. “Mixed Russian and English” is now “Second language”: any language from the list, with a Download button if it needs another model. The Russian model is downloaded only if you dictate in Russian, and Russian-only items no longer show up for everyone else. Spoken rules, voice actions and the second pass for terms work in English and Russian so far; Settings says so for other languages. When the two recognition models hear different words, Claude or Codex now picks the one that fits the meaning. This needs polishing through Claude/Codex and the second model, which you download in Settings. Words from your glossary are still your call. New versions now download by themselves and install when you are away from your Mac and Mostik is not recording or transcribing. When a version is ready, the menu shows an Update button instead of “Check for Updates…”, and the window shows a banner. Clicking it during a dictation or meeting updates Mostik once the work is done. The update window no longer pops up over your work. macOS prompts for the microphone, meeting audio and calendar are now explained in your system language, not always in Russian. Setup says in advance that Mostik relaunches after you grant Accessibility, and returns to the same step with “Access granted”. Setup now has a single button for Accessibility, which covers both the record key and pasting. The summaries step shows whether Claude Code or Codex is ready, says what to do if not, and Check refreshes the answer without a relaunch. Next becomes the main button on step 1 only once the speech model is downloaded or downloading. “Other side’s audio” no longer has an Open button that led to a list without Mostik in it. While the model downloads, the check shows a download icon instead of a red cross. Settings now say when “Second pass for terms” has no model to work with.
 
 ## 0.1.15 — 2026-12-28
 

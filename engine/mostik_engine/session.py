@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Iterable
 
 from . import crash_report
+from . import languages as languages_mod
 from . import paths  # noqa: F401 — кладёт transcriber в sys.path
 from .doubts import DEFAULT_LIMIT, TermIndex, analyze
 from .models import ModelMissing
@@ -534,7 +535,7 @@ class Session:
             # Та же чистка, что у итога в `finish`: тогда поданное — префикс итогового текста,
             # и модель переиспользует уже прогнанный кэш.
             try:
-                self.polish_stream.feed(fix_punctuation_spacing(strip_fillers(window.text, self.language)[0]))
+                self.polish_stream.feed(fix_punctuation_spacing(strip_fillers(window.text, self.language)[0], self.language))
             except Exception as error:  # noqa: BLE001 — полировка не роняет диктовку
                 _log(f"{self.id}: подача окна полировщику: {crash_report.describe(error)}")
         if window.text:
@@ -555,7 +556,11 @@ class Session:
         return foreign_only(texts) if self.language == "ru" else [False] * len(texts)
 
     def live_text(self) -> str:
-        return " ".join(window.text for window in self.windows if window.text).strip()
+        text = ""
+        for window in self.windows:
+            if window.text:
+                text = languages_mod.glue(text, window.text)
+        return text.strip()
 
     def _resolve_language(self, waveform: Any, *, patient: bool = False) -> None:
         """L5: язык по первому окну среди `languages`; не вышло — остаётся язык по умолчанию.
@@ -773,7 +778,7 @@ class Session:
                       for text, junk in zip(spoken, self._foreign_windows())]
         for pack in self.packs:
             # Стыки окон без ложных точек: «у Acme. И у Globex» → «у Acme и у Globex».
-            text = join_windows(spoken[i] for i in pack.windows if spoken[i])
+            text = join_windows((spoken[i] for i in pack.windows if spoken[i]), self.language)
             if not text:
                 continue
             fixed, fixes = apply_rules([Segment(pack.start_s, pack.end_s, text)], auto)
@@ -842,8 +847,8 @@ class Session:
         analysis_ms = (time.monotonic() - started) * 1000
         fixed_map = {(s.start, s.end): s for s in analysis.segments}
         final_segments = [fixed_map.get((s.start, s.end), s) for s in segments]
-        text = join_windows(segment.text for segment in final_segments)
-        text = fix_punctuation_spacing(strip_fillers(text, self.language)[0])
+        text = join_windows((segment.text for segment in final_segments), self.language)
+        text = fix_punctuation_spacing(strip_fillers(text, self.language)[0], self.language)
 
         corrections = [
             {"from": fix.before, "to": fix.after} for fix in [*glossary_fixes, *analysis.corrections]
@@ -863,6 +868,8 @@ class Session:
             "text": text,
             "raw_text": raw_text,
             "doubts": [doubt.to_dict() for doubt in analysis.doubts],
+            # Только для полировщика: сервер забирает поле до отправки `final`.
+            "disputes": analysis.disputes,
             "corrections": corrections,
             "language": self.language,
             **({"language_detect": self.language_info} if self.language_info else {}),

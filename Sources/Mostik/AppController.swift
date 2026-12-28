@@ -648,26 +648,7 @@ final class AppController {
             if case .object(let diarization)? = hello["diarization"] {
                 upkeep.diarizationAvailable = diarization["available"]?.boolValue
             }
-            if case .object(let backends)? = hello["polish"] {
-                var available: [String: Bool] = [:]
-                var reasons: [String: String] = [:]
-                for (name, value) in backends {
-                    if case .object(let status) = value {
-                        available[name] = status["available"]?.boolValue ?? false
-                        reasons[name] = status["reason"]?.stringValue
-                    }
-                }
-                model.polishAvailable = available
-                model.polishReasons = reasons
-                if case .object(let cloud)? = backends["claude"] {
-                    var found: [String: String] = [:]
-                    if case .object(let map)? = cloud["found"] {
-                        for (name, value) in map { found[name] = value.stringValue }
-                    }
-                    model.polishCLIFound = found
-                    model.polishCLIUsing = cloud["using"]?.stringValue
-                }
-            }
+            applyPolishStatus(hello)
         } catch {
             guard current() else { return }
             handshakeFailed(error, message: error.localizedDescription, retry: true)
@@ -757,8 +738,8 @@ final class AppController {
                 // Не NSLog: системный журнал уезжает в sysdiagnose, а сообщение движка приходит сырым.
                 AppLog.shared.error("engine", "error \(code): \(LogLine.diagnostic(message))")
             }
-        case .polished(let sid, let text, let polished, let status):
-            latePolished(sid, text: text, polished: polished, status: status)
+        case .polished(let sid, let text, let polished, let status, let doubts):
+            latePolished(sid, text: text, polished: polished, status: status, doubts: doubts)
         case .final, .reply:
             break
         }
@@ -770,7 +751,7 @@ final class AppController {
     /// записи в историю — ждёт её здесь же.
     private struct LateFix {
         var replaceable: Bool?
-        var arrived: (text: String, polished: Bool, status: String?)?
+        var arrived: (text: String, polished: Bool, status: String?, doubts: [Doubt]?)?
     }
     private var lateFixes: [String: LateFix] = [:]
 
@@ -778,22 +759,48 @@ final class AppController {
         var fix = lateFixes[id] ?? LateFix()
         fix.replaceable = replaceable
         lateFixes[id] = fix
-        if let arrived = fix.arrived { applyLatePolish(id, arrived.text, polished: arrived.polished, status: arrived.status) }
+        if let arrived = fix.arrived {
+            applyLatePolish(id, arrived.text, polished: arrived.polished, status: arrived.status, doubts: arrived.doubts)
+        }
     }
 
-    private func latePolished(_ id: String, text: String, polished: Bool, status: String?) {
+    private func latePolished(_ id: String, text: String, polished: Bool, status: String?, doubts: [Doubt]?) {
         var fix = lateFixes[id] ?? LateFix()
         guard fix.replaceable != nil else {
-            fix.arrived = (text, polished, status)
+            fix.arrived = (text, polished, status, doubts)
             lateFixes[id] = fix
             // Сессия брошена (Esc, сбой) — записи не будет, ждать нечего.
             if session?.id != id { lateFixes[id] = nil }
             return
         }
-        applyLatePolish(id, text, polished: polished, status: status)
+        applyLatePolish(id, text, polished: polished, status: status, doubts: doubts)
     }
 
-    private func applyLatePolish(_ id: String, _ text: String, polished: Bool, status: String?) {
+    /// Что из причёсывания готово на этом Mac: ответ `hello` — в модель.
+    private func applyPolishStatus(_ hello: [String: JSONValue]) {
+        if case .object(let backends)? = hello["polish"] {
+            var available: [String: Bool] = [:]
+            var reasons: [String: String] = [:]
+            for (name, value) in backends {
+                if case .object(let status) = value {
+                    available[name] = status["available"]?.boolValue ?? false
+                    reasons[name] = status["reason"]?.stringValue
+                }
+            }
+            model.polishAvailable = available
+            model.polishReasons = reasons
+            if case .object(let cloud)? = backends["claude"] {
+                var found: [String: String] = [:]
+                if case .object(let map)? = cloud["found"] {
+                    for (name, value) in map { found[name] = value.stringValue }
+                }
+                model.polishCLIFound = found
+                model.polishCLIUsing = cloud["using"]?.stringValue
+            }
+        }
+    }
+
+    private func applyLatePolish(_ id: String, _ text: String, polished: Bool, status: String?, doubts: [Doubt]?) {
         let replaceable = lateFixes.removeValue(forKey: id)?.replaceable == true
         let ru = L10n.isRussian
         let backend = PolishBackend.claude.rawValue
@@ -816,6 +823,7 @@ final class AppController {
         // В истории — причёсанный текст, сырой остаётся в `rawText` («Вставить сырой»).
         if entry.rawText == nil { entry.rawText = entry.text }
         entry.text = polishedText
+        if let doubts { entry = DoubtResolution.settle(entry, remaining: doubts) }
         replaceEntry(entry)
         AppLog.shared.event("polish", "late done replaceable=\(replaceable)")
         guard replaceable else { return }
@@ -2112,7 +2120,12 @@ final class AppController {
         // доступ выдан на ходу — перезапускаемся сами, иначе вставка молча не работает.
         if accessibility, !CGPreflightPostEventAccess(), permissionsChecked, !relaunching {
             relaunching = true
-            relaunch()
+            // Онбординг успевает сказать, что окно сейчас закроется и вернётся: без этого похоже на сбой.
+            if windows.isOnboardingVisible {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.relaunch() }
+            } else {
+                relaunch()
+            }
         }
         permissionsChecked = true
         lastAccessibility = accessibility
@@ -3102,6 +3115,10 @@ final class AppController {
             guard let self else { throw CancellationError() }
             try await self.engine.remember(heard: heard, canonical: canonical)
             await self.reloadGlossary()
+        }
+        model.onCheckPolish = { [weak self] in
+            guard let self, let hello = try? await self.engine.hello(polishCLI: self.model.settings.polish.cli.rawValue) else { return }
+            self.applyPolishStatus(hello)
         }
         model.onForget = { [weak self] item in
             guard let self else { return }

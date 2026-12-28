@@ -33,6 +33,7 @@ from . import crash_report
 from . import __version__
 from . import calendar_terms
 from . import engine_protocol
+from . import languages
 from . import meeting_cancel
 from . import memory_policy
 from . import model_store
@@ -41,7 +42,7 @@ from . import privacy
 from . import sources as sources_mod
 from . import speech_rules
 from . import style_packs
-from .doubts import DEFAULT_LIMIT, TermIndex, rejected_keys
+from .doubts import DEFAULT_LIMIT, TermIndex, rejected_keys, spot
 from .models import ModelMissing, ModelPool, cached_models, log
 from .personal_glossary import PersonalGlossary
 from .power import PowerState
@@ -271,13 +272,17 @@ class Engine:
     # --- проверяющая ------------------------------------------------------
 
     def _verifier_for(self, language: str) -> Any:
-        """Своя проверяющая у каждого языка; подставленный в тестах клиент — общий."""
+        """Своя проверяющая у русского и английского (подставленный в тестах клиент — общий);
+        у остальных языков её нет: на них вторую модель не мерили."""
+        if not languages.ruled(language):
+            return None
         router = getattr(self.verifier, "for_language", None)
         return router(language) if router else self.verifier
 
     def verifier_allowed(self, language: str | None = None) -> bool:
         verifier = self._verifier_for(language) if language else self.verifier
-        return self.power.verifier_enabled and not self.meeting_blocks_verifier() and verifier.available
+        return (verifier is not None and self.power.verifier_enabled and not self.meeting_blocks_verifier()
+                and verifier.available)
 
     def meeting_blocks_verifier(self) -> bool:
         """Идёт расшифровка встречи, а памяти на проверяющую рядом с transcriber нет (ARCH-4)."""
@@ -330,9 +335,9 @@ class Engine:
         return cached
 
     def _new_session(self, session_id: str, payload: dict, verify: bool) -> Session:
-        language = payload.get("language") or "ru"
-        if language not in ("ru", "en"):
-            raise EngineError("internal", f"язык {language!r} не поддерживается: ru или en")
+        language = languages.normalize(payload.get("language") or "ru")
+        if language is None:
+            raise EngineError("internal", f"язык {payload.get('language')!r} не поддерживается")
         session = Session(
             session_id,
             language,
@@ -350,7 +355,7 @@ class Engine:
         # Правила речи (P3, V4) и контекст из приложения (P1, команда `context`).
         session.rules = speech_rules.parse_rules(payload.get("rules"))
         session.polish_context = polish_mod.clean_context(payload.get("context"))
-        self._setup_language_detection(session, payload)
+        self._setup_language_detection(session, payload, verify)
         try:
             for llm in self.polishers.values():  # фоновая генерация ждёт конца диктовки
                 hold = getattr(llm, "hold", None)
@@ -494,7 +499,7 @@ class Engine:
 
         threading.Thread(target=run, name="mostik-llm-warm", daemon=True).start()
 
-    def _setup_language_detection(self, session: Session, payload: dict) -> None:
+    def _setup_language_detection(self, session: Session, payload: dict, verify: bool) -> None:
         from .language_detect import allowed_languages
 
         languages = allowed_languages(payload.get("languages"))
@@ -506,8 +511,8 @@ class Engine:
         session.languages = languages
         session.detector = client.submit_detect
         session.detector_status = getattr(client, "status", None)
-        verify = session.verifier is not None
-
+        # `verify` — просьба приложения, а не наличие проверяющей у стартового языка: у немецкого её нет,
+        # но определившийся вторым английский проверять надо.
         def changed(current: Session) -> None:
             index, hotwords = self._terms_for(getattr(current, "project_root", None), current.language,
                                               getattr(current, "folders", None))
@@ -768,7 +773,7 @@ class Engine:
         self.reply(command.get("id"), cancelled=downloader is not None)
 
     def cmd_warmup(self, command: dict) -> None:
-        language = command.get("language") or "ru"
+        language = languages.normalize(command.get("language") or "ru") or "ru"
         command_id = command.get("id")
         polish = command.get("polish") if isinstance(command.get("polish"), dict) else {}
         llm = polish.get("backend") or ""
@@ -792,7 +797,7 @@ class Engine:
                 verifier.ensure()
             self._warm_llm_after_speech(llm)
             self.reply(command_id, loaded=loaded, seconds=round(time.monotonic() - started, 2),
-                       verifier=verifier.running())
+                       verifier=verifier is not None and verifier.running())
 
         self.submit(PRIORITY_BACKGROUND, job)
 
@@ -934,6 +939,8 @@ class Engine:
     def _deliver_result(self, session: Session, result: dict, stop_at: float, command_id: Any) -> None:
         if command_id is not None:
             result["id"] = command_id
+        # Спорные места нужны только полировщику: в `final` и в историю они не попадают.
+        session.disputes = result.pop("disputes", [])
         rules = getattr(session, "rules", None)
         if rules and result.get("text"):
             # P3, V4: однозначное — по словам, до модели и без неё.
@@ -1035,14 +1042,33 @@ class Engine:
                         "polish": {"backend": config["backend"], "style": config["style"], "status": "failed"}}
         if not session.cancelled:
             self.emit({"event": "polished", "session": session.id, "text": polished["text"],
-                       "polished": polished["polished"], "polish": polished["polish"]})
+                       "polished": polished["polished"], "polish": polished["polish"],
+                       # Решённые по смыслу места полировщик снял — приложение снимет их и в истории.
+                       "doubts": polished.get("doubts", result.get("doubts", []))})
+
+    @staticmethod
+    def _choices(session: Session, backend: Any, text: str, doubts: list[dict]) -> list[tuple[str, str]]:
+        """Спорные места для полировщика, который умеет судить по смыслу (`judges_choices`).
+
+        Место, где сомнение связано со словарём, остаётся человеку: там предлагается написание из словаря,
+        а не услышанное слово. Правила речи могли изменить текст, поэтому место ищется заново.
+        """
+        if not getattr(backend, "judges_choices", False):
+            return []
+        glossary = [spot(doubt["heard"]) for doubt in doubts if doubt.get("kind") in ("project", "personal")]
+        return [(heard, variant) for heard, variant in getattr(session, "disputes", None) or []
+                if text.lower().count(heard.lower()) == 1
+                and not any(spot(heard) in term or term in spot(heard) for term in glossary)]
 
     def polish_result(self, session: Session, result: dict, config: dict) -> dict:
         backend = self.polishers.get(config["backend"])
         before = result["text"]
         candidates = [*session.hotwords, *(entry.canonical for entry in session.personal),
                       *(hit.canonical for hit in getattr(session.terms, "exact", {}).values())]
-        keep = [doubt["heard"] for doubt in result.get("doubts", []) if doubt.get("heard")]
+        found = [doubt for doubt in result.get("doubts", []) if doubt.get("heard")]
+        choices = self._choices(session, backend, before, found)
+        judged = {spot(heard) for heard, _ in choices}
+        keep = [doubt["heard"] for doubt in found if spot(doubt["heard"]) not in judged]
         # Режим разработчика (V1): локальной модели — словарь проекта целиком, а не только найденное
         # в тексте: распознавание слышит термины по-русски, и в тексте их ещё нет. В облако (claude)
         # весь словарь проекта не уходит — только термины, которые уже встретились в тексте (приватность).
@@ -1051,7 +1077,7 @@ class Engine:
                       if config["style"] == "dev" else [])
         request = self._polish_request(
             config, before, session.language,
-            terms=polish_mod.pick_terms(before, candidates), keep=keep, vocabulary=vocabulary,
+            terms=polish_mod.pick_terms(before, candidates), keep=keep, choices=choices, vocabulary=vocabulary,
             context=dict(getattr(session, "polish_context", None) or {}), rules=getattr(session, "rules", None),
         )
         if config.get("stream"):
@@ -1066,9 +1092,12 @@ class Engine:
             outcome = stream.finish(before, timeout=config["timeout_s"])
         else:
             outcome = polish_mod.polish(backend, request, timeout=config["timeout_s"])
+        taken = polish_mod.taken_choices(outcome.text, choices) if outcome.polished else []
+        settled = {spot(heard) for heard, _ in taken}
         lowered = outcome.text.lower()
+        # Место, где полировщик взял слово второй модели, решено: спрашивать о нём человека незачем.
         doubts = [{**doubt, "in_text": str(doubt.get("heard", "")).lower() in lowered}
-                  for doubt in result.get("doubts", [])]
+                  for doubt in result.get("doubts", []) if spot(str(doubt.get("heard") or "")) not in settled]
         timings = dict(result.get("timings") or {})
         timings["polish_ms"] = outcome.ms
         if outcome.polished:
@@ -1076,7 +1105,7 @@ class Engine:
             known = self._polish_ms.get(key)
             self._polish_ms[key] = outcome.ms if known is None else 0.7 * known + 0.3 * outcome.ms
         log(f"{session.id}: полировка {config['backend']}/{config['style']} — {outcome.status}, "
-            f"{outcome.ms:.0f} мс")
+            f"{outcome.ms:.0f} мс" + (f", спорных мест {len(choices)}, взято у второй модели {len(taken)}" if choices else ""))
         return {
             "text": outcome.text,
             "polished": outcome.polished,
@@ -1085,6 +1114,7 @@ class Engine:
             "timings": timings,
             "polish": {"backend": config["backend"], "style": config["style"], "status": outcome.status,
                        "ms": outcome.ms, **({"detail": outcome.detail} if outcome.detail else {}),
+                       **({"choices": len(choices), "choices_taken": len(taken)} if choices else {}),
                        **({"pack": config["pack"].id} if config.get("pack") else {}),
                        **({"translate": config["translate"]["to"]} if config.get("translate") else {}),
                        **({"context": sorted(request.context)} if request.context else {})},

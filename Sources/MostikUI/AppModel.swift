@@ -412,6 +412,8 @@ public final class AppModel: ObservableObject {
     /// Отклонить подсказку: отметка снимается, текст как был, пара больше не предлагается (C5).
     public var onRejectDoubt: (_ entryID: String, _ doubt: Doubt) -> Void = { _, _ in }
     public var onForget: (GlossaryItem) -> Void = { _ in }
+    /// Спросить движок заново, готовы ли Claude Code и Codex: их могли поставить или войти, пока окно открыто.
+    public var onCheckPolish: () async -> Void = {}
     public var onChooseProject: (URL?) -> Void = { _ in }
     public var onUpdateSettings: (MostikSettings) -> Void = { _ in }
     public var onRequestPermission: (PermissionKind) -> Void = { _ in }

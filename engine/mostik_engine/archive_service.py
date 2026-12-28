@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import crash_report
+from . import languages
 from . import archive
 from . import polish as polish_mod
 
@@ -27,7 +28,7 @@ def _log(text: str) -> None:
 
 
 def _language(command: dict) -> str:
-    return "en" if command.get("language") == "en" else "ru"
+    return languages.prompt_language(command.get("language"))
 
 
 def _background(engine: Any, command: dict, job: Callable[[], dict]) -> None:

@@ -33,6 +33,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterable
 
+from . import languages
 from . import paths
 
 SCHEMA = "mostik.proposals"
@@ -265,7 +266,7 @@ def validate(kind: str, arguments: dict[str, Any]) -> tuple[dict[str, Any], str 
         pair = clean_pair(heard, canonical)
         if pair is None:
             raise ProposalError("bad_request", "canonical: термин из букв, до нескольких слов", None)
-        language = arguments.get("language") if arguments.get("language") in ("ru", "en") else None
+        language = languages.normalize(arguments.get("language"))
         return {"canonical": pair[1], "heard": pair[0], "language": language}, None
     if kind == "speaker_name":
         from . import meeting_speakers
@@ -493,7 +494,7 @@ def scan_meeting(meeting_id: str, *, glossary: Iterable[str] = ()) -> dict[str, 
             added["action_found"] += 1
     texts = [turn.get("text", "") for turn in store.turns(record)]
     for term in term_candidates(texts, glossary):
-        payload = {"canonical": term, "heard": "", "language": record.language if record.language in ("ru", "en") else None,
+        payload = {"canonical": term, "heard": "", "language": languages.normalize(record.language),
                    "meeting": record.id, "meeting_title": title}
         if add_from_mostik("glossary_term", payload, meeting=record.id):
             added["glossary_term"] += 1
@@ -609,7 +610,7 @@ def handle(engine: Any, command: dict) -> None:
                 if not isinstance(brief, dict) and isinstance(event, dict):
                     from . import archive
 
-                    brief = archive.brief(event, language="en" if command.get("language") == "en" else "ru")
+                    brief = archive.brief(event, language=languages.prompt_language(command.get("language")))
                 engine.reply(command_id, added=add_brief(brief) if isinstance(brief, dict) else False)
             else:
                 raise ProposalError("bad_request", f"op: list, claim, release, decide, scan или brief, а не {op!r}")

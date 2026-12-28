@@ -144,7 +144,7 @@ struct VoiceEditSettingsRow: View {
         FormToggle(title: L("Голосовая правка", "Voice edit"), keys: [key],
                    hint: hint(availability),
                    details: L("Выделите текст, зажмите \(key) и скажите: «сделай списком», «переведи на английский», «короче». Выделение заменится, ⌘Z вернёт как было. В менеджерах паролей, банках и приложениях-исключениях выделение не читается. Если правым ⌘ вы записываете, правка переходит на правый ⌥.",
-                              "Select text, hold \(key) and say “make it a list”, “translate to Russian”, “shorter”. The selection is replaced; ⌘Z undoes it. In password managers, banks and excluded apps the selection is never read. If right ⌘ is your record key, voice edit moves to right ⌥."),
+                              "Select text, hold \(key) and say “make it a list”, “translate to Spanish”, “shorter”. The selection is replaced; ⌘Z undoes it. In password managers, banks and excluded apps the selection is never read. If right ⌘ is your record key, voice edit moves to right ⌥."),
                    warning: warning(availability),
                    isOn: Binding(get: { model.settings.voiceEdit },
                                  set: { value in var s = model.settings; s.voiceEdit = value; model.onUpdateSettings(s) }))

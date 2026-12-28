@@ -19,6 +19,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from . import languages
 from . import meeting_ai as mai
 from . import meeting_folder
 from . import meeting_templates
@@ -142,8 +143,8 @@ def run_recipe(payload: dict[str, Any], backends: dict[str, Any], emit: mai.Emit
     if emit:
         emit({"event": "progress", "task": "meeting_recipe", "stage": recipe.title(lang), "done": 0, "total": 1,
               "folder": str(folder)})
-    system = _SYSTEM["en" if lang == "en" else "ru"].format(recipe=recipe.text(lang), open=mai.OPEN,
-                                                            close=mai.CLOSE)
+    system = languages.localize(
+        _SYSTEM[languages.prompt_language(lang)].format(recipe=recipe.text(lang), open=mai.OPEN, close=mai.CLOSE), lang)
     timeout = max(5.0, min(float(payload.get("timeout_s") or RECIPE_TIMEOUT_S), 600.0))
     try:
         text = extract_text(mai.complete(backend, system, recipe_user(folder, transcript,

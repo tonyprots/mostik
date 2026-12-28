@@ -30,15 +30,15 @@ and lets you set how the text comes out in each app.
 
 ## Quick start
 
-**Apple silicon (M1 or later), macOS 14.2+.** Dictate in Russian or English; the English model is a separate,
-optional download. No Mostik account is needed.
+**Apple silicon (M1 or later), macOS 14.2+.** Dictate in [more than 50 languages](#faq). No Mostik
+account is needed.
 
 ```bash
 curl -fsSL https://tonyprots.github.io/mostik/install.sh | bash
 ```
 
 On first launch, grant the requested permissions and download a speech model. Open a text field, hold the right
-⌥, speak and release it. Mostik finishes processing and inserts the text. Rechecking and optional polishing can
+⌥, speak and release it. Mostik finishes processing and inserts the text. Optional polishing and rechecking can
 take additional time.
 
 [Manual installation and permissions](#install) · [Model sizes](#requirements) · [Privacy](#privacy)
@@ -48,9 +48,9 @@ take additional time.
 Typing is slow, and voice is faster. But ordinary dictation trips on the words that matter most: a colleague's
 name, a project, a term from your code. You end up fixing them by hand.
 
-Mostik is dictation for macOS built to get those words right. A second model checks the first one and marks the
-words they disagree on instead of guessing silently. A glossary learns your names, projects and terms, and, for developers, the
-identifiers of the repository you have open. The same app records your calls, with you and the other side on
+Mostik is dictation for macOS built to get those words right. A glossary learns your names, projects and terms, and, for developers, the
+identifiers of the repository you have open. If you like, download a second model: it checks the first one and marks the
+words they disagree on. The same app records your calls, with you and the other side on
 separate tracks, and gives you a transcript with speakers. Styles, translation and voice commands let you set it up
 your way. Recognition runs on the Mac: your audio never leaves it.
 
@@ -61,15 +61,16 @@ your way. Recognition runs on the Mac: your audio never leaves it.
 <img src="docs/images/en/main-dictation.png" width="880" alt="Mostik Dictation tab: a dictated prompt for Claude Code with parakeet_tdt and warm_mic highlighted, and an Unsure words card offering Dismiss or Remember for each">
 
 - **Recognised while you talk.** Mostik transcribes your speech in short windows as you go. After you release the
-  key, it finishes rechecking the transcript and, if enabled, polishing it before pasting.
-- **A second model checks the first.** A second model in its own process (Whisper Turbo for Russian, Parakeet
-  TDT v3 for English) rechecks what the main model heard. Where the two disagree, the word is marked in the history: **Remember** fixes it and adds it to your
+  key, it finishes the text, rechecking it if you downloaded a second model and polishing it if you turned that on, and pastes it.
+- **An optional second model.** It is a separate download in Settings → Privacy & Data → Advanced. In its own process (Whisper Turbo for Russian, Parakeet
+  TDT v3 for English) it rechecks what the main model heard. Where the two disagree, the word is marked in the history: **Remember** fixes it and adds it to your
   glossary, **Dismiss** stops Mostik from suggesting that pair again.
 - **Speech rules.** Say "new paragraph", "new line" or "scratch that", and Mostik breaks the line or removes the
   last sentence. These work even with polishing off. "First, second" can become a list and spoken numbers digits,
-  if you turn that on.
-- **Russian and English.** GigaAM v4 recognises Russian, Whisper Turbo recognises English. Mostik can pick the
-  language from the first seconds of speech, among the languages you choose (off by default).
+  if you turn that on. The spoken rules and the second model work in English and Russian so far.
+- **More than 50 languages.** Whisper Turbo recognises English and the other languages; GigaAM v4, a model built
+  for Russian, recognises Russian. If you dictate in two languages, pick a second one and Mostik tells them apart
+  from the first seconds of speech.
 
 <img src="docs/images/en/hud-recording.png" width="460" alt="Mostik recording pill at the bottom of the screen: a waveform, the timer, 'Release right Option' and 'Cancel esc' hints, and the language switch EN">
 
@@ -231,8 +232,8 @@ Every release is signed with the same certificate, so macOS keeps your permissio
 
 - A Mac with Apple silicon (M1 or later). Intel Macs are not supported: the models run on MLX and CoreML.
 - macOS 14.2 or later, the first version that can record other apps' audio without screen recording.
-- About 2.5 GB of disk for the required models. The English model (2.6 GB more) and the local polish model (3.6 GB)
-  are optional.
+- Disk space for the speech model of your language: 1.6 GB for English and other languages, about 1 GB for Russian.
+  The second pass for English (2.5 GB) and the local polish model (3.6 GB) are optional.
 
 The interface is in English and Russian and follows your system language.
 
@@ -275,7 +276,7 @@ Mostik is not the only good way to dictate on a Mac. Pick by what you need:
 - **Local Whisper-based apps** such as Handy keep recognition on the Mac, like Mostik. Mostik can import Handy's
   words too.
 
-What Mostik focuses on: dictation that checks itself with a second model, a glossary that learns your names,
+What Mostik focuses on: a glossary that learns your names,
 projects and code terms, meeting recording on separate tracks with speakers and summaries, settings per app, and a
 CLI and MCP server so your agent can use all of it. It is free and MIT-licensed.
 
@@ -293,7 +294,12 @@ and skips that step. Updates are signed with the same certificate and install wi
 No. The speech models run on MLX and CoreML, which need Apple silicon.
 
 **Which languages can I dictate in?**
-Russian and English. The Russian model is installed by default, the English one is an optional 2.6 GB download.
+More than 50: English, Spanish, German, French, Portuguese, Italian, Polish, Ukrainian, Turkish, Japanese, Chinese,
+Korean, Russian and others. The full list is in Settings → General → Language. Mostik starts with the language of
+your Mac and downloads only the model it needs. Accuracy depends on the language: expect more
+mistakes in rarer ones. We have measured Russian and English only. Chinese comes out in simplified characters.
+Spoken rules ("new paragraph", numbers as digits), voice actions and the second-model check work in English and
+Russian so far. The interface is in English and Russian.
 
 **Do I need Claude Code or an AI subscription?**
 No. Recognition, the glossary and meeting transcripts work without any model in the cloud. Polish and meeting
