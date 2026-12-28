@@ -28,7 +28,7 @@ Mostik drops “um” and “uh” by itself and takes names from your glossary.
 <table>
 <tr>
 <td width="33%" valign="top"><b>Clean text</b><br><br>Pauses and filler words don’t make it into your email. The punctuation is already there.</td>
-<td width="33%" valign="top"><b>The right model for your language</b><br><br>Whisper Turbo for English and most languages, GigaAM for Russian. We <a href="docs/bench.md#какая-модель-лучше-слышит-русский-и-английский">measured</a> before choosing.</td>
+<td width="33%" valign="top"><b>The right model for your language</b><br><br>Whisper for English, Parakeet for German, French, Spanish and seven more, GigaAM for Russian. We <a href="docs/bench.md#какая-модель-лучше-слышит-ваш-язык">measured</a> before choosing.</td>
 <td width="33%" valign="top"><b>Your names and terms</b><br><br>Fix a word, click Remember, and Mostik spells it right from then on.</td>
 </tr>
 <tr>
@@ -108,7 +108,7 @@ Mostik installs as a plugin in **Claude Code** and **Codex**, and as a package i
 curl -fsSL https://tonyprots.github.io/mostik/install.sh | bash
 ```
 
-The [script](scripts/install.sh) downloads the latest release, checks its signature and puts Mostik in Applications. On first launch Mostik asks for permissions and downloads the model for your language: 1.6 GB for English and most languages, about 1 GB for Russian. After that it updates itself while you are away from your Mac.
+The [script](scripts/install.sh) downloads the latest release, checks its signature and puts Mostik in Applications. On first launch Mostik asks for permissions and downloads the model for your language, 0.7 to 1.6 GB. After that it updates itself while you are away from your Mac.
 
 <details>
 <summary><b>Installing from the .dmg, and the “Mostik” Not Opened window</b></summary>
@@ -142,11 +142,17 @@ The button stays there for about an hour after the blocked launch. If it is gone
 </details>
 
 <details>
-<summary><b>How much space the optional models take</b></summary>
+<summary><b>How much space the models take</b></summary>
 
 <br>
 
-They are downloaded only when you click: 3.6 GB for polishing and summaries on the Mac itself, 0.7 GB for rechecking English. Rechecking Russian uses Whisper Turbo, 1.6 GB.
+| Dictation language | Model | Size |
+|---|---|---|
+| English and most other languages | Whisper Turbo | 1.6 GB |
+| German, French, Spanish, Italian, Polish, Dutch, Czech, Slovak, Croatian, Romanian | Parakeet v3 | 0.7 GB |
+| Russian | GigaAM v4 | about 1 GB |
+
+Optional: 3.6 GB for polishing and summaries on the Mac itself, 0.7 GB for rechecking English, 1.6 GB for rechecking Russian.
 
 </details>
 
@@ -167,7 +173,7 @@ Yes. It is open source under the MIT licence, with no account and no paid tier.
 No. Recognition, the glossary and meeting transcripts work without one. Polishing and summaries can run on a local model.
 
 **Which languages can I dictate in?**
-More than 50, including Spanish, German, French, Portuguese, Italian, Polish, Ukrainian, Turkish, Japanese, Chinese and Korean. Accuracy depends on the language, and rarer ones get more mistakes. Spoken rules, voice actions and the second-model check work in English and Russian so far. The interface is in those two as well.
+More than 50, including Spanish, German, French, Portuguese, Italian, Polish, Ukrainian, Turkish, Japanese, Chinese and Korean. Accuracy depends on the language, and rarer ones get more mistakes. We have [measured](docs/bench.md#какая-модель-лучше-слышит-ваш-язык) about fifteen. Spoken rules, voice actions and the second-model check work in English and Russian so far. The interface is in those two as well.
 
 **Does it work offline?**
 Yes, once the models are downloaded. Claude, Codex, calendars and updates need a connection.

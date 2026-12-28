@@ -23,7 +23,7 @@ SAMPLE_RATE = 16_000
 PRIMARY_IDLE_S = 600.0
 # Как в transcriber: для английского Whisper точнее Parakeet (4,0% WER против 6,3%).
 PRIMARY_BY_LANGUAGE = {"ru": catalog.GIGAAM_RUSSIAN, "en": catalog.WHISPER_TURBO}
-# Whisper знает и остальные языки списка: отдельной модели для них нет.
+# Whisper знает и остальные языки списка; у части европейских есть модель точнее (`PARAKEET_LANGUAGES`).
 PRIMARY_OTHER = catalog.WHISPER_TURBO
 REMOTE_TIMEOUT_S = 120.0
 
@@ -32,6 +32,8 @@ def primary_entry(language: str) -> catalog.ModelEntry | None:
     """Основная модель языка; None — языка нет в списке."""
     if language in PRIMARY_BY_LANGUAGE:
         return PRIMARY_BY_LANGUAGE[language]
+    if language in catalog.PARAKEET_LANGUAGES:
+        return catalog.european_entry()
     return PRIMARY_OTHER if language in languages.SUPPORTED else None
 
 
@@ -39,11 +41,11 @@ def _slot(language: str) -> str:
     """Место модели в пуле. У языков с одной моделью оно общее: второй `RemoteRecognizer` над тем же
     процессом Whisper перехватил бы ответы первого."""
     entry = primary_entry(language)
-    return next((code for code, item in PRIMARY_BY_LANGUAGE.items() if item is entry), "other")
+    return entry.key if entry is not None else ""
 
 
 def _slot_entry(slot: str) -> catalog.ModelEntry:
-    return PRIMARY_BY_LANGUAGE.get(slot, PRIMARY_OTHER)
+    return catalog.BY_KEY[slot]
 
 
 class ModelMissing(RuntimeError):
@@ -180,7 +182,7 @@ class ModelPool:
         entry = primary_entry(language)
         if entry is None:
             raise ValueError(f"Язык {language!r} не поддерживается")
-        slot = _slot(language)
+        slot = entry.key
         with self._lock:
             model = self._primary.get(slot)
             if model is None:

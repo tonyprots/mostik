@@ -14,14 +14,26 @@ func runModelCatalogTests() {
         row("gigaam", "ru", size: 890_000_000, missing: 400_000_000),
         row("whisper", "en", size: 1_620_000_000, missing: 1_620_000_000),
         row("gemma", "llm", required: false),
+        row("parakeet", "eu", required: false),
         .string("мусор"),
     ])]
     let rows = ModelCatalog.rows(from: payload)
-    equal(rows.map(\.key), ["vad", "gigaam", "whisper", "gemma"], "мусор пропущен")
+    equal(rows.map(\.key), ["vad", "gigaam", "whisper", "gemma", "parakeet"], "мусор пропущен")
     equal(rows[1].partialBytes, 490_000_000, "докачка видна")
     equal(ModelCatalog.missing(rows, language: "ru").map(\.key), ["gigaam"], "для русского — только GigaAM")
     equal(ModelCatalog.missing(rows, language: "en").map(\.key), ["whisper"], "для английского — Whisper")
-    equal(ModelCatalog.missing(rows, language: "de").map(\.key), ["whisper"], "для остальных языков — тоже Whisper")
+    equal(ModelCatalog.missing(rows, language: "ja").map(\.key), ["whisper"], "для остальных языков — тоже Whisper")
+    equal(ModelCatalog.missing(rows, language: "de").map(\.key), ["parakeet"], "немецкий — Parakeet, без Whisper")
+    func reasons(_ rows: [ModelRow], _ languages: [String]) -> [String: ModelCatalog.Reason] {
+        rows.reduce(into: [:]) { $0[$1.key] = ModelCatalog.reason($1, rows: rows, languages: languages) }
+    }
+    equal(reasons(rows, ["de"]), ["parakeet": .required])
+    equal(reasons(rows, ["de", "fr"]), ["parakeet": .required, "whisper": .detection], "два языка различает Whisper")
+    equal(reasons(rows, ["en"]), ["whisper": .required], "английскому Parakeet нужен только для перепроверки")
+    var withWhisper = rows
+    withWhisper[2].installed = true
+    equal(ModelCatalog.missing(withWhisper, language: "de"), [], "Whisper уже стоит — диктовка работает и до загрузки")
+    equal(reasons(withWhisper, ["de"]), ["parakeet": .better])
     check(!rows[3].neededFor(language: "ru"), "LLM по желанию")
     equal(ModelCatalog.bytesToDownload(ModelCatalog.missing(rows, language: "ru")), 400_000_000, "качаем только остаток")
     equal(ModelCatalog.size(1_620_000_000, russian: true), "1,6 ГБ")

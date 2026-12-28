@@ -180,7 +180,7 @@ GIGAAM_MULTILINGUAL_FAST = ModelEntry(
 PARAKEET = ModelEntry(
     key="parakeet",
     label="Parakeet TDT 0.6B v3",
-    role="независимая проверка для английского",
+    role="основная ASR для языков `PARAKEET_LANGUAGES`, независимая проверка для английского",
     family="onnx",
     model="nemo-parakeet-tdt-0.6b-v3",
     quantization="int8",
@@ -190,9 +190,9 @@ PARAKEET = ModelEntry(
     upstream="Parakeet TDT 0.6B v3 — NVIDIA NeMo; ONNX-конвертация Ильи Ступакова (istupakov)",
     calibrated=date(2026, 12, 28),
     calibration_note=(
-        "int8 вровень с полными весами на одиннадцати языках VoxPopuli и на английском с акцентом "
-        "(21,4% против 22,4%); трансдьюсер против attention encoder-decoder у Whisper, поэтому "
-        "ошибки независимы"
+        "на VoxPopuli ошибается реже Whisper Turbo (немецкий 8,2% против 9,9%, испанский 5,8% "
+        "против 9,0%); int8 и полные веса вровень. Для английского — трансдьюсер против attention "
+        "encoder-decoder у Whisper, поэтому ошибки независимы"
     ),
 )
 
@@ -211,6 +211,9 @@ PARAKEET_FULL = ModelEntry(
     calibrated=PARAKEET.calibrated,
     calibration_note=PARAKEET.calibration_note,
 )
+
+# Языки, где Parakeet на VoxPopuli ошибается заметно реже Whisper Turbo (95%-й интервал разницы ниже нуля).
+PARAKEET_LANGUAGES = frozenset({"cs", "de", "es", "fr", "hr", "it", "nl", "pl", "ro", "sk"})
 
 CANARY_ENGLISH = ModelEntry(
     key="canary-en",
@@ -349,6 +352,16 @@ def parakeet_entry(cache: Path | None = None) -> ModelEntry:
     if not parakeet_ready(PARAKEET, cache) and parakeet_ready(PARAKEET_FULL, cache):
         return PARAKEET_FULL
     return PARAKEET
+
+
+def european_entry(cache: Path | None = None) -> ModelEntry:
+    """Основная модель языков `PARAKEET_LANGUAGES`. Пока Parakeet не скачан, а Whisper стоит, — Whisper:
+    после обновления диктовка не должна вставать до загрузки новой модели."""
+    entry = parakeet_entry(cache)
+    if parakeet_ready(entry, cache):
+        return entry
+    whisper = (cache or hf_cache_dir()) / str(WHISPER_TURBO.cache_dir) / "snapshots" / str(WHISPER_TURBO.revision)
+    return WHISPER_TURBO if (whisper / "model.safetensors").exists() else entry
 
 
 def route_entries(route: str, *, apple: bool = True, diarize: bool = False) -> tuple[ModelEntry, ...]:

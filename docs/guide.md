@@ -20,7 +20,8 @@ For a short introduction and installation, see the [README](../README.md). This 
 - **Speech rules.** Say "new paragraph", "new line" or "scratch that", and Mostik breaks the line or removes the
   last sentence. These work even with polishing off. "First, second" can become a list and spoken numbers digits,
   if you turn that on. The spoken rules and the second model work in English and Russian so far.
-- **More than 50 languages.** Whisper Turbo recognises English and the other languages; GigaAM v4, a model built
+- **More than 50 languages.** Whisper Turbo recognises English and most other languages; Parakeet v3
+  handles German, French, Spanish, Italian and six more European languages; GigaAM v4, a model built
   for Russian, recognises Russian. If you dictate in two languages, pick a second one and Mostik tells them apart
   from the first seconds of speech.
 

@@ -29,7 +29,7 @@ ASR = [
     ("silero-vad", catalog.SILERO_VAD, "vad", True),
     ("gigaam-v4", catalog.GIGAAM_RUSSIAN, "ru", True),
     ("whisper-turbo", catalog.WHISPER_TURBO, "en", True),
-    ("parakeet-v3", catalog.PARAKEET, "verifier-en", False),
+    ("parakeet-v3", catalog.PARAKEET, "eu", False),
 ]
 # Прежняя сборка Parakeet: файлы и размеры, по которым узнаём её в кэше (ревизии на Hub больше нет).
 PREVIOUS = {"parakeet-v3": [{"revision": catalog.PARAKEET_FULL.revision, "files": [

@@ -118,28 +118,49 @@ struct LanguageRows: View {
                                set: { code in model.changeSettings { LanguageChoice.setSecond(code, in: &$0) } }))
         }
         if models.known {
-            ForEach(missing) { row in
+            ForEach(missing) { item in
                 FormDivider()
-                download(row)
+                download(item.row, item.reason)
             }
         }
     }
 
-    /// Чего не хватает хотя бы одному из выбранных языков.
-    private var missing: [ModelRow] {
+    private struct Missing: Identifiable {
+        var row: ModelRow
+        var reason: ModelCatalog.Reason
+        var id: String { row.id }
+    }
+
+    /// Чего не хватает выбранным языкам и зачем.
+    private var missing: [Missing] {
         let languages = LanguageChoice.used(model.settings, preferred: preferred)
-        return models.rows.filter { row in
-            !row.installed && languages.contains { row.neededFor(language: $0) }
+        return models.rows.compactMap { row in
+            ModelCatalog.reason(row, rows: models.rows, languages: languages).map { Missing(row: row, reason: $0) }
         }
     }
 
-    private func download(_ row: ModelRow) -> some View {
+    private func why(_ reason: ModelCatalog.Reason, size: String) -> String {
+        switch reason {
+        case .required:
+            return L("Без неё Mostik не распознает выбранный язык. Скачать нужно один раз: \(size).",
+                     "Mostik needs it to recognize the language you chose. One-time download: \(size).")
+        case .better:
+            return L("Выбранный язык уже работает, с ней ошибок будет меньше. Скачать нужно один раз: \(size).",
+                     "Your language already works; this model makes fewer mistakes. One-time download: \(size).")
+        case .detection:
+            return L("Без неё Mostik не отличит один язык от другого. Скачать нужно один раз: \(size).",
+                     "Mostik needs it to tell your two languages apart. One-time download: \(size).")
+        }
+    }
+
+    private func download(_ row: ModelRow, _ reason: ModelCatalog.Reason) -> some View {
         let size = ModelCatalog.size(row.missingBytes, russian: L10n.isRussian)
         let progress = models.progress[row.key]
         let hint = progress.map { "\(Int(($0.fraction * 100).rounded()))%" }
-            ?? L("Без неё Mostik не распознает выбранный язык. Скачать нужно один раз: \(size).",
-                 "Mostik needs it to recognize the language you chose. One-time download: \(size).")
-        return FormRow(title: L("Нужна модель \(row.label)", "Model needed: \(row.label)"), hint: hint) {
+            ?? why(reason, size: size)
+        let title = reason == .better ? L("Модель точнее: \(row.label)", "Better model: \(row.label)")
+                                      : L("Нужна модель \(row.label)", "Model needed: \(row.label)")
+        return FormRow(title: title, hint: hint) {
             if progress != nil || models.scheduled(row.key) {
                 Text(L("Скачивается", "Downloading")).font(TType.callout).foregroundStyle(Palette.inkTertiary)
             } else {

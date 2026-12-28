@@ -647,9 +647,9 @@ struct SettingsTab: View {
     }
 
     /// Без второй модели переключатель включён, но ничего не делает: говорим об этом и где её скачать.
-    /// Русскую диктовку проверяет английская модель, английскую — отдельная (`verifier-en`).
+    /// Русскую диктовку проверяет английская модель, английскую — Parakeet (`eu`).
     private var verifyHint: String {
-        let purpose = model.settings.language == "ru" ? "en" : "verifier-en"
+        let purpose = model.settings.language == "ru" ? "en" : "eu"
         if let row = model.models.rows.first(where: { $0.purpose == purpose }), !row.installed {
             let size = ModelCatalog.size(row.size, russian: L10n.isRussian)
             return L("Пока не работает: нужна модель \(row.label), \(size). Скачать её можно ниже.",

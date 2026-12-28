@@ -6,7 +6,7 @@ public struct ModelRow: Equatable, Sendable, Identifiable {
     public var id: String { key }
     public var key: String
     public var label: String
-    /// vad | ru | en | verifier-en | llm
+    /// vad | ru | en | eu | diarization | llm
     public var purpose: String
     public var required: Bool
     public var size: Int64
@@ -31,13 +31,15 @@ public struct ModelRow: Equatable, Sendable, Identifiable {
     }
 
     /// Нужна ли модель для диктовки на языке `language`: VAD всегда, GigaAM (`ru`) — для русского,
-    /// Whisper (`en`) — для всех остальных языков.
+    /// Parakeet (`eu`) — для языков, где он точнее Whisper, Whisper (`en`) — для всех остальных.
     public func neededFor(language: String) -> Bool {
+        // Обязателен только для своих языков: английскому Parakeet нужен лишь для перепроверки, по желанию.
+        if purpose == "eu" { return DictationLanguages.parakeet.contains(language) }
         guard required else { return false }
         switch purpose {
         case "vad": return true
         case "ru": return language == "ru"
-        case "en": return language != "ru"
+        case "en": return language != "ru" && !DictationLanguages.parakeet.contains(language)
         default: return true
         }
     }
@@ -51,7 +53,28 @@ public enum ModelCatalog {
 
     /// Чего не хватает для диктовки на `language` — экран «Нужны модели», если не пусто.
     public static func missing(_ rows: [ModelRow], language: String) -> [ModelRow] {
-        rows.filter { !$0.installed && $0.neededFor(language: language) }
+        // Без Parakeet, но с Whisper движок распознаёт этим Whisper: диктовка работает, экран «Нужны модели» не нужен.
+        let fallback = rows.contains { $0.purpose == "en" && $0.installed }
+        return rows.filter { !$0.installed && $0.neededFor(language: language) && !($0.purpose == "eu" && fallback) }
+    }
+
+    /// Зачем выбранным языкам ещё не скачанная модель — для строк «Скачать» под выбором языка.
+    public enum Reason: Equatable, Sendable {
+        /// Без неё язык не распознать.
+        case required
+        /// Язык уже работает на Whisper, с этой моделью ошибок меньше.
+        case better
+        /// Два языка различает только Whisper.
+        case detection
+    }
+
+    public static func reason(_ row: ModelRow, rows: [ModelRow], languages: [String]) -> Reason? {
+        guard !row.installed else { return nil }
+        if languages.contains(where: { language in missing(rows, language: language).contains { $0.key == row.key } }) {
+            return .required
+        }
+        if languages.contains(where: { row.neededFor(language: $0) }) { return .better }
+        return row.purpose == "en" && languages.count > 1 ? .detection : nil
     }
 
     /// Состояние моделей одной фразой с числом — для сводки свёрнутого «Дополнительно»:
@@ -157,7 +180,7 @@ public struct ModelDownloadQueue: Equatable, Sendable {
     public static func priority(_ row: ModelRow?) -> Int {
         guard let row else { return 2 }
         switch row.purpose {
-        case "vad", "ru", "en": return 0
+        case "vad", "ru", "en", "eu": return 0
         case "diarization": return 1
         default: return row.required ? 0 : 2
         }
