@@ -380,6 +380,10 @@ public enum Snapshots {
         let relaunch = demoModel()
         relaunch.permissions = AppModel.Permissions(microphone: true, accessibility: true, postEvents: false)
         write(OnboardingView(model: relaunch, step: 1), "onboarding-2-relaunch", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
+        // Окно вернулось после перезапуска: тот же шаг, «Доступ получен».
+        let returned = demoModel()
+        returned.permissions = AppModel.Permissions(microphone: true, accessibility: true, postEvents: true)
+        write(OnboardingView(model: returned, relaunchedForAccess: true), "onboarding-2-returned", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
         // R3c: микрофон уже просили и не дали — предупреждение вместо нейтрального кружка.
         let denied = demoModel()
         denied.permissions = AppModel.Permissions()

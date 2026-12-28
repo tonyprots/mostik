@@ -2120,6 +2120,7 @@ final class AppController {
 
     private func relaunch() {
         modelsController.rememberForRelaunch()
+        if windows.isOnboardingVisible { UserDefaults.standard.set(true, forKey: OnboardingStart.relaunchKey) }
         let path = Bundle.main.bundlePath
         let task = Process()
         task.executableURL = URL(fileURLWithPath: Relaunch.shell)

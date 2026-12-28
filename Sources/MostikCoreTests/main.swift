@@ -532,6 +532,7 @@ runManifestOutboxTests()  // ARCH-2: манифест пишет только д
 runManifestOutboxReviewTests()  // правки по ревью: прежняя расшифровка, миграция, порядок чтения, старый движок
 runCancelledDictationTests()  // решение 6: отменённая диктовка остаётся в истории — CancelledDictationTests.swift
 runLaunchAtLoginTests()
+runOnboardingStartTests()  // первый запуск: возврат на шаг и язык запросов macOS
 runSharedEnvironmentTests()  // списки окружения против docs/engine-environment.json — SharedEnvironmentTests.swift
 
 // Голос и агенты (G5, G6, A1, A3, A5) — AgentVoiceTests.swift.

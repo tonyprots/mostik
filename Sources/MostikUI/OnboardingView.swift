@@ -20,19 +20,25 @@ public struct OnboardingView: View {
     @State private var asked: Set<AppModel.PermissionKind> = []
     @Environment(\.mostikSnapshot) private var snapshot
 
-    public init(model: AppModel) {
+    /// Окно вернулось после перезапуска, который понадобился для Универсального доступа.
+    private let accessJustGranted: Bool
+
+    public init(model: AppModel, relaunchedForAccess: Bool = false) {
         self.model = model
         models = model.models
-        // После перезапуска (право вставлять macOS даёт только новому процессу) — сразу к
-        // первому невыполненному шагу, а не с начала.
+        // Не с начала, а к первому невыполненному шагу; после перезапуска ради доступа — на тот же шаг.
         let p = model.permissions
-        _step = State(initialValue: !p.microphone ? 0 : (!p.accessibility || !p.postEvents ? 1 : 2))
+        let start = OnboardingStart(microphone: p.microphone, accessibility: p.accessibility,
+                                    postEvents: p.postEvents, relaunchedForAccess: relaunchedForAccess)
+        accessJustGranted = start.accessJustGranted
+        _step = State(initialValue: start.step)
     }
 
     /// Для снимков: шаг, уже заданные вопросы и текст пробной диктовки.
     init(model: AppModel, step: Int, asked: Set<AppModel.PermissionKind> = [], practice: String = "") {
         self.model = model
         models = model.models
+        accessJustGranted = false
         _step = State(initialValue: step)
         _asked = State(initialValue: asked)
         _practice = State(initialValue: practice)
@@ -176,12 +182,16 @@ public struct OnboardingView: View {
 
     private var accessibility: some View {
         let p = model.permissions
+        let returned = accessJustGranted && p.accessibility && p.postEvents
         let pasteState: PermissionRow.State = p.postEvents ? .granted : (p.accessibility ? .relaunch : pending(.accessibility))
         return stepBody(
             art: AnyView(KeyCap(symbol: HUDHint.keySymbol(model.settings.holdKey), caption: HoldKeyCap.caption(model.settings.holdKey), size: 60).accessibilityHidden(true)),
-            title: L("Универсальный доступ", "Accessibility"),
-            text: L("Без этого доступа Mostik заметит \(HoldKeys.name(model.settings.holdKey)) только в своём окне. В Системных настройках включите Mostik в списке.",
-                    "Without it, Mostik notices \(HoldKeys.name(model.settings.holdKey)) only in its own window. In System Settings, turn Mostik on in the list."),
+            title: returned ? L("Доступ получен", "Access granted") : L("Универсальный доступ", "Accessibility"),
+            text: returned
+                ? L("Mostik перезапустился, чтобы доступ заработал. Можно идти дальше.",
+                    "Mostik relaunched so the access could take effect. You can go on.")
+                : L("Без этого доступа Mostik заметит \(HoldKeys.name(model.settings.holdKey)) только в своём окне. Включите Mostik в списке в Системных настройках: он сам перезапустится и вернётся на этот шаг.",
+                    "Without it, Mostik notices \(HoldKeys.name(model.settings.holdKey)) only in its own window. Turn Mostik on in the list in System Settings: it relaunches itself and comes back to this step."),
             rows: [
                 PermissionRow(title: L("Универсальный доступ", "Accessibility"),
                               state: p.accessibility ? .granted : pending(.accessibility),

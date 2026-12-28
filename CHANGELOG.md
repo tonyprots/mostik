@@ -10,7 +10,11 @@ English summary follows each release.
 - Когда новая версия готова, в меню вместо «Проверить обновления…» появляется кнопка «Обновить», а в окне Мостика — плашка. Если нажать во время диктовки или встречи, Мостик обновится, когда закончит работу.
 - Окно о новой версии больше не выскакивает само поверх работы.
 
-English: New versions now download by themselves and install when you are away from your Mac and Mostik is not recording or transcribing. When a version is ready, the menu shows an Update button instead of “Check for Updates…”, and the window shows a banner. Clicking it during a dictation or meeting updates Mostik once the work is done. The update window no longer pops up over your work.
+### Первый запуск
+- Запросы macOS на микрофон, звук встреч и календарь объясняют, зачем нужен доступ, на языке системы. Раньше пояснение всегда было на русском.
+- Мостик заранее говорит, что перезапустится, когда вы дадите Универсальный доступ. После перезапуска он возвращается на тот же шаг и пишет «Доступ получен». Раньше окно пропадало и открывалось уже на следующем шаге.
+
+English: New versions now download by themselves and install when you are away from your Mac and Mostik is not recording or transcribing. When a version is ready, the menu shows an Update button instead of “Check for Updates…”, and the window shows a banner. Clicking it during a dictation or meeting updates Mostik once the work is done. The update window no longer pops up over your work. macOS prompts for the microphone, meeting audio and calendar are now explained in your system language, not always in Russian. Setup says in advance that Mostik relaunches after you grant Accessibility, and returns to the same step with “Access granted”.
 
 ## 0.1.15 — 2026-12-28
 
