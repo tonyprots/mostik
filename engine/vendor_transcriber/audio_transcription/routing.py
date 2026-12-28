@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .catalog import BackendSpec, parakeet_entry
+from .catalog import BackendSpec, PARAKEET_LANGUAGES, european_entry, parakeet_entry
 from .catalog import GIGAAM_RUSSIAN as _GIGAAM_RUSSIAN
 from .catalog import VOSK_RUSSIAN as _VOSK_RUSSIAN
 from .catalog import WHISPER_TURBO as _WHISPER_TURBO
@@ -83,6 +83,15 @@ def language_route(language: str) -> LanguageRoute:
             WHISPER_TURBO,
             parakeet_entry().spec,
             True,
+        )
+    if normalized in PARAKEET_LANGUAGES and (primary := european_entry().spec) != WHISPER_TURBO:
+        return LanguageRoute(
+            f"{normalized}-parakeet-tdt-v3-unverified",
+            normalized,
+            primary,
+            None,
+            False,
+            f"Для языка '{normalized}' нет независимой акустической проверки: текст только от Parakeet",
         )
     warning = (
         f"Маршрут для языка '{normalized}' локально не откалиброван; "
