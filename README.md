@@ -152,7 +152,7 @@ The button stays there for about an hour after the blocked launch. If it is gone
 | German, French, Spanish, Italian, Polish, Dutch, Czech, Slovak, Croatian, Romanian | Parakeet v3 | 0.7 GB |
 | Russian | GigaAM v4 | about 1 GB |
 
-Optional: 3.6 GB for polishing and summaries on the Mac itself, 0.7 GB for rechecking English, 1.6 GB for rechecking Russian.
+Optional: 3.6 GB for polishing and summaries on the Mac itself, 0.7 GB for rechecking English, 1.6 GB for rechecking Russian. Dictating in two languages at once also needs Whisper Turbo, which tells them apart.
 
 </details>
 
