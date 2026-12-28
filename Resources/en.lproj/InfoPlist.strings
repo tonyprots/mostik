@@ -1,0 +1,4 @@
+/* Explanations shown in macOS permission prompts. Same keys as ru.lproj. */
+"NSAudioCaptureUsageDescription" = "Mostik records the other side’s audio during a meeting to transcribe it on this Mac. Recording starts only when you press the button.";
+"NSCalendarsFullAccessUsageDescription" = "Mostik reads meeting titles and participant names to recognize them correctly in dictation and to label speakers in transcripts. Mostik itself does not send your calendar anywhere. If you connect an AI agent (Claude Code, Codex) to Mostik with a hook or MCP, the agent gets the title of the next meeting (participants only if you turn that on) and the meeting data it asks for, and sends them to its model’s cloud.";
+"NSMicrophoneUsageDescription" = "Mostik records your voice while you hold the dictation key and recognizes it on this Mac. Audio is never sent anywhere.";

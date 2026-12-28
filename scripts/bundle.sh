@@ -32,6 +32,13 @@ if [ -n "${MOSTIK_GOOGLE_CLIENT_ID:-}" ]; then
     /usr/libexec/PlistBuddy -c "Add :MostikGoogleClientSecret string $MOSTIK_GOOGLE_CLIENT_SECRET" "$APP/Contents/Info.plist"
   fi
 fi
+# Пояснения в системных запросах macOS (микрофон, звук встреч, календарь) на языке системы.
+# CFBundleDevelopmentRegion = en: без русского в системе macOS берёт английские, как и интерфейс (UIText).
+for lang in ru en; do
+  mkdir -p "$APP/Contents/Resources/$lang.lproj"
+  plutil -lint -s "$ROOT/Resources/$lang.lproj/InfoPlist.strings"
+  cp "$ROOT/Resources/$lang.lproj/InfoPlist.strings" "$APP/Contents/Resources/$lang.lproj/InfoPlist.strings"
+done
 if [ -f "$ROOT/Resources/AppIcon.icns" ]; then
   cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 fi

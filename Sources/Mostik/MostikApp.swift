@@ -145,10 +145,13 @@ final class WindowManager: NSObject, NSWindowDelegate {
     func showOnboarding() {
         guard let model else { return }
         if onboardingWindow == nil {
+            // Метка одноразовая: следующее открытие — уже обычное.
+            let relaunched = UserDefaults.standard.bool(forKey: OnboardingStart.relaunchKey)
+            UserDefaults.standard.removeObject(forKey: OnboardingStart.relaunchKey)
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: OnboardingView.size),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.title = "Mostik"
-            window.contentViewController = NSHostingController(rootView: OnboardingView(model: model).tint(Palette.accent))
+            window.contentViewController = NSHostingController(rootView: OnboardingView(model: model, relaunchedForAccess: relaunched).tint(Palette.accent))
             window.isReleasedWhenClosed = false
             window.center()
             window.delegate = self
