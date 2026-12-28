@@ -405,3 +405,23 @@ def test_manifest_has_diarization_set():
     assert set(fluid_offline.FILES) <= paths_
     assert all(len(item.sha256) == 64 for item in spec.files)
     assert 20_000_000 < spec.size < 60_000_000
+
+
+def test_previous_build_counts_as_installed(tmp_path):
+    """Прежние полные веса Parakeet движок умеет: новую сборку у таких людей не требуем."""
+    spec = next(item for item in ms.load_manifest() if item.key == "parakeet-v3")
+    old = spec.previous[0]
+    assert old.revision != spec.revision
+
+    def row() -> dict:
+        return ms.status(tmp_path, [spec])[0]
+
+    assert not row()["installed"] and row()["missing_bytes"] == spec.size
+    snapshot = ms.repo_dir(spec, tmp_path) / "snapshots" / old.revision
+    snapshot.mkdir(parents=True)
+    for name, size in old.files:
+        with (snapshot / name).open("wb") as handle:
+            handle.truncate(size)
+    assert row()["installed"] and row()["missing_bytes"] == 0
+    (snapshot / old.files[-1][0]).unlink()
+    assert not row()["installed"]

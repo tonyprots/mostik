@@ -29,8 +29,13 @@ ASR = [
     ("silero-vad", catalog.SILERO_VAD, "vad", True),
     ("gigaam-v4", catalog.GIGAAM_RUSSIAN, "ru", True),
     ("whisper-turbo", catalog.WHISPER_TURBO, "en", True),
-    ("parakeet-v3", catalog.PARAKEET_ENGLISH, "verifier-en", False),
+    ("parakeet-v3", catalog.PARAKEET, "verifier-en", False),
 ]
+# Прежняя сборка Parakeet: файлы и размеры, по которым узнаём её в кэше (ревизии на Hub больше нет).
+PREVIOUS = {"parakeet-v3": [{"revision": catalog.PARAKEET_FULL.revision, "files": [
+    {"path": "config.json", "size": 97}, {"path": "decoder_joint-model.onnx", "size": 72520893},
+    {"path": "encoder-model.onnx", "size": 41770866}, {"path": "encoder-model.onnx.data", "size": 2435420160},
+    {"path": "vocab.txt", "size": 93939}]}]}
 LLM_SKIP = {"README.md", ".gitattributes"}
 # Модели разделения по голосам: тот же отбор, что у `fluid_models.ensure` (офлайновый набор бинарника
 # и то, что проверяет `fluid_models.ready`), из каталога FluidAudio, а не из кэша HF.
@@ -114,7 +119,8 @@ def main() -> int:
             return 1
         files = files_of(snap, allow_patterns(entry))
         models.append({"key": key, "label": entry.label, "repo": entry.repo, "revision": entry.revision,
-                       "purpose": purpose, "required": required, "files": files})
+                       "purpose": purpose, "required": required,
+                       **({"previous": PREVIOUS[key]} if key in PREVIOUS else {}), "files": files})
     llm = llm_mlx.MODELS[llm_mlx.DEFAULT_MODEL]
     snap = llm_mlx.model_path(llm.repo, args.hub)
     if snap is None:

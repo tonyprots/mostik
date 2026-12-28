@@ -59,6 +59,8 @@ def is_cached(entry: catalog.ModelEntry) -> bool:
     """Есть ли в кэше снапшот закреплённой ревизии (или хоть какой-то)."""
     if not entry.cache_dir:
         return False
+    if entry.model == catalog.PARAKEET.model:
+        return catalog.parakeet_ready(entry)  # полные веса и int8 — в одном репозитории
     snapshots = catalog.hf_cache_dir() / entry.cache_dir / "snapshots"
     if not snapshots.is_dir():
         return False
@@ -315,5 +317,5 @@ class ModelPool:
 
 
 def cached_models() -> dict[str, bool]:
-    entries = (catalog.SILERO_VAD, catalog.GIGAAM_RUSSIAN, catalog.PARAKEET_ENGLISH, catalog.WHISPER_TURBO)
+    entries = (catalog.SILERO_VAD, catalog.GIGAAM_RUSSIAN, catalog.parakeet_entry(), catalog.WHISPER_TURBO)
     return {entry.label: is_cached(entry) for entry in entries}

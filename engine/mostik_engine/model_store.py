@@ -69,6 +69,12 @@ class ModelFile:
 
 
 @dataclass(frozen=True)
+class PreviousBuild:
+    revision: str
+    files: tuple[tuple[str, int], ...]
+
+
+@dataclass(frozen=True)
 class ModelSpec:
     key: str
     label: str
@@ -79,6 +85,8 @@ class ModelSpec:
     files: tuple[ModelFile, ...]
     # "hub" — кэш Hugging Face; "fluidaudio" — каталог моделей FluidAudio (`fluid_root`).
     install: str = "hub"
+    # Прежние сборки той же модели, которые движок тоже умеет: стоит такая — новую не требуем.
+    previous: tuple["PreviousBuild", ...] = ()
 
     @property
     def size(self) -> int:
@@ -97,9 +105,11 @@ def load_manifest(path: Path | None = None) -> list[ModelSpec]:
     for item in raw["models"]:
         files = tuple(ModelFile(f["path"], int(f["size"]), f["sha256"].lower(), f.get("blob_id", ""),
                                 bool(f.get("lfs"))) for f in item["files"])
+        previous = tuple(PreviousBuild(old["revision"], tuple((f["path"], int(f["size"])) for f in old["files"]))
+                         for old in item.get("previous", ()))
         specs.append(ModelSpec(item["key"], item["label"], item["repo"], item["revision"],
                                item.get("purpose", ""), bool(item.get("required")), files,
-                               item.get("install", "hub")))
+                               item.get("install", "hub"), previous))
     return specs
 
 
@@ -182,6 +192,13 @@ def missing_files(spec: ModelSpec, hub: Path, fluid: Path | None = None) -> list
     return [item for item in spec.files if not _present(snap / item.path, item.size)]
 
 
+def previous_installed(spec: ModelSpec, hub: Path) -> bool:
+    """Стоит ли целиком прежняя сборка модели (`previous` манифеста)."""
+    snapshots = repo_dir(spec, hub) / "snapshots"
+    return any(all(_present(snapshots / old.revision / path, size) for path, size in old.files)
+               for old in spec.previous)
+
+
 def status(hub: Path | None = None, specs: Iterable[ModelSpec] | None = None,
            fluid: Path | None = None) -> list[dict]:
     """Что стоит и чего не хватает; без сети и без чтения весов (только размеры)."""
@@ -189,6 +206,8 @@ def status(hub: Path | None = None, specs: Iterable[ModelSpec] | None = None,
     out = []
     for spec in specs if specs is not None else load_manifest():
         missing = missing_files(spec, hub, fluid)
+        if missing and previous_installed(spec, hub):
+            missing = []
         partial = 0
         for item in missing:
             part = target_dir(spec, hub, fluid) / (item.path + ".part")

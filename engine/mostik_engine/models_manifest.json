@@ -1,5 +1,5 @@
 {
- "version": 3,
+ "version": 4,
  "models": [
   {
    "key": "silero-vad",
@@ -154,35 +154,55 @@
    "key": "parakeet-v3",
    "label": "Parakeet TDT 0.6B v3",
    "repo": "istupakov/parakeet-tdt-0.6b-v3-onnx",
-   "revision": "8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce",
+   "revision": "14bad591109f9512ad41f964d38c55b3c5d4a67e",
    "purpose": "verifier-en",
    "required": false,
+   "previous": [
+    {
+     "revision": "8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce",
+     "files": [
+      {
+       "path": "config.json",
+       "size": 97
+      },
+      {
+       "path": "decoder_joint-model.onnx",
+       "size": 72520893
+      },
+      {
+       "path": "encoder-model.onnx",
+       "size": 41770866
+      },
+      {
+       "path": "encoder-model.onnx.data",
+       "size": 2435420160
+      },
+      {
+       "path": "vocab.txt",
+       "size": 93939
+      }
+     ]
+    }
+   ],
    "files": [
     {
      "path": "config.json",
-     "size": 97,
-     "sha256": "666903c76b9798caf2c210afd4f6cd60b08a8dbf9800ec8d7a3bc0d2148ac466",
-     "blob_id": "02a773005666393de591dfd55230b778da1653d8"
+     "size": 221,
+     "sha256": "eaab520009b972fb278a2ecdadb80661031aac7d14cda8b23b6a89eefe1ddd1c",
+     "blob_id": "86a63446577fcf0b79dcba115f2823c36c0e5ceb"
     },
     {
-     "path": "decoder_joint-model.onnx",
-     "size": 72520893,
-     "sha256": "e978ddf6688527182c10fde2eb4b83068421648985ef23f7a86be732be8706c1",
-     "blob_id": "2bf979877f435dd1c7101dcd284b5c2f8f96ba59",
+     "path": "decoder_joint-model.int8.onnx",
+     "size": 23543873,
+     "sha256": "4a4a463225c6fb65618ce2d26b4a38e825a372a170b7dcbc1cd23a3e6d6dc5b0",
+     "blob_id": "143b2dec3b35d41a3f109023ecd5e216b972a057",
      "lfs": true
     },
     {
-     "path": "encoder-model.onnx",
-     "size": 41770866,
-     "sha256": "98a74b21b4cc0017c1e7030319a4a96f4a9506e50f0708f3a516d02a77c96bb1",
-     "blob_id": "ddee653804b6de146c6ef9bc3477cbe0c21b9786",
-     "lfs": true
-    },
-    {
-     "path": "encoder-model.onnx.data",
-     "size": 2435420160,
-     "sha256": "9a22d372c51455c34f13405da2520baefb7125bd16981397561423ed32d24f36",
-     "blob_id": "8cf944dd1b9cf1fc21deebe73298153ce9049f5c",
+     "path": "encoder-model.int8.onnx",
+     "size": 636386400,
+     "sha256": "9aae7296cc0207f48dab8f983a8a359ec21cf7bdc224d0e70af1a817681cc441",
+     "blob_id": "fe07f9f126a0d7b1301070ee0b15e71e2a87494b",
      "lfs": true
     },
     {

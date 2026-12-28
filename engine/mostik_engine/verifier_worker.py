@@ -67,7 +67,7 @@ class _Parakeet:
         from audio_transcription.weights import fetch
 
         force_hub_offline()
-        entry = catalog.PARAKEET_ENGLISH
+        entry = catalog.parakeet_entry()
         self.model = onnx_asr.load_model(
             entry.model, fetch(entry).path, quantization=entry.quantization, providers=["CPUExecutionProvider"]
         )

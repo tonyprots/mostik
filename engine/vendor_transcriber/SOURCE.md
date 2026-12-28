@@ -46,6 +46,9 @@
 - Другие языки (2026-12-28): в `fillers.py` у `strip_fillers` и `fix_punctuation_spacing` для языков, кроме
   русского и английского, снимаются только звуки, которые не бывают словами, а тире и кавычки не трогаются.
   Тесты — `engine/tests/test_languages.py`.
+- Parakeet int8 (2026-12-28): в `catalog.py` запись `PARAKEET_ENGLISH` заменена на `PARAKEET` (int8, новая ревизия:
+  прежней на Hugging Face больше нет), прежние полные веса — `PARAKEET_FULL`; `parakeet_ready` и `parakeet_entry`
+  выбирают то, что стоит; `routing.py` берёт `parakeet_entry`. Тесты — `engine/tests/test_languages.py`.
 
 ## Как обновить
 
