@@ -648,26 +648,7 @@ final class AppController {
             if case .object(let diarization)? = hello["diarization"] {
                 upkeep.diarizationAvailable = diarization["available"]?.boolValue
             }
-            if case .object(let backends)? = hello["polish"] {
-                var available: [String: Bool] = [:]
-                var reasons: [String: String] = [:]
-                for (name, value) in backends {
-                    if case .object(let status) = value {
-                        available[name] = status["available"]?.boolValue ?? false
-                        reasons[name] = status["reason"]?.stringValue
-                    }
-                }
-                model.polishAvailable = available
-                model.polishReasons = reasons
-                if case .object(let cloud)? = backends["claude"] {
-                    var found: [String: String] = [:]
-                    if case .object(let map)? = cloud["found"] {
-                        for (name, value) in map { found[name] = value.stringValue }
-                    }
-                    model.polishCLIFound = found
-                    model.polishCLIUsing = cloud["using"]?.stringValue
-                }
-            }
+            applyPolishStatus(hello)
         } catch {
             guard current() else { return }
             handshakeFailed(error, message: error.localizedDescription, retry: true)
@@ -791,6 +772,30 @@ final class AppController {
             return
         }
         applyLatePolish(id, text, polished: polished, status: status)
+    }
+
+    /// Что из причёсывания готово на этом Mac: ответ `hello` — в модель.
+    private func applyPolishStatus(_ hello: [String: JSONValue]) {
+        if case .object(let backends)? = hello["polish"] {
+            var available: [String: Bool] = [:]
+            var reasons: [String: String] = [:]
+            for (name, value) in backends {
+                if case .object(let status) = value {
+                    available[name] = status["available"]?.boolValue ?? false
+                    reasons[name] = status["reason"]?.stringValue
+                }
+            }
+            model.polishAvailable = available
+            model.polishReasons = reasons
+            if case .object(let cloud)? = backends["claude"] {
+                var found: [String: String] = [:]
+                if case .object(let map)? = cloud["found"] {
+                    for (name, value) in map { found[name] = value.stringValue }
+                }
+                model.polishCLIFound = found
+                model.polishCLIUsing = cloud["using"]?.stringValue
+            }
+        }
     }
 
     private func applyLatePolish(_ id: String, _ text: String, polished: Bool, status: String?) {
@@ -3107,6 +3112,10 @@ final class AppController {
             guard let self else { throw CancellationError() }
             try await self.engine.remember(heard: heard, canonical: canonical)
             await self.reloadGlossary()
+        }
+        model.onCheckPolish = { [weak self] in
+            guard let self, let hello = try? await self.engine.hello(polishCLI: self.model.settings.polish.cli.rawValue) else { return }
+            self.applyPolishStatus(hello)
         }
         model.onForget = { [weak self] item in
             guard let self else { return }

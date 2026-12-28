@@ -1032,7 +1032,8 @@ struct PrivacyLedger: View {
 struct KeyPicker: View {
     @Binding var selection: String
 
-    private static let capSize: CGFloat = 40
+    /// Меньше — и подпись «правый» упирается в обводку выбранной клавиши.
+    private static let capSize: CGFloat = 48
 
     private var keys: [(id: String, symbol: String, caption: String?, spoken: String)] {
         [("rightOption", "⌥", L("правый", "right"), L("правый Option", "right Option")),
@@ -1053,7 +1054,7 @@ struct KeyPicker: View {
                                 .offset(y: on ? 2 : 0)
                                 .opacity(on ? 1 : 0)
                         }
-                        .padding(.vertical, 3)  // нижняя губа клавиши и зона нажатия 46 pt
+                        .padding(.vertical, 3)  // нижняя губа клавиши и зона нажатия 54 pt
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

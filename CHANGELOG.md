@@ -6,7 +6,9 @@ English summary follows each release.
 ## Не выпущено
 
 ### Первый запуск
-- У строки «Вставка текста» больше нет надписи «Ещё не спрашивали»: отдельно macOS об этом не спрашивает, вставка включается вместе с Универсальным доступом.
+- На шаге «Универсальный доступ» одна кнопка: клавиша записи и вставка текста включаются вместе.
+- На шаге «Сводки и чистый текст» видно, готов ли Claude Code или Codex. Если нет, Мостик говорит, что сделать, а «Проверить» обновляет ответ без перезапуска.
+- «Запись экрана» включается кнопкой «Разрешить», а подпись «правый» больше не упирается в край клавиши.
 - Перед перезапуском ради Универсального доступа Мостик пару секунд показывает, что окно закроется и вернётся на это же место.
 - «Дальше» на первом шаге становится главной кнопкой, только когда модель распознавания скачана или уже скачивается: без неё диктовка не работает.
 - У «Звука собеседников» нет кнопки «Открыть»: она вела в список, где Мостика ещё нет. macOS спросит сама при первой записи встречи.
@@ -15,7 +17,7 @@ English summary follows each release.
 ### Настройки
 - «Второе распознавание терминов» говорит, если вторая модель не скачана: раньше переключатель был включён, но ничего не делал.
 
-English: In setup, the “Pasting text” row no longer says “Not asked yet”: it comes on together with Accessibility. Before relaunching for Accessibility, Mostik says for a couple of seconds that the window will close and come back. Next becomes the main button on step 1 only once the speech model is downloaded or downloading. “Other side’s audio” no longer has an Open button that led to a list without Mostik in it. While the model downloads, the check shows a download icon instead of a red cross. Settings now say when “Second pass for terms” has no model to work with.
+English: Setup now has a single button for Accessibility, which covers both the record key and pasting. The summaries step shows whether Claude Code or Codex is ready, says what to do if not, and Check refreshes the answer without a relaunch. Before relaunching for Accessibility, Mostik says for a couple of seconds that the window will close and come back. Next becomes the main button on step 1 only once the speech model is downloaded or downloading. “Other side’s audio” no longer has an Open button that led to a list without Mostik in it. While the model downloads, the check shows a download icon instead of a red cross. Settings now say when “Second pass for terms” has no model to work with.
 
 ## 0.1.16 — 2026-12-28
 

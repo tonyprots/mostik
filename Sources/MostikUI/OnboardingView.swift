@@ -180,37 +180,80 @@ public struct OnboardingView: View {
         .padding(.horizontal, DS.Space.m)
     }
 
+    /// Одно действие на шаг: Универсальный доступ даёт и клавишу, и вставку, поэтому кнопка общая,
+    /// а две строки говорят, зачем он нужен.
     private var accessibility: some View {
         let p = model.permissions
         let returned = accessJustGranted && p.accessibility && p.postEvents
         let relaunching = p.accessibility && !p.postEvents
-        // Отдельного запроса на вставку у macOS нет: она включается вместе с Универсальным доступом.
-        let pasteState: PermissionRow.State = p.postEvents ? .granted : (p.accessibility ? .relaunch : .follows)
-        return stepBody(
-            art: AnyView(KeyCap(symbol: HUDHint.keySymbol(model.settings.holdKey), caption: HoldKeyCap.caption(model.settings.holdKey), size: 60).accessibilityHidden(true)),
-            title: returned || relaunching ? L("Доступ получен", "Access granted") : L("Универсальный доступ", "Accessibility"),
-            text: relaunching
-                ? L("Перезапускаю Mostik, чтобы доступ заработал. Окно закроется на пару секунд и вернётся сюда же.",
-                    "Relaunching Mostik so the access takes effect. This window closes for a couple of seconds and comes back here.")
-                : returned
-                ? L("Mostik перезапустился, чтобы доступ заработал. Можно идти дальше.",
-                    "Mostik relaunched so the access could take effect. You can go on.")
-                : L("Без этого доступа Mostik заметит \(HoldKeys.name(model.settings.holdKey)) только в своём окне. Включите Mostik в списке в Системных настройках: он сам перезапустится и вернётся на этот шаг.",
-                    "Without it, Mostik notices \(HoldKeys.name(model.settings.holdKey)) only in its own window. Turn Mostik on in the list in System Settings: it relaunches itself and comes back to this step."),
-            rows: [
-                PermissionRow(title: L("Универсальный доступ", "Accessibility"),
-                              state: p.accessibility ? .granted : pending(.accessibility),
-                              hint: L("Клавиша записи в любом приложении.", "The record key in any app."),
-                              button: p.accessibility ? nil : (L("Открыть настройки", "Open Settings"), { request(.accessibility) })),
-                PermissionRow(title: L("Вставка текста", "Pasting text"),
-                              state: pasteState,
-                              hint: pasteState == .relaunch
-                                ? L("macOS включит после перезапуска Mostik — он перезапустится сам.",
-                                    "macOS applies it after Mostik relaunches — it relaunches on its own.")
-                                : L("Текст встаёт туда, где курсор. Включится вместе с Универсальным доступом.",
-                                    "Text lands at your cursor. Comes on together with Accessibility.")),
-            ]
-        )
+        return VStack(spacing: DS.Space.l) {
+            header(art: AnyView(KeyCap(symbol: HUDHint.keySymbol(model.settings.holdKey), caption: HoldKeyCap.caption(model.settings.holdKey), size: 60).accessibilityHidden(true)),
+                   title: returned || relaunching ? L("Доступ получен", "Access granted") : L("Универсальный доступ", "Accessibility"),
+                   text: relaunching
+                       ? L("Перезапускаю Mostik, чтобы доступ заработал. Окно закроется на пару секунд и вернётся сюда же.",
+                           "Relaunching Mostik so the access takes effect. This window closes for a couple of seconds and comes back here.")
+                       : returned
+                       ? L("Mostik перезапустился, чтобы доступ заработал. Можно идти дальше.",
+                           "Mostik relaunched so the access could take effect. You can go on.")
+                       : L("Включите Mostik в списке в Системных настройках. Он сам перезапустится и вернётся на этот шаг.",
+                           "Turn Mostik on in the list in System Settings. It relaunches itself and comes back to this step."))
+            VStack(spacing: 0) {
+                benefitRow("keyboard", L("Клавиша записи", "Record key"),
+                           L("\(HoldKeys.name(model.settings.holdKey)) работает в любом приложении.",
+                             "\(HoldKeys.name(model.settings.holdKey)) works in any app."))
+                Hairline()
+                benefitRow("character.cursor.ibeam", L("Вставка текста", "Pasting text"),
+                           L("Текст встаёт туда, где курсор.", "Text lands at your cursor."))
+                Hairline()
+                accessAction(relaunching: relaunching)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, DS.Space.m)
+            }
+            .padding(.horizontal, DS.Space.m)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous).strokeBorder(Palette.edge))
+        }
+    }
+
+    /// Низ карточки шага 2: кнопка, пока доступа нет, и статус, когда он есть.
+    @ViewBuilder private func accessAction(relaunching: Bool) -> some View {
+        if relaunching {
+            Label(L("Перезапускаю…", "Relaunching…"), systemImage: "arrow.clockwise.circle")
+                .font(TType.callout).foregroundStyle(Palette.inkSecondary)
+        } else if model.permissions.accessibility {
+            Label(L("Разрешено", "Allowed"), systemImage: "checkmark.circle.fill")
+                .font(TType.bodyStrong).foregroundStyle(Palette.accent)
+        } else {
+            VStack(spacing: DS.Space.xs) {
+                Button(L("Открыть настройки", "Open Settings")) { request(.accessibility) }
+                    .buttonStyle(.mostik(.primary, large: true))
+                if asked.contains(.accessibility) {
+                    Text(L("Пока не включено. Найдите в списке Mostik и включите переключатель.",
+                           "Not on yet. Find Mostik in the list and turn its switch on."))
+                        .font(TType.callout).foregroundStyle(Palette.inkSecondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func benefitRow(_ symbol: String, _ title: String, _ text: String) -> some View {
+        HStack(spacing: DS.Space.s) {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .regular))
+                .foregroundStyle(Palette.accent)
+                .frame(width: 26)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(TType.bodyStrong).foregroundStyle(Palette.ink)
+                Text(text).font(TType.callout).foregroundStyle(Palette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, DS.Space.s)
+        .accessibilityElement(children: .combine)
     }
 
     private var meetings: some View {
@@ -237,7 +280,9 @@ public struct OnboardingView: View {
                                                 "For speaker names from Telemost tiles and the Zoom speaker frame, and for meeting slides.")
                                           + (p.screenCapture ? "" : L(" macOS попросит перезапустить Mostik, не компьютер.",
                                                                       " macOS will ask to relaunch Mostik, not your Mac.")),
-                                        button: p.screenCapture ? nil : (L("Открыть", "Open"), { request(.screenCapture) })))
+                                        button: p.screenCapture ? nil
+                                          : (asked.contains(.screenCapture) ? L("Открыть настройки", "Open Settings") : L("Разрешить", "Allow"),
+                                             { request(.screenCapture) })))
             }
             .padding(.horizontal, DS.Space.m)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
@@ -289,7 +334,7 @@ public struct OnboardingView: View {
                 } else if practiced {
                     HStack(spacing: DS.Space.m) {
                         Label {
-                            Text(L("Получилось", "It worked"))
+                            Text(L("Так же будет в любом приложении", "It works the same in any app"))
                         } icon: {
                             LivelyMostikGlyph(bars: Palette.accent, caret: Palette.accent).frame(width: 15, height: 15)
                         }
@@ -434,8 +479,7 @@ public struct OnboardingView: View {
 
     struct PermissionRow {
         /// `notAsked` — ещё не просили (нейтрально), `denied` — просили и не дали.
-        /// `follows` — своего запроса нет, включится вместе с соседней строкой: статус текстом не нужен.
-        enum State { case granted, ready, notAsked, denied, relaunch, follows, later, optional, downloading, checking }
+        enum State { case granted, ready, notAsked, denied, later, optional, downloading, checking }
         var title: String
         var state: State
         var hint: String
@@ -506,11 +550,10 @@ public struct OnboardingView: View {
         case .granted, .ready: "checkmark.circle.fill"
         case .notAsked: "circle.dashed"
         case .denied: "exclamationmark.circle"
-        case .relaunch: "arrow.clockwise.circle"
         case .later: "clock"
         case .optional: "circle.dashed"
         case .downloading: "arrow.down.circle"
-        case .checking, .follows: "circle.dashed"
+        case .checking: "circle.dashed"
         }
         return Image(systemName: name)
             .font(.system(size: 15, weight: .regular))
@@ -525,11 +568,10 @@ public struct OnboardingView: View {
         case .ready: L("Готово", "Ready")
         case .notAsked: L("Ещё не спрашивали", "Not asked yet")
         case .denied: L("Не разрешено", "Not allowed")
-        case .relaunch: L("После перезапуска", "After relaunch")
         case .later: L("Спросят позже", "Asked later")
         case .optional: L("Можно позже", "Can wait")
         case .downloading: L("Скачивается", "Downloading")
-        case .checking, .follows: ""
+        case .checking: ""
         }
     }
 

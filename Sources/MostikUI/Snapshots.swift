@@ -375,6 +375,9 @@ public enum Snapshots {
         noCLI.models.rows = split.models.rows
         noCLI.polishAvailable = ["claude": false]
         write(OnboardingView(model: noCLI, step: 3), "onboarding-4-no-cli", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
+        // Claude Code стоит, но вход не выполнен.
+        noCLI.polishReasons = ["claude": "login"]
+        write(OnboardingView(model: noCLI, step: 3), "onboarding-4-login", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
         // Доступ выдан на ходу: вставка включится после перезапуска.
         let relaunch = demoModel()
         relaunch.permissions = AppModel.Permissions(microphone: true, accessibility: true, postEvents: false)
