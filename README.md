@@ -38,7 +38,7 @@ curl -fsSL https://tonyprots.github.io/mostik/install.sh | bash
 ```
 
 On first launch, grant the requested permissions and download a speech model. Open a text field, hold the right
-⌥, speak and release it. Mostik finishes processing and inserts the text. Rechecking and optional polishing can
+⌥, speak and release it. Mostik finishes processing and inserts the text. Optional polishing and rechecking can
 take additional time.
 
 [Manual installation and permissions](#install) · [Model sizes](#requirements) · [Privacy](#privacy)
@@ -48,9 +48,9 @@ take additional time.
 Typing is slow, and voice is faster. But ordinary dictation trips on the words that matter most: a colleague's
 name, a project, a term from your code. You end up fixing them by hand.
 
-Mostik is dictation for macOS built to get those words right. A second model checks the first one and marks the
-words they disagree on instead of guessing silently. A glossary learns your names, projects and terms, and, for developers, the
-identifiers of the repository you have open. The same app records your calls, with you and the other side on
+Mostik is dictation for macOS built to get those words right. A glossary learns your names, projects and terms, and, for developers, the
+identifiers of the repository you have open. If you like, download a second model: it checks the first one and marks the
+words they disagree on. The same app records your calls, with you and the other side on
 separate tracks, and gives you a transcript with speakers. Styles, translation and voice commands let you set it up
 your way. Recognition runs on the Mac: your audio never leaves it.
 
@@ -61,9 +61,9 @@ your way. Recognition runs on the Mac: your audio never leaves it.
 <img src="docs/images/en/main-dictation.png" width="880" alt="Mostik Dictation tab: a dictated prompt for Claude Code with parakeet_tdt and warm_mic highlighted, and an Unsure words card offering Dismiss or Remember for each">
 
 - **Recognised while you talk.** Mostik transcribes your speech in short windows as you go. After you release the
-  key, it finishes rechecking the transcript and, if enabled, polishing it before pasting.
-- **A second model checks the first.** A second model in its own process (Whisper Turbo for Russian, Parakeet
-  TDT v3 for English) rechecks what the main model heard. Where the two disagree, the word is marked in the history: **Remember** fixes it and adds it to your
+  key, it finishes the text, rechecking it if you downloaded a second model and polishing it if you turned that on, and pastes it.
+- **An optional second model.** It is a separate download in Settings → Privacy & Data → Advanced. In its own process (Whisper Turbo for Russian, Parakeet
+  TDT v3 for English) it rechecks what the main model heard. Where the two disagree, the word is marked in the history: **Remember** fixes it and adds it to your
   glossary, **Dismiss** stops Mostik from suggesting that pair again.
 - **Speech rules.** Say "new paragraph", "new line" or "scratch that", and Mostik breaks the line or removes the
   last sentence. These work even with polishing off. "First, second" can become a list and spoken numbers digits,
@@ -275,7 +275,7 @@ Mostik is not the only good way to dictate on a Mac. Pick by what you need:
 - **Local Whisper-based apps** such as Handy keep recognition on the Mac, like Mostik. Mostik can import Handy's
   words too.
 
-What Mostik focuses on: dictation that checks itself with a second model, a glossary that learns your names,
+What Mostik focuses on: a glossary that learns your names,
 projects and code terms, meeting recording on separate tracks with speakers and summaries, settings per app, and a
 CLI and MCP server so your agent can use all of it. It is free and MIT-licensed.
 
