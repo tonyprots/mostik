@@ -155,7 +155,7 @@
    "label": "Parakeet TDT 0.6B v3",
    "repo": "istupakov/parakeet-tdt-0.6b-v3-onnx",
    "revision": "14bad591109f9512ad41f964d38c55b3c5d4a67e",
-   "purpose": "verifier-en",
+   "purpose": "eu",
    "required": false,
    "previous": [
     {

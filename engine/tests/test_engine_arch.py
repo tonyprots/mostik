@@ -315,12 +315,13 @@ def test_big_mac_keeps_pool(tmp_path, monkeypatch):
 
 
 def test_model_pool_unload_all_drops_everything():
-    from mostik_engine.models import ModelPool
+    from mostik_engine.models import ModelPool, _slot
 
     pool = ModelPool()
-    pool._primary["ru"] = object()
+    pool._primary[_slot("ru")] = object()
     pool._vad = object()
-    pool._used.update({"ru": time.monotonic(), "vad": time.monotonic()})
+    pool._used.update({_slot("ru"): time.monotonic(), "vad": time.monotonic()})
+    assert pool.has_primary("ru")
     pool.unload_all()
     assert not pool.has_primary("ru") and pool._vad is None
 

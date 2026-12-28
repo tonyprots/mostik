@@ -52,24 +52,47 @@ def hub(tmp_path, monkeypatch) -> Path:
     return tmp_path / "hub"
 
 
-def test_english_is_checked_by_whichever_parakeet_is_installed(hub):
-    assert language_route("en").verifier == catalog.PARAKEET.spec
-    _install(hub, catalog.PARAKEET_FULL)
-    assert language_route("en").verifier == catalog.PARAKEET_FULL.spec
+def test_app_and_engine_agree_on_parakeet_languages():
+    line = re.search(r"static let parakeet: Set<String> = \[(.*)\]", SWIFT.read_text(encoding="utf-8"))
+    assert set(re.findall(r'"([a-z]{2})"', line.group(1))) == catalog.PARAKEET_LANGUAGES
+    assert catalog.PARAKEET_LANGUAGES <= set(OTHERS)
+
+
+def test_parakeet_serves_its_languages_in_dictation_and_meetings(hub):
     _install(hub, catalog.PARAKEET)
+    _install(hub, catalog.WHISPER_TURBO)
+    for code in catalog.PARAKEET_LANGUAGES:
+        assert primary_entry(code) is catalog.PARAKEET
+        route = language_route(code)
+        assert route.primary == catalog.PARAKEET.spec and route.verifier is None
     assert language_route("en").verifier == catalog.PARAKEET.spec
 
 
-def test_whisper_serves_every_language_but_russian():
+def test_full_parakeet_installed_before_still_works(hub):
+    _install(hub, catalog.PARAKEET_FULL)
+    assert primary_entry("de") is catalog.PARAKEET_FULL
+    assert language_route("de").primary == language_route("en").verifier == catalog.PARAKEET_FULL.spec
+    _install(hub, catalog.PARAKEET)
+    assert primary_entry("de") is catalog.PARAKEET
+
+
+def test_whisper_fills_in_until_parakeet_is_downloaded(hub):
+    assert primary_entry("de") is catalog.PARAKEET, "ничего не стоит — просим Parakeet, а не Whisper"
+    _install(hub, catalog.WHISPER_TURBO)
+    assert primary_entry("de") is catalog.WHISPER_TURBO
+    assert language_route("de").primary == catalog.WHISPER_TURBO.spec
+
+
+def test_whisper_serves_the_other_languages(hub):
     assert primary_entry("ru") is catalog.GIGAAM_RUSSIAN
     assert primary_entry("eo") is None
-    for code in OTHERS:
+    for code in set(OTHERS) - catalog.PARAKEET_LANGUAGES:
         assert primary_entry(code) is catalog.WHISPER_TURBO
         assert not ModelPool.silence_safe(code)
         assert language_route(code).primary == catalog.WHISPER_TURBO.spec  # встречи — той же моделью
 
 
-def test_whisper_languages_share_one_recognizer(monkeypatch):
+def test_whisper_languages_share_one_recognizer(monkeypatch, hub):
     """Второй RemoteRecognizer над общим процессом забрал бы ответы первого."""
     import mostik_engine.models as models
 
@@ -85,8 +108,8 @@ def test_whisper_languages_share_one_recognizer(monkeypatch):
     monkeypatch.setattr(models, "RemoteRecognizer", Remote)
     monkeypatch.setattr(models, "is_cached", lambda _entry: True)
     pool = ModelPool()
-    assert pool.primary("de") is pool.primary("en") is pool.primary("ja")
-    assert len(made) == 1 and pool.has_primary("fr") and not pool.has_primary("ru")
+    assert pool.primary("uk") is pool.primary("en") is pool.primary("ja")
+    assert len(made) == 1 and pool.has_primary("tr") and not pool.has_primary("ru")
     assert pool.loaded() == [catalog.WHISPER_TURBO.label]
     assert _slot("ru") != _slot("de")
 
