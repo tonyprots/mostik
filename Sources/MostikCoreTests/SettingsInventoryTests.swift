@@ -40,7 +40,7 @@ enum SettingsInventory {
         e("Вход микрофона", "general", "MicrophoneRow"),
         e("Шумоподавление диктовки", "general", "\\.meetingLive.dictationVoiceProcessing"),
         e("Приглушать звук", "general", "\\.muteWhileRecording"),
-        e("Язык диктовки", "general", "LanguageChoice.setMain", "LanguagePicker.swift", via: "LanguageRows"),
+        e("Основной язык диктовки", "general", "LanguageChoice.setMain", "LanguagePicker.swift", via: "LanguageRows"),
         e("Запускать при входе", "general", "\\.launchAtLogin"),
         e("Второй язык", "general", "LanguageChoice.setSecond", "LanguagePicker.swift", via: "LanguageRows"),
         e("Скачать модель для языка", "general", "models.start([row.key])", "LanguagePicker.swift", via: "LanguageRows"),

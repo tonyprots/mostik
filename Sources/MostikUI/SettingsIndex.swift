@@ -25,7 +25,7 @@ struct SettingsIndex {
             Item(id: "microphone", pane: .general, title: L("Вход микрофона", "Microphone input"), keywords: "microphone микрофон input вход"),
             Item(id: "dictationVoiceProcessing", pane: .general, title: L("Шумоподавление", "Noise suppression"), keywords: "noise шум"),
             Item(id: "muteWhileRecording", pane: .general, title: L("Приглушать звук во время записи", "Mute sound while recording"), keywords: "mute music звук музыка"),
-            Item(id: "language", pane: .general, title: L("Язык диктовки", "Dictation language"), keywords: "language русский english deutsch français español язык"),
+            Item(id: "language", pane: .general, title: L("Основной язык диктовки", "Main dictation language"), keywords: "language русский english deutsch français español язык"),
             Item(id: "launchAtLogin", pane: .general, title: L("Запускать при входе в систему", "Open at login"), keywords: "login startup автозапуск вход запуск объекты входа"),
             Item(id: "autoLanguage", pane: .general, title: L("Второй язык", "Second language"), keywords: "auto detect language mixed bilingual автоопределение определять язык вперемешку два языка"),
             Item(id: "toggleShortcut", pane: .general, title: L("Начать и остановить сочетанием", "Start and stop with a shortcut"), keywords: "⌥space option space toggle сочетание", reveal: "triggers"),

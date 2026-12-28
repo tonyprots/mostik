@@ -167,7 +167,7 @@ public struct OnboardingView: View {
     /// какую модель качать, поэтому он выше кнопки «Скачать».
     private var languageLine: some View {
         HStack(spacing: DS.Space.s) {
-            Text(L("Язык диктовки", "Dictation language")).font(TType.callout).foregroundStyle(Palette.inkSecondary)
+            Text(L("Основной язык диктовки", "Main dictation language")).font(TType.callout).foregroundStyle(Palette.inkSecondary)
             Spacer(minLength: DS.Space.s)
             MainLanguagePicker(model: model)
         }

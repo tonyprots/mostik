@@ -75,7 +75,7 @@ struct MainLanguagePicker: View {
     var preferred: [String] = Locale.preferredLanguages
 
     var body: some View {
-        LanguagePicker(label: L("Язык диктовки", "Dictation language"), preferred: preferred, selection: Binding(
+        LanguagePicker(label: L("Основной язык диктовки", "Main dictation language"), preferred: preferred, selection: Binding(
             get: { model.settings.language },
             set: { code in
                 guard let code else { return }
@@ -99,7 +99,7 @@ struct LanguageRows: View {
     private var second: String? { LanguageChoice.second(model.settings, preferred: preferred) }
 
     var body: some View {
-        FormRow(title: L("Язык диктовки", "Dictation language"),
+        FormRow(title: L("Основной язык диктовки", "Main dictation language"),
                 hint: second == nil ? L("Язык, на котором вы говорите.", "The language you speak.")
                                     : L("Mostik ждёт этот язык, если не определил другой.",
                                         "Mostik expects this language unless it detects another."),
