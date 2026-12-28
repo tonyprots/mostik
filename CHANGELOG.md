@@ -12,7 +12,10 @@ English summary follows each release.
 - У «Звука собеседников» нет кнопки «Открыть»: она вела в список, где Мостика ещё нет. macOS спросит сама при первой записи встречи.
 - Пока модель скачивается, в проверке стоит значок загрузки, а не красный крестик.
 
-English: In setup, the “Pasting text” row no longer says “Not asked yet”: it comes on together with Accessibility. Before relaunching for Accessibility, Mostik says for a couple of seconds that the window will close and come back. Next becomes the main button on step 1 only once the speech model is downloaded or downloading. “Other side’s audio” no longer has an Open button that led to a list without Mostik in it. While the model downloads, the check shows a download icon instead of a red cross.
+### Настройки
+- «Второе распознавание терминов» говорит, если вторая модель не скачана: раньше переключатель был включён, но ничего не делал.
+
+English: In setup, the “Pasting text” row no longer says “Not asked yet”: it comes on together with Accessibility. Before relaunching for Accessibility, Mostik says for a couple of seconds that the window will close and come back. Next becomes the main button on step 1 only once the speech model is downloaded or downloading. “Other side’s audio” no longer has an Open button that led to a list without Mostik in it. While the model downloads, the check shows a download icon instead of a red cross. Settings now say when “Second pass for terms” has no model to work with.
 
 ## 0.1.16 — 2026-12-28
 

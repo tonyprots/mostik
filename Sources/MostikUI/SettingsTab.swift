@@ -652,10 +652,22 @@ struct SettingsTab: View {
         }
     }
 
+    /// Без второй модели переключатель включён, но ничего не делает: говорим об этом и где её скачать.
+    /// Русскую диктовку проверяет английская модель, английскую — отдельная (`verifier-en`).
+    private var verifyHint: String {
+        let purpose = model.settings.language == "ru" ? "en" : "verifier-en"
+        if let row = model.models.rows.first(where: { $0.purpose == purpose }), !row.installed {
+            let size = ModelCatalog.size(row.size, russian: L10n.isRussian)
+            return L("Пока не работает: нужна модель \(row.label), \(size). Скачать её можно ниже.",
+                     "Not working yet: it needs the \(row.label) model, \(size). You can download it below.")
+        }
+        return L("Вторая модель сверяет термины и помечает сомнительные слова. Вставка на полсекунды дольше.",
+                 "A second model checks terms and marks doubtful words. Pasting takes half a second longer.")
+    }
+
     @ViewBuilder private var advancedRows: some View {
         FormToggle(title: L("Второе распознавание терминов", "Second pass for terms"),
-                   hint: L("Вторая модель сверяет термины: меньше ошибок, на полсекунды дольше.",
-                           "A second model checks terms: fewer mistakes, half a second slower."),
+                   hint: verifyHint,
                    isOn: bind(\.verify))
         FormDivider()
         FormToggle(title: L("Держать микрофон наготове", "Keep the microphone ready"),
