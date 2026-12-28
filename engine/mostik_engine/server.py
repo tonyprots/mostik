@@ -934,6 +934,8 @@ class Engine:
     def _deliver_result(self, session: Session, result: dict, stop_at: float, command_id: Any) -> None:
         if command_id is not None:
             result["id"] = command_id
+        # Спорные места нужны только полировщику: в `final` и в историю они не попадают.
+        session.disputes = result.pop("disputes", [])
         rules = getattr(session, "rules", None)
         if rules and result.get("text"):
             # P3, V4: однозначное — по словам, до модели и без неё.
@@ -1037,12 +1039,29 @@ class Engine:
             self.emit({"event": "polished", "session": session.id, "text": polished["text"],
                        "polished": polished["polished"], "polish": polished["polish"]})
 
+    @staticmethod
+    def _choices(session: Session, backend: Any, text: str, doubts: list[dict]) -> list[tuple[str, str]]:
+        """Спорные места для полировщика, который умеет судить по смыслу (`judges_choices`).
+
+        Место, где сомнение связано со словарём, остаётся человеку: там предлагается написание из словаря,
+        а не услышанное слово. Правила речи могли изменить текст, поэтому место ищется заново.
+        """
+        if not getattr(backend, "judges_choices", False):
+            return []
+        glossary = [doubt["heard"].lower() for doubt in doubts if doubt.get("kind") in ("project", "personal")]
+        return [(heard, variant) for heard, variant in getattr(session, "disputes", None) or []
+                if text.lower().count(heard.lower()) == 1
+                and not any(heard.lower() in term or term in heard.lower() for term in glossary)]
+
     def polish_result(self, session: Session, result: dict, config: dict) -> dict:
         backend = self.polishers.get(config["backend"])
         before = result["text"]
         candidates = [*session.hotwords, *(entry.canonical for entry in session.personal),
                       *(hit.canonical for hit in getattr(session.terms, "exact", {}).values())]
-        keep = [doubt["heard"] for doubt in result.get("doubts", []) if doubt.get("heard")]
+        found = [doubt for doubt in result.get("doubts", []) if doubt.get("heard")]
+        choices = self._choices(session, backend, before, found)
+        judged = {heard for heard, _ in choices}
+        keep = [doubt["heard"] for doubt in found if doubt["heard"] not in judged]
         # Режим разработчика (V1): локальной модели — словарь проекта целиком, а не только найденное
         # в тексте: распознавание слышит термины по-русски, и в тексте их ещё нет. В облако (claude)
         # весь словарь проекта не уходит — только термины, которые уже встретились в тексте (приватность).
@@ -1051,7 +1070,7 @@ class Engine:
                       if config["style"] == "dev" else [])
         request = self._polish_request(
             config, before, session.language,
-            terms=polish_mod.pick_terms(before, candidates), keep=keep, vocabulary=vocabulary,
+            terms=polish_mod.pick_terms(before, candidates), keep=keep, choices=choices, vocabulary=vocabulary,
             context=dict(getattr(session, "polish_context", None) or {}), rules=getattr(session, "rules", None),
         )
         if config.get("stream"):
@@ -1066,9 +1085,12 @@ class Engine:
             outcome = stream.finish(before, timeout=config["timeout_s"])
         else:
             outcome = polish_mod.polish(backend, request, timeout=config["timeout_s"])
+        taken = polish_mod.taken_choices(outcome.text, choices) if outcome.polished else []
+        settled = {heard for heard, _ in taken}
         lowered = outcome.text.lower()
+        # Место, где полировщик взял слово второй модели, решено: спрашивать о нём человека незачем.
         doubts = [{**doubt, "in_text": str(doubt.get("heard", "")).lower() in lowered}
-                  for doubt in result.get("doubts", [])]
+                  for doubt in result.get("doubts", []) if doubt.get("heard") not in settled]
         timings = dict(result.get("timings") or {})
         timings["polish_ms"] = outcome.ms
         if outcome.polished:
@@ -1076,7 +1098,7 @@ class Engine:
             known = self._polish_ms.get(key)
             self._polish_ms[key] = outcome.ms if known is None else 0.7 * known + 0.3 * outcome.ms
         log(f"{session.id}: полировка {config['backend']}/{config['style']} — {outcome.status}, "
-            f"{outcome.ms:.0f} мс")
+            f"{outcome.ms:.0f} мс" + (f", спорных мест {len(choices)}, взято у второй модели {len(taken)}" if choices else ""))
         return {
             "text": outcome.text,
             "polished": outcome.polished,
@@ -1085,6 +1107,7 @@ class Engine:
             "timings": timings,
             "polish": {"backend": config["backend"], "style": config["style"], "status": outcome.status,
                        "ms": outcome.ms, **({"detail": outcome.detail} if outcome.detail else {}),
+                       **({"choices": len(choices), "choices_taken": len(taken)} if choices else {}),
                        **({"pack": config["pack"].id} if config.get("pack") else {}),
                        **({"translate": config["translate"]["to"]} if config.get("translate") else {}),
                        **({"context": sorted(request.context)} if request.context else {})},

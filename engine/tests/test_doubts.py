@@ -356,3 +356,28 @@ def test_names_already_written_by_primary_are_not_doubts():
     item = ReviewItem(0.0, 5.0, "Говорили с Гленом Гульдом, долго", "Говорили Гленном Гульдам, долго",
                       0.2, (), "r", primary_span="с Гленом Гульдом,", verifier_span="Гленном Гульдам,")
     assert select_doubts([item], TermIndex())[0] == []
+
+
+def test_disputes_hold_ordinary_words_both_models_heard():
+    """Обычное слово — не сомнение для человека, но спорное место для полировщика: решает смысл."""
+    result = run(["Мастер возился с ржавой отчилкой весь день."], ["Мастер возился с ржавой точилкой весь день."])
+    assert result.doubts == [] and result.disputes == [("отчилкой", "точилкой")]
+
+
+def test_disputes_skip_spelling_numbers_and_ambiguous_places():
+    assert run(["Ёлка стоит во дворе."], ["Елка стоит во дворе."]).disputes == []
+    assert run(["Встреча в девять утра."], ["Встреча в 9 утра."]).disputes == []
+    assert run(["Дом у леса, а дом у реки."], ["Дым у леса, а дом у реки."]).disputes == []
+    assert run(["Кот спит, и кот ест."], ["Кот спит, и код ест."]).disputes == []
+
+
+def test_disputes_never_carry_unspoken_glossary_terms():
+    """Вариант — услышанное второй моделью: полировщик бывает облачным, словарь туда не уходит."""
+    result = run(["Запусти пара кит сейчас."], ["Запусти паракит сейчас."], project_terms=["Parakeet"])
+    assert all("Parakeet" not in pair for pair in result.disputes)
+
+
+def test_disputes_respect_rejected_pairs():
+    pair = ("отчилкой", "точилкой")
+    result = run(["Возился с отчилкой весь день."], ["Возился с точилкой весь день."], rejected=rejected_keys([pair]))
+    assert result.disputes == []

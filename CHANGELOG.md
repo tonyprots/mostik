@@ -3,6 +3,13 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English summary follows each release.
 
+## Не выпущено
+
+### Причёсывание
+- Если две модели распознавания услышали разные слова, Claude или Codex выбирает верное по смыслу фразы. Нужны причёсывание через Claude/Codex и вторая модель, она скачивается в Настройках. Слова из словаря по-прежнему решаете вы.
+
+English: When the two recognition models hear different words, Claude or Codex now picks the one that fits the meaning. This needs polishing through Claude/Codex and the second model, which you download in Settings. Words from your glossary are still your call.
+
 ## 0.1.16 — 2026-12-28
 
 ### Обновления
