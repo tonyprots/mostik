@@ -63,18 +63,19 @@ class _Parakeet:
         import onnx_asr
         from . import paths  # noqa: F401
         from audio_transcription import catalog
-        from audio_transcription.backends import force_hub_offline
+        from audio_transcription.backends import clean_onnx_text, force_hub_offline
         from audio_transcription.weights import fetch
 
         force_hub_offline()
         entry = catalog.parakeet_entry()
+        self.clean = clean_onnx_text
         self.model = onnx_asr.load_model(
             entry.model, fetch(entry).path, quantization=entry.quantization, providers=["CPUExecutionProvider"]
         )
 
     def generate(self, audio: Any, **_: Any) -> Any:
         class Answer:
-            text = str(self.model.recognize(audio, sample_rate=SAMPLE_RATE))
+            text = self.clean(self.model.recognize(audio, sample_rate=SAMPLE_RATE))
 
         return Answer()
 

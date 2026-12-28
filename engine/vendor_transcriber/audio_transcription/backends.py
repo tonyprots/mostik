@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
 import time
 from importlib import import_module
@@ -177,6 +178,15 @@ def _segments(items: Iterable[Any]) -> list[Segment]:
     return result
 
 
+# Parakeet v3 изредка (около 1% немецких записей) ставит «x» вплотную к последней точке.
+_TAIL_X = re.compile(r"(?<=[^\W\d_][.!?…])x$")
+
+
+def clean_onnx_text(text: Any) -> str:
+    """Текст окна без служебного `<unk>` и лишней «x» в конце; «версия 2.x» не трогаем."""
+    return _TAIL_X.sub("", re.sub(r"\s*<unk>", "", str(text)).strip())
+
+
 class GigaAMBackend:
     def __init__(
         self,
@@ -241,9 +251,9 @@ class GigaAMBackend:
                 result = recognize_with_retry(
                     chunk,
                     lambda part: {
-                        "text": str(
+                        "text": clean_onnx_text(
                             model.recognize(chunk_waveform(part), sample_rate=SAMPLE_RATE)
-                        ).strip()
+                        )
                     },
                 )
                 text = str(result["text"])

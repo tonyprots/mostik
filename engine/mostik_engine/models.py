@@ -17,7 +17,7 @@ from . import paths  # noqa: F401 — кладёт transcriber в sys.path
 
 from audio_transcription import catalog  # noqa: E402
 from audio_transcription.audio import gain_for_vad  # noqa: E402
-from audio_transcription.backends import force_hub_offline  # noqa: E402
+from audio_transcription.backends import clean_onnx_text, force_hub_offline  # noqa: E402
 
 SAMPLE_RATE = 16_000
 PRIMARY_IDLE_S = 600.0
@@ -254,7 +254,7 @@ class ModelPool:
             # Процесс сам ставит окна в очередь; замок пула не держим, чтобы VAD не ждал.
             return model.recognize(waveform, SAMPLE_RATE, hotwords=hotwords, language=language).strip()
         with self._lock:
-            return str(model.recognize(waveform, sample_rate=SAMPLE_RATE)).strip()
+            return clean_onnx_text(model.recognize(waveform, sample_rate=SAMPLE_RATE))
 
     def speech_spans(
         self,
