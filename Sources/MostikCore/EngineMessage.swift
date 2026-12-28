@@ -170,7 +170,8 @@ public enum EngineEvent: Equatable, Sendable {
     case partial(session: String, text: String)
     case final(DictationResult)
     /// Причёсанный текст после `final` со статусом `pending` (`polish.late`); `status` — как у `final`.
-    case polished(session: String, text: String, polished: Bool, status: String?)
+    /// `doubts` — слова, что остались под вопросом после причёсывания; nil — движок их не прислал.
+    case polished(session: String, text: String, polished: Bool, status: String?, doubts: [Doubt]? = nil)
     /// `detail` — короткое имя модели расшифровки встречи («Whisper»), иначе пусто.
     case progress(task: String, stage: String, done: Int, total: Int, detail: String = "", session: String? = nil,
                   eta: TimeInterval? = nil)
@@ -223,6 +224,8 @@ public enum SafeInt {
 }
 
 public enum EngineCodec {
+    private struct LateDoubts: Decodable { var doubts: [Doubt]? }
+
     /// Строка команды для stdin движка (без перевода строки).
     public static func command(_ name: String, id: Int, fields: [String: JSONValue] = [:]) -> String {
         var object = fields
@@ -258,7 +261,8 @@ public enum EngineCodec {
                 var status: String?
                 if case .object(let info)? = object["polish"] { status = info["status"]?.stringValue }
                 return .polished(session: object["session"]?.stringValue ?? "", text: object["text"]?.stringValue ?? "",
-                                 polished: object["polished"]?.boolValue ?? false, status: status)
+                                 polished: object["polished"]?.boolValue ?? false, status: status,
+                                 doubts: (try? JSONDecoder().decode(LateDoubts.self, from: data))?.doubts)
             case "progress":
                 // По частям и с типами: одним выражением это не укладывается в предел проверки типов Xcode 26.3.
                 let task: String = object["task"]?.stringValue ?? ""

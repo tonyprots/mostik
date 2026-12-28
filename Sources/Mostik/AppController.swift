@@ -738,8 +738,8 @@ final class AppController {
                 // Не NSLog: системный журнал уезжает в sysdiagnose, а сообщение движка приходит сырым.
                 AppLog.shared.error("engine", "error \(code): \(LogLine.diagnostic(message))")
             }
-        case .polished(let sid, let text, let polished, let status):
-            latePolished(sid, text: text, polished: polished, status: status)
+        case .polished(let sid, let text, let polished, let status, let doubts):
+            latePolished(sid, text: text, polished: polished, status: status, doubts: doubts)
         case .final, .reply:
             break
         }
@@ -751,7 +751,7 @@ final class AppController {
     /// записи в историю — ждёт её здесь же.
     private struct LateFix {
         var replaceable: Bool?
-        var arrived: (text: String, polished: Bool, status: String?)?
+        var arrived: (text: String, polished: Bool, status: String?, doubts: [Doubt]?)?
     }
     private var lateFixes: [String: LateFix] = [:]
 
@@ -759,19 +759,21 @@ final class AppController {
         var fix = lateFixes[id] ?? LateFix()
         fix.replaceable = replaceable
         lateFixes[id] = fix
-        if let arrived = fix.arrived { applyLatePolish(id, arrived.text, polished: arrived.polished, status: arrived.status) }
+        if let arrived = fix.arrived {
+            applyLatePolish(id, arrived.text, polished: arrived.polished, status: arrived.status, doubts: arrived.doubts)
+        }
     }
 
-    private func latePolished(_ id: String, text: String, polished: Bool, status: String?) {
+    private func latePolished(_ id: String, text: String, polished: Bool, status: String?, doubts: [Doubt]?) {
         var fix = lateFixes[id] ?? LateFix()
         guard fix.replaceable != nil else {
-            fix.arrived = (text, polished, status)
+            fix.arrived = (text, polished, status, doubts)
             lateFixes[id] = fix
             // Сессия брошена (Esc, сбой) — записи не будет, ждать нечего.
             if session?.id != id { lateFixes[id] = nil }
             return
         }
-        applyLatePolish(id, text, polished: polished, status: status)
+        applyLatePolish(id, text, polished: polished, status: status, doubts: doubts)
     }
 
     /// Что из причёсывания готово на этом Mac: ответ `hello` — в модель.
@@ -798,7 +800,7 @@ final class AppController {
         }
     }
 
-    private func applyLatePolish(_ id: String, _ text: String, polished: Bool, status: String?) {
+    private func applyLatePolish(_ id: String, _ text: String, polished: Bool, status: String?, doubts: [Doubt]?) {
         let replaceable = lateFixes.removeValue(forKey: id)?.replaceable == true
         let ru = L10n.isRussian
         let backend = PolishBackend.claude.rawValue
@@ -821,6 +823,7 @@ final class AppController {
         // В истории — причёсанный текст, сырой остаётся в `rawText` («Вставить сырой»).
         if entry.rawText == nil { entry.rawText = entry.text }
         entry.text = polishedText
+        if let doubts { entry = DoubtResolution.settle(entry, remaining: doubts) }
         replaceEntry(entry)
         AppLog.shared.event("polish", "late done replaceable=\(replaceable)")
         guard replaceable else { return }

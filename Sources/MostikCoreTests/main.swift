@@ -41,6 +41,9 @@ do {
     let rejected = DoubtResolution.reject(entry, doubt: doubts[1])
     equal(rejected.text, entry.text, "отказ не меняет текст")
     equal(rejected.doubts, [doubts[0]], "отказ снимает только это сомнение")
+    // Причёсанный текст пришёл позже: решённое по смыслу снимается, уже решённое человеком не возвращается.
+    equal(DoubtResolution.settle(entry, remaining: [doubts[1]]).doubts, [doubts[1]], "решённое полировщиком снято")
+    equal(DoubtResolution.settle(rejected, remaining: doubts).doubts, [doubts[0]], "отклонённое человеком не вернулось")
     // Старые записи с блоком для агента: показываем текст без блока.
     equal(DoubtResolution.legacyBody("Сделай.\n\n[Слова под вопросом: «a»? Скажи, как понял.]"), "Сделай.")
     equal(DoubtResolution.legacyBody("Массив [1, 2]"), "Массив [1, 2]", "обычные скобки не блок")
@@ -369,6 +372,9 @@ do {
     equal(PolishNotice.suffix(status: "pending"), nil, "причёсанный текст в пути — не сбой")
     let late = EngineCodec.decode(line: #"{"event": "polished", "session": "s1", "text": "Причёсано.", "polished": true, "polish": {"backend": "claude", "status": "done"}}"#)
     equal(late, .polished(session: "s1", text: "Причёсано.", polished: true, status: "done"), "событие polished разбирается")
+    let settled = EngineCodec.decode(line: #"{"event": "polished", "session": "s1", "text": "Т.", "polished": true, "doubts": [{"heard": "a", "suggestion": "b"}]}"#)
+    equal(settled, .polished(session: "s1", text: "Т.", polished: true, status: nil, doubts: [Doubt(heard: "a", suggestion: "b")]),
+          "оставшиеся сомнения приходят вместе с причёсанным текстом")
     let plainClaude = PolishRequest(backend: .claude, style: .plain)
     check(PolishRequest.allowsLate(plainClaude, autoEnter: false, command: false), "вставка сразу, причёсанный — следом")
     check(!PolishRequest.allowsLate(plainClaude, autoEnter: true, command: false), "Enter сценария — ждём")

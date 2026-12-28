@@ -1042,7 +1042,9 @@ class Engine:
                         "polish": {"backend": config["backend"], "style": config["style"], "status": "failed"}}
         if not session.cancelled:
             self.emit({"event": "polished", "session": session.id, "text": polished["text"],
-                       "polished": polished["polished"], "polish": polished["polish"]})
+                       "polished": polished["polished"], "polish": polished["polish"],
+                       # Решённые по смыслу места полировщик снял — приложение снимет их и в истории.
+                       "doubts": polished.get("doubts", result.get("doubts", []))})
 
     @staticmethod
     def _choices(session: Session, backend: Any, text: str, doubts: list[dict]) -> list[tuple[str, str]]:

@@ -483,6 +483,21 @@ def test_late_polish_emits_raw_first(polish_engine):
     assert late["polished"] is True and late["text"] == "Чистый текст." and late["polish"]["status"] == "done"
 
 
+def test_late_polish_reports_settled_doubts(polish_engine):
+    """Обычная диктовка с Claude причёсывается после вставки: решённое место снимается и там."""
+    eng, sink, backend = polish_engine
+    backend.judges_choices = True
+    backend.answer = "<polished>Возился с точилкой.</polished>"
+    session = eng._new_session("ld", {"language": "ru", "polish": {"backend": "claude", "late": True}}, False)
+    session.disputes = [("отчилкой", "точилкой")]
+    doubts = [{"heard": "отчилкой", "suggestion": "точилкой", "kind": "proper"},
+              {"heard": "возился", "suggestion": "Возилов", "kind": "personal"}]
+    eng._emit_then_polish(session, {"event": "final", "session": "ld", "text": "возился с отчилкой", "doubts": doubts,
+                                    "timings": {}}, session.polish, 0.0)
+    late = sink.wait(lambda e: e.get("event") == "polished" and e.get("session") == "ld")
+    assert late["polish"]["choices_taken"] == 1 and [d["heard"] for d in late["doubts"]] == ["возился"]
+
+
 def test_late_polish_failure_still_reports(polish_engine):
     eng, sink, backend = polish_engine
 
