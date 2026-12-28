@@ -114,7 +114,7 @@ public struct MeetingClipPlan: Equatable, Sendable {
         if duration > 0 { end = min(end, duration) }
         guard end > start else { return nil }
         let stem = "\(fileClock(start))-\(fileClock(end))"
-        let en = language == "en"
+        let en = language != "ru"
         var lines = ["# \(en ? "Clip" : "Фрагмент"): \(title)", ""]
         var meta = "- \(en ? "Meeting" : "Встреча"): "
         if let date {

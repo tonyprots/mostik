@@ -38,6 +38,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from . import languages
 from . import manifest_outbox
 
 SCHEMA = "mostik.meeting"
@@ -507,7 +508,7 @@ def action_items(mode: dict[str, Any] | None) -> list[dict[str, Any]]:
     """Задачи M7 → `action_items[{assignee, task, due}]`; «группа» — исполнитель-группа."""
     if not mode:
         return []
-    language = "en" if mode.get("language") == "en" else "ru"
+    language = languages.prompt_language(mode.get("language"))
     items = []
     for task in mode.get("tasks") or []:
         if not isinstance(task, dict) or not str(task.get("text") or "").strip():
@@ -555,14 +556,14 @@ def attendee_names(manifest: dict[str, Any], transcript: dict[str, Any] | None) 
 
 def default_title(manifest: dict[str, Any], language: str = "ru") -> str:
     started = parse_iso(manifest.get("started"))
-    word = "Meeting" if language == "en" else "Встреча"
+    word = "Встреча" if languages.prompt_language(language) == "ru" else "Meeting"
     return f"{word} {started:%Y-%m-%d %H:%M}" if started else f"{word} {manifest.get('id') or ''}".strip()
 
 
 def render_meeting_md(manifest: dict[str, Any], transcript: dict[str, Any] | None,
                       notes: dict[str, Any] | None) -> str:
-    language = "en" if (manifest.get("language") == "en") else "ru"
-    en = language == "en"
+    language = languages.prompt_language(manifest.get("language"))
+    en = languages.prompt_language(language) == "en"
     mode = best_mode(notes)
     items = action_items(mode)
     decided = decisions(mode)
@@ -674,7 +675,7 @@ MARKS_HEADING = {"ru": "## Пометки", "en": "## Marks"}
 
 def render_notes_md(title: str, *, agenda: Iterable[str] = (), prep: str = "",
                     marks: Iterable[dict[str, Any]] = (), language: str = "ru") -> str:
-    en = language == "en"
+    en = languages.prompt_language(language) == "en"
     lines = [f"# {'Notes' if en else 'Заметки'}: {title}", ""]
     agenda = [" ".join(str(item).split()) for item in agenda if str(item).strip()]
     if agenda:
@@ -880,7 +881,7 @@ def after_transcript(folder: Path, payload: dict[str, Any], transcript: dict[str
     if "sensitive" in payload:
         patch["sensitive"] = bool(payload["sensitive"])
     manifest = update_manifest(folder, patch)
-    language = "en" if manifest.get("language") == "en" else "ru"
+    language = languages.prompt_language(manifest.get("language"))
     ensure_notes_md(folder, manifest.get("title") or default_title(manifest, language),
                     agenda=payload.get("agenda") or [], marks=transcript.get("marks") or [], language=language)
     # Переименовали или сняли событие, пока шла расшифровка: `meeting_retitled` тогда не нашёл
@@ -1057,7 +1058,7 @@ def migrate_folder(folder: Path) -> bool:
         write_meeting_md(folder, manifest)
         changed = True
     if transcript and transcript.get("marks") and not has_notes:
-        language = "en" if manifest.get("language") == "en" else "ru"
+        language = languages.prompt_language(manifest.get("language"))
         ensure_notes_md(folder, manifest.get("title") or default_title(manifest, language),
                         marks=transcript.get("marks") or [], language=language)
         update_manifest(folder, {})

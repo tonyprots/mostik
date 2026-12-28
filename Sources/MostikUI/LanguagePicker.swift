@@ -1,0 +1,151 @@
+import SwiftUI
+import MostikCore
+
+/// Какие языки у человека: от этого зависит, какие пункты ему показывать. Русские (Яндекс Календарь,
+/// русский голос) — тому, кто диктует по-русски или у кого macOS на русском.
+extension AppModel {
+    var usedLanguages: [String] { LanguageChoice.used(settings) }
+    var usesRussian: Bool { L10n.isRussian || usedLanguages.contains("ru") }
+    /// Правила речи, действия голосом и перепроверка терминов привязаны к словам языка.
+    var hasSpeechRules: Bool { usedLanguages.contains(where: DictationLanguages.hasSpeechRules) }
+    /// Почему такой пункт сейчас закрыт.
+    var noSpeechRulesReason: String {
+        let name = DictationLanguages.name(settings.language)
+        return L("Для этого языка пока не работает: \(name).", "Not available for this language yet: \(name).")
+    }
+
+    func changeSettings(_ change: (inout MostikSettings) -> Void) {
+        var s = settings
+        change(&s)
+        onUpdateSettings(s)
+    }
+}
+
+/// Выбор языка диктовки: сверху языки Mac и уже выбранные, ниже остальные, у каждого — своё название.
+struct LanguagePicker: View {
+    let label: String
+    /// Подпись варианта «без языка» (nil); без неё язык обязателен.
+    var none: String? = nil
+    /// Языки, которых в этом меню быть не должно.
+    var hidden: [String] = []
+    var preferred: [String] = Locale.preferredLanguages
+    @Binding var selection: String?
+    @Environment(\.mostikSnapshot) private var snapshot
+
+    var body: some View {
+        if snapshot {
+            FormMenu(options: [(selection, current)], selection: $selection, label: label)
+        } else {
+            Picker(label, selection: $selection) {
+                if let none {
+                    Text(none).tag(String?.none)
+                    Divider()
+                }
+                ForEach(first, id: \.self) { item($0) }
+                Divider()
+                ForEach(rest, id: \.self) { item($0) }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+            .frame(minHeight: DS.hit)
+        }
+    }
+
+    private func item(_ code: String) -> some View {
+        Text(DictationLanguages.name(code)).tag(String?.some(code))
+    }
+
+    private var current: String {
+        guard let selection else { return none ?? "—" }
+        return DictationLanguages.name(selection)
+    }
+
+    private var suggested: [String] {
+        DictationLanguages.suggested(chosen: [selection].compactMap { $0 }, preferred: preferred)
+    }
+
+    private var first: [String] { suggested.filter { !hidden.contains($0) } }
+    private var rest: [String] { DictationLanguages.others(except: suggested + hidden) }
+}
+
+/// Основной язык диктовки — одним меню: в Настройках и на первом запуске.
+struct MainLanguagePicker: View {
+    @ObservedObject var model: AppModel
+    var preferred: [String] = Locale.preferredLanguages
+
+    var body: some View {
+        LanguagePicker(label: L("Язык диктовки", "Dictation language"), preferred: preferred, selection: Binding(
+            get: { model.settings.language },
+            set: { code in
+                guard let code else { return }
+                model.changeSettings { LanguageChoice.setMain(code, in: &$0, preferred: preferred) }
+            }))
+    }
+}
+
+/// Группа «Язык» в Настройках: основной язык, второй и модель, если для них её ещё нет.
+struct LanguageRows: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var models: ModelsModel
+    var preferred: [String]
+
+    init(model: AppModel, preferred: [String] = Locale.preferredLanguages) {
+        self.model = model
+        self.models = model.models
+        self.preferred = preferred
+    }
+
+    private var second: String? { LanguageChoice.second(model.settings, preferred: preferred) }
+
+    var body: some View {
+        FormRow(title: L("Язык диктовки", "Dictation language"),
+                hint: second == nil ? L("Язык, на котором вы говорите.", "The language you speak.")
+                                    : L("Mostik ждёт этот язык, если не определил другой.",
+                                        "Mostik expects this language unless it detects another."),
+                details: L("Mostik распознаёт больше 50 языков. Чем реже язык, тем больше ошибок. Встречи расшифровываются на этом же языке.",
+                           "Mostik recognizes more than 50 languages. Rarer languages get more mistakes. Meetings are transcribed in the same language.")) {
+            MainLanguagePicker(model: model, preferred: preferred)
+        }
+        FormDivider()
+        FormRow(title: L("Второй язык", "Second language"),
+                hint: second == nil ? L("Выберите, если диктуете на двух языках.", "Choose one if you dictate in two languages.")
+                                    : L("Язык — по первым секундам речи; не ясно — берётся язык выше.",
+                                        "Language from the first seconds of speech; if unclear, the one above.")) {
+            LanguagePicker(label: L("Второй язык", "Second language"), none: L("Нет", "None"),
+                           hidden: [model.settings.language], preferred: preferred, selection: Binding(
+                               get: { second },
+                               set: { code in model.changeSettings { LanguageChoice.setSecond(code, in: &$0) } }))
+        }
+        if models.known {
+            ForEach(missing) { row in
+                FormDivider()
+                download(row)
+            }
+        }
+    }
+
+    /// Чего не хватает хотя бы одному из выбранных языков.
+    private var missing: [ModelRow] {
+        let languages = LanguageChoice.used(model.settings, preferred: preferred)
+        return models.rows.filter { row in
+            !row.installed && languages.contains { row.neededFor(language: $0) }
+        }
+    }
+
+    private func download(_ row: ModelRow) -> some View {
+        let size = ModelCatalog.size(row.missingBytes, russian: L10n.isRussian)
+        let progress = models.progress[row.key]
+        let hint = progress.map { "\(Int(($0.fraction * 100).rounded()))%" }
+            ?? L("Без неё Mostik не распознает выбранный язык. Скачать нужно один раз: \(size).",
+                 "Mostik needs it to recognize the language you chose. One-time download: \(size).")
+        return FormRow(title: L("Нужна модель \(row.label)", "Model needed: \(row.label)"), hint: hint) {
+            if progress != nil || models.scheduled(row.key) {
+                Text(L("Скачивается", "Downloading")).font(TType.callout).foregroundStyle(Palette.inkTertiary)
+            } else {
+                Button(L("Скачать", "Download")) { models.start([row.key]) }
+                    .buttonStyle(.mostik(.secondary, compact: true))
+            }
+        }
+    }
+}

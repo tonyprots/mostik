@@ -90,7 +90,18 @@ struct PolishExtrasSection: View {
 
     /// «Абзац и строка голосом» и «Зачеркни» — умолчания без переключателя (решение автора):
     /// работают всегда, а на виду остаются два правила, которые меняют вид текста.
-    private var rules: some View {
+    @ViewBuilder private var rules: some View {
+        if model.hasSpeechRules {
+            speechRules
+        } else {
+            FormGroup(title: L("Правила речи", "Speech rules")) {
+                FormCollapsed(title: L("Списки, числа и команды голосом", "Spoken lists, numbers and commands"),
+                              reason: model.noSpeechRulesReason)
+            }
+        }
+    }
+
+    private var speechRules: some View {
         FormGroup(title: L("Правила речи", "Speech rules"),
                   footer: L("Без модели работают команды «новый абзац», «новая строка» и «зачеркни». Чтобы поставить «ёлочки», произнесите «открой кавычки» и «закрой кавычки» отдельными фразами.",
                             "New paragraph, new line and scratch that work without a model. Say “open quote” and “close quote” as separate phrases to add quotation marks.")) {
@@ -186,7 +197,7 @@ struct PolishExtrasSection: View {
     private var modes: some View {
         FormGroup(title: L("Разовые режимы", "One-off modes")) {
             FormRow(title: L("Перевод на английский", "Translate to English"), keys: ["⌃", "⌘", "E"],
-                    hint: L("Следующая диктовка: говорите по-русски — вставится по-английски.", "Next dictation: speak Russian, get English.")) {
+                    hint: L("Говорите на своём языке — следующая диктовка вставится по-английски.", "Speak your language: the next dictation comes out in English.")) {
                 Segmented(options: [(TranslateTone.plain, L("Обычный", "Plain")), (.business, L("Деловой", "Business")),
                                     (.dev, L("Разработчик", "Developer"))],
                           selection: Binding(get: { p.translateTone }, set: { v in update { $0.translateTone = v } }))
@@ -418,8 +429,7 @@ struct ScenarioEditor: View {
                 MostikTextField(placeholder: L("Приложения: com.apple.mail, …", "Apps: com.apple.mail, …"), text: list(\.apps), monospaced: true)
                 MostikTextField(placeholder: L("сайты: mail.yandex.ru", "sites: mail.google.com"), text: list(\.hosts), monospaced: true)
             }
-            optionRow(L("Язык", "Language"), Segmented(options: [(nil, L("как везде", "default")), ("ru", "RU"), ("en", "EN")] as [(String?, String)],
-                                                        selection: $scenario.language))
+            optionRow(L("Язык", "Language"), LanguagePicker(label: L("Язык", "Language"), none: L("как везде", "default"), selection: $scenario.language))
             optionRow(L("Причёсывание", "Polish"),
                       Segmented(options: [(nil, L("как везде", "default")), (PolishBackend.off, L("как сказано", "as spoken")),
                                           (.mlx, L("локально", "local")), (.claude, "Claude/Codex")] as [(PolishBackend?, String)],

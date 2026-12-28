@@ -1,0 +1,168 @@
+"""Диктовка и встречи на любом языке списка: модель, склейка, филлеры, инструкции моделям."""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from conftest import FakePool, FakeVerifier, pcm16, tone
+from audio_transcription import catalog
+from audio_transcription.fillers import fix_punctuation_spacing, strip_fillers
+from audio_transcription.routing import language_route
+from mostik_engine import languages, meeting_ai, meeting_recipes, polish, speech_rules, voice_edit
+from mostik_engine.models import ModelPool, RemoteRecognizer, _slot, primary_entry
+from mostik_engine.personal_glossary import PersonalGlossary
+from mostik_engine.seams import join_windows
+from mostik_engine.server import Engine
+from mostik_engine.textnorm import question_language
+from mostik_engine.whisper_hint import SAMPLE_PHRASES, build_prompt
+from test_protocol import Sink
+
+OTHERS = [code for code in languages.SUPPORTED if code not in ("ru", "en")]
+SWIFT = Path(__file__).resolve().parents[2] / "Sources" / "MostikCore" / "DictationLanguages.swift"
+
+
+def test_codes_from_macos():
+    assert [languages.normalize(code) for code in ("de-DE", "nb_NO", "zh-Hans-CN", "fil-PH", "iw", "eo", None)] == [
+        "de", "no", "zh", "tl", "he", None, None]
+
+
+def test_app_and_engine_list_the_same_languages():
+    listed = re.findall(r'^\s*\("([a-z]{2})", "', SWIFT.read_text(encoding="utf-8"), re.M)
+    assert sorted(listed) == sorted(languages.SUPPORTED)
+
+
+def test_whisper_serves_every_language_but_russian():
+    assert primary_entry("ru") is catalog.GIGAAM_RUSSIAN
+    assert primary_entry("eo") is None
+    for code in OTHERS:
+        assert primary_entry(code) is catalog.WHISPER_TURBO
+        assert not ModelPool.silence_safe(code)
+        assert language_route(code).primary == catalog.WHISPER_TURBO.spec  # встречи — той же моделью
+
+
+def test_whisper_languages_share_one_recognizer(monkeypatch):
+    """Второй RemoteRecognizer над общим процессом забрал бы ответы первого."""
+    import mostik_engine.models as models
+
+    made: list[object] = []
+
+    class Remote:
+        def __init__(self, *_args, **_kwargs):
+            made.append(self)
+
+        def load(self):
+            pass
+
+    monkeypatch.setattr(models, "RemoteRecognizer", Remote)
+    monkeypatch.setattr(models, "is_cached", lambda _entry: True)
+    pool = ModelPool()
+    assert pool.primary("de") is pool.primary("en") is pool.primary("ja")
+    assert len(made) == 1 and pool.has_primary("fr") and not pool.has_primary("ru")
+    assert pool.loaded() == [catalog.WHISPER_TURBO.label]
+    assert _slot("ru") != _slot("de")
+
+
+def test_dictation_in_german_runs_without_second_model(tmp_path):
+    sink = Sink()
+    pool = FakePool()
+    pool.recognize = lambda *_args, **_kwargs: "Treffen um 8 Uhr."
+    engine = Engine(sink, pool=pool, verifier=FakeVerifier(), personal=PersonalGlossary(tmp_path / "g.yaml"))
+    session = engine._new_session("s", {"language": "de-DE"}, verify=True)
+    assert session.language == "de" and session.verifier is None
+    session.append(pcm16(tone(1.5)))
+    result = session.finish()
+    assert result["text"] == "Treffen um 8 Uhr." and result["language"] == "de" and result["verifier"] == "off" and result["doubts"] == []
+    with pytest.raises(Exception, match="не поддерживается"):
+        engine._new_session("x", {"language": "eo"}, verify=True)
+
+
+def test_real_words_are_not_fillers():
+    for code, text in (("de", "Wir treffen uns um 8 Uhr."), ("pt", "Um dia, um amigo ligou."), ("bg", "И ам, и не ам.")):
+        assert strip_fillers(text, code) == (text, 0)
+    assert strip_fillers("Hmm, wir gehen.", "de")[0] == "Wir gehen."
+    assert strip_fillers("Um, we go.", "en")[0] == "We go."
+
+
+def test_foreign_punctuation_stays():
+    assert fix_punctuation_spacing("Er sagte »Hallo« leise", "de") == "Er sagte »Hallo« leise"
+    assert fix_punctuation_spacing("好——我们走", "zh") == "好——我们走"
+    assert fix_punctuation_spacing("пункт— про", "ru") == "пункт — про"
+
+
+def test_windows_join_by_language():
+    assert join_windows(["Gracias.", "No quiero nada."], "es") == "Gracias. No quiero nada."
+    assert join_windows(["今日は晴れです。", "明日は雨です。"], "ja") == "今日は晴れです。明日は雨です。"
+    assert join_windows(["Только у Acme.", "И у Globex."], "ru") == "Только у Acme и у Globex."
+
+
+def test_speech_rules_skip_other_languages():
+    rules = {"commands": True, "scratch": True, "lists": True, "numbers": True}
+    text = "Hand one new line zwei"
+    assert speech_rules.apply(text, "de", rules) == (text, [])
+    assert polish.resolve_self_corrections("um 6 no 8", "de") == "um 6 no 8"
+    request = polish.PolishRequest("x", language="de", rules=rules)
+    assert polish.finish_text("Ich habe two hundred", request) == "Ich habe two hundred"
+
+
+@pytest.mark.parametrize("code", OTHERS)
+def test_prompts_ask_for_the_spoken_language(code):
+    name = languages.NAMES[code]
+    pack = polish.StylePack("p", "P", "Be kind")
+    prompts = [polish.system_prompt(code, "plain"), polish.pack_prompt(code, pack),
+               meeting_ai.map_system(code, "detailed"), meeting_ai.reduce_system(code, "brief")]
+    for prompt in prompts:
+        assert f"in {name}" in prompt and "Write in English." not in prompt
+        assert "расшифровк" not in prompt
+
+
+def test_russian_and_english_prompts_have_no_extra_rule():
+    for code in ("ru", "en"):
+        assert languages.localize("Write in English.", code) == "Write in English."
+        assert "Language: the source" not in polish.system_prompt(code, "plain")
+
+
+def test_translation_from_other_languages_goes_to_english_without_russian():
+    prompt = polish.translate_prompt("fr", "en")
+    assert "transcript in French" in prompt and "written English" in prompt
+    assert not re.search("[А-Яа-яЁё]", prompt)
+    assert "русск" not in polish.translate_prompt("fr", "ru")  # русский цель только у русского и английского
+    assert "Russian" in polish.translate_prompt("ru", "en")
+
+
+def test_meeting_summary_language(tmp_path):
+    def load(text: str, language=None, asked=None) -> str:
+        data = {"turns": [{"speaker": "A", "start": 0, "end": 1, "text": text}], "language": language}
+        (tmp_path / "transcript.json").write_text(json.dumps(data), encoding="utf-8")
+        return meeting_ai.load_transcript(tmp_path, asked).language
+
+    assert load("Hola a todos", "es") == "es"
+    assert load("Hola a todos", "es", "de-DE") == "de"
+    assert load("今日は", "auto") == "en"  # язык неизвестен и не русский — без русских заголовков
+    assert load("Привет всем", "auto") == "ru"
+
+
+def test_recipe_and_edit_prompts():
+    assert "Write in Spanish." in languages.localize(meeting_recipes._SYSTEM["en"], "es")
+    assert voice_edit.system_prompt("es") == voice_edit.system_prompt("en")
+
+
+def test_question_language_never_russian_for_others():
+    assert question_language("Що вирішили про бюджет і терміни?") == "en"
+    assert question_language("予算はどうなりましたか") == "en"
+    assert question_language("Что решили по бюджету?") == "ru"
+
+
+def test_hint_keeps_the_language_of_speech():
+    assert set(SAMPLE_PHRASES) <= set(languages.SUPPORTED)
+    assert build_prompt("de", ["Kubernetes"]).startswith("Kubernetes. Gut,")
+    assert build_prompt("kn", ["Kubernetes"]) is None
+    assert build_prompt(None, ["Kubernetes"]) == "Kubernetes."
+
+
+def test_warmup_without_second_model(tmp_path):
+    sink = Sink()
+    engine = Engine(sink, pool=FakePool(), verifier=FakeVerifier(), personal=PersonalGlossary(tmp_path / "g.yaml"))
+    assert not engine.verifier_allowed("es") and engine.verifier_allowed("en")

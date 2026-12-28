@@ -62,6 +62,8 @@ final class AgentVoiceController {
         // A1: выбранные голоса; удалённый из системы — заменится лучшим установленным.
         announcer.voiceRU = s.voiceRU
         announcer.voiceEN = s.voiceEN
+        announcer.languages = LanguageChoice.used(model.settings)
+        OCRLanguages.use(announcer.languages)
         if s.announce, !inbox.isListening {
             inbox.start { [weak self] event in self?.handle(event) }
         } else if !s.announce, inbox.isListening {

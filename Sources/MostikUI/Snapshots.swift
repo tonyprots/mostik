@@ -93,7 +93,7 @@ public enum Snapshots {
             ("hud-edit-listening", VoiceEditModel.Phase.listening, AppModel.HUDPhase.recording, L("сделай списком", "make it a list")),
             ("hud-edit-working", .working, .transcribing, L("Сделать списком", "Make it a list")),
             ("hud-edit-done", .done, .done(summary: L("Заменено", "Replaced"), doubts: 0, agent: false),
-             L("Перевести на английский", "Translate to Russian")),
+             L("Перевести на английский", "Translate to Spanish")),
             ("hud-edit-failed", .failed(.refused), .error(VoiceEditModel.message(.refused)), ""),
         ] {
             let model = demoModel()

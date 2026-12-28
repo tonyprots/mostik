@@ -14,7 +14,7 @@ from test_protocol import Sink, send
 
 
 def test_allowed_languages_from_mac_list():
-    assert allowed_languages(["ru-RU", "en-US", "de-DE", "en-GB", "uk"]) == ["ru", "en"]
+    assert allowed_languages(["ru-RU", "en-US", "de-DE", "en-GB", "eo"]) == ["ru", "en", "de"]
     assert allowed_languages(["en_US"]) == ["en"]
     assert allowed_languages(None) == []
 

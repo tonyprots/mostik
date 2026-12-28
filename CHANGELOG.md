@@ -3,6 +3,17 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English summary follows each release.
 
+## Не выпущено
+
+### Языки
+- Диктовать и расшифровывать встречи можно больше чем на 50 языках, а не только на русском и английском. Язык выбирается из списка в Настройках, при первом запуске и в плашке записи. На новом Mac сразу стоит язык системы.
+- Причёсывание, сводки встреч и ответы на вопросы пишутся на языке речи.
+- Вместо «Русский и английский вперемешку» — «Второй язык»: любой из списка. Если для него нужна ещё одна модель, Мостик покажет её размер и кнопку «Скачать» здесь же.
+- Модель для русского скачивается, только если вы диктуете по-русски. Русский голос и Яндекс Календарь видны тем, кто диктует по-русски или у кого macOS на русском.
+- Правила речи, действия голосом и вторая проверка терминов пока работают на русском и английском. Для других языков Настройки так и говорят.
+
+English: Dictation and meeting transcripts now work in more than 50 languages, not just Russian and English. Pick the language from a list in Settings, during setup or in the recording pill; a new Mac starts with its system language. Polished text, meeting summaries and answers come out in the language you speak. “Mixed Russian and English” is now “Second language”: any language from the list, with a Download button if it needs another model. The Russian model is downloaded only if you dictate in Russian, and Russian-only items no longer show up for everyone else. Spoken rules, voice actions and the second pass for terms work in English and Russian so far; Settings says so for other languages.
+
 ## 0.1.16 — 2026-12-28
 
 ### Обновления

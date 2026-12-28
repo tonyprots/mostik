@@ -45,7 +45,7 @@ struct MeetingsTab: View {
                             .padding(.bottom, DS.Space.xxs)
                         if model.meetings.isEmpty {
                             Text(L("Записей пока нет. Mostik предложит запись сам, когда микрофон займёт Телемост, Zoom или Meet.",
-                                   "No recordings yet. Mostik offers to record when Zoom, Meet or Telemost takes the mic."))
+                                   "No recordings yet. Mostik offers to record when Zoom, Meet or Teams takes the mic."))
                                 .font(TType.callout)
                                 .foregroundStyle(Palette.inkSecondary)
                                 .padding(DS.Space.s)

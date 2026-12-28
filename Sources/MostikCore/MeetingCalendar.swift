@@ -303,7 +303,7 @@ public enum TelemostSummary {
 /// Заметка до встречи (W2) — тот же вид, что пишет движок (`meeting_folder.render_notes_md`).
 public enum MeetingNotes {
     public static func render(title: String, agenda: [String], prep: String, language: String = "ru") -> String {
-        let en = language == "en"
+        let en = language != "ru"
         var lines = ["# \(en ? "Notes" : "Заметки"): \(title)", ""]
         if !agenda.isEmpty {
             lines += ["## \(en ? "Agenda" : "Повестка")", ""] + agenda.map { "- [ ] \($0)" } + [""]

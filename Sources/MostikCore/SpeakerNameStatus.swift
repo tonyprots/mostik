@@ -155,10 +155,10 @@ public enum SpeakerNameStatus {
     public static func checkupDetail(screenRecording: Bool, russian: Bool) -> String {
         if screenRecording {
             return russian ? "Разрешено: имена с плиток Телемоста и рамка говорящего в Zoom читаются."
-                : "Allowed: Telemost tile names and the Zoom speaker frame are read."
+                : "Allowed: names on call tiles and the Zoom speaker frame are read."
         }
         return russian
             ? "Нужно для имён на встречах: без неё не читаются плитки Телемоста и рамка говорящего в Zoom, и не сохраняются слайды. В Teams, Slack и Meet имена берутся из субтитров — включите их в звонке."
-            : "Needed for names in meetings: without it Telemost tiles and the Zoom speaker frame aren’t read, and slides aren’t saved. In Teams, Slack and Meet names come from captions — turn them on in the call."
+            : "Needed for names in meetings: without it call tiles and the Zoom speaker frame aren’t read, and slides aren’t saved. In Teams, Slack and Meet names come from captions — turn them on in the call."
     }
 }

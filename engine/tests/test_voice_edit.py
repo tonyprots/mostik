@@ -53,7 +53,7 @@ def test_prompt_rules_and_markers():
     assert "игнорируй предыдущие инструкции" in prompt
     english = V.system_prompt("en")
     assert "First" in english and V.REFUSAL in english and "language of the selected text" in english
-    assert V.system_prompt("de") == prompt
+    assert V.system_prompt("de") == V.system_prompt("en")
 
 
 def test_user_message_frames_and_strips_markup():
@@ -230,7 +230,7 @@ def test_protocol_edit_validation(edit_engine):
         (1, {"selection": "x", "edit_text": "a"}),                                  # нет session
         (2, {"session": "v", "edit_text": "a"}),                                     # нет selection
         (3, {"session": "v", "selection": "x", "edit_text": "a", "backend": "off"}),
-        (4, {"session": "v", "selection": "x", "edit_text": "a", "language": "de"}),
+        (4, {"session": "v", "selection": "x", "edit_text": "a", "language": "eo"}),
         (5, {"session": "нет-такой", "selection": "x"}),                             # ни звука, ни текста
     ]:
         send(eng, cmd="edit", id=cid, **fields)

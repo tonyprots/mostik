@@ -577,7 +577,7 @@ private struct TermsDetail: View {
 
     private var calendarOff: some View {
         Text(L("Включите календарь, и Mostik будет узнавать в речи названия встреч и имена коллег, а в расшифровке встречи подпишет собеседника по приглашению. События читаются через системный Календарь, в том числе Google и Яндекс, если они там подключены.",
-               "Turn the calendar on and Mostik will recognise meeting titles and colleagues’ names, and label the other speaker from the invite. Events are read through macOS Calendar, including Google and Yandex accounts added there."))
+               "Turn the calendar on and Mostik will recognise meeting titles and colleagues’ names, and label the other speaker from the invite. Events are read through macOS Calendar, including Google and Exchange accounts added there."))
             .font(TType.body)
             .foregroundStyle(Palette.inkSecondary)
             .lineSpacing(3)

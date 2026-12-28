@@ -70,10 +70,10 @@ func runEditLearningTests() {
 
     // MARK: L5 — язык диктовки
     do {
-        equal(LanguageChoice.normalize(["ru-RU", "en-US", "de-DE", "en_GB", "uk"]), ["ru", "en"])
+        equal(LanguageChoice.normalize(["ru-RU", "en-US", "de-DE", "en_GB", "uk", "eo", "nb-NO"]), ["ru", "en", "de", "uk", "no"])
         equal(LanguageChoice.candidates(configured: nil, preferred: ["en-US", "ru-RU"]), ["en", "ru"], "языки Mac")
         equal(LanguageChoice.candidates(configured: ["ru"], preferred: ["en-US", "ru-RU"]), ["ru"], "свой список главнее")
-        equal(LanguageChoice.candidates(configured: [], preferred: ["de-DE"]), [], "ничего поддерживаемого")
+        equal(LanguageChoice.candidates(configured: [], preferred: ["eo"]), [], "ничего поддерживаемого")
         var settings = MostikSettings()
         equal(LanguageChoice.request(settings: settings, preferred: ["ru-RU", "en-US"]), [], "по умолчанию выключено")
         settings.autoLanguage = true
@@ -84,6 +84,23 @@ func runEditLearningTests() {
         settings.autoLanguages = ["ru", "de"]
         equal(LanguageChoice.request(settings: settings, preferred: ["ru-RU", "en-US"]), [],
               "язык по умолчанию не в списке — не определяем")
+
+        // Основной и второй язык из Настроек.
+        LanguageChoice.setMain("de", in: &settings, preferred: [])
+        equal(LanguageChoice.used(settings, preferred: []), ["de"], "второго не было — и не появился")
+        LanguageChoice.setSecond("en", in: &settings)
+        equal(LanguageChoice.request(settings: settings, preferred: []), ["de", "en"])
+        LanguageChoice.setMain("en", in: &settings, preferred: [])
+        equal(LanguageChoice.used(settings, preferred: []), ["en", "de"], "основным стал второй — меняются местами")
+        LanguageChoice.setMain("fr", in: &settings, preferred: [])
+        equal(LanguageChoice.used(settings, preferred: []), ["fr", "de"], "второй остаётся")
+        LanguageChoice.setSecond(nil, in: &settings)
+        equal(LanguageChoice.used(settings, preferred: ["fr", "ru"]), ["fr"], "выключенный второй не берётся из языков Mac")
+        equal(Set(DictationLanguages.codes).count, DictationLanguages.all.count, "коды без повторов")
+        equal(DictationLanguages.suggested(chosen: ["de"], preferred: ["de-DE", "tr-TR"]), ["de", "tr", "en"])
+        check(!DictationLanguages.others(except: ["de"]).contains("de"), "язык не повторяется в меню")
+        equal(DictationLanguages.name("de"), "Deutsch")
+
         let decoded = try? JSONDecoder().decode(MostikSettings.self, from: Data("{}".utf8))
         equal(decoded?.learnFromEdits, true, "обучение на правках включено по умолчанию")
         equal(decoded?.autoLanguage, false)

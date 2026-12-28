@@ -53,11 +53,11 @@ extension Snapshots {
                   width: 1080, height: 900, dark: dark)
         }
 
-        // Настройки: автоопределение языка (L5) — языки Mac по умолчанию.
+        // Настройки: основной и второй язык диктовки (L5).
         for dark in [false, true] {
             let model = demoModel()
-            model.settings.autoLanguage = true
-            let rows = LanguageAutoRows(model: model, preferred: ["ru-RU", "en-US"])
+            LanguageChoice.setSecond(L10n.isRussian ? "en" : "de", in: &model.settings)
+            let rows = VStack(alignment: .leading, spacing: 0) { LanguageRows(model: model, preferred: []) }
                 .padding(.horizontal, DS.Space.m)
                 .background(Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous).strokeBorder(Palette.edge))

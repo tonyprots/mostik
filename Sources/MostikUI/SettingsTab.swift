@@ -82,7 +82,7 @@ struct SettingsTab: View {
                     hint: L("Введите имя так, как оно написано на вашей плитке в Zoom.",
                             "Use the spelling shown on your Zoom tile."),
                     details: L("Метка «Я» в Zoom помогает узнать вас при любом написании имени. При поиске по имени Mostik игнорирует регистр и лишние пробелы. Кириллица и латиница считаются разными написаниями. Если оставить поле пустым, Mostik может заполнить его после звонка.",
-                               "Zoom’s “Me” marker identifies your tile in either alphabet. Name matching ignores case and extra spaces. Cyrillic and Latin spellings count as different names. Leave this blank to let Mostik fill it in when it learns your name.")) {
+                               "Zoom’s “Me” marker identifies your tile whatever the spelling. Name matching ignores case and extra spaces, but the same name in two alphabets counts as two names. Leave this blank to let Mostik fill it in when it learns your name.")) {
                 MostikTextField(placeholder: namePlaceholder,
                                 text: bind(\.myName), leadingSymbol: "person")
                     .frame(width: 240)
@@ -130,13 +130,7 @@ struct SettingsTab: View {
         }
 
         FormGroup(title: L("Язык", "Language")) {
-            FormRow(title: L("Язык диктовки", "Dictation language"),
-                    hint: L("Mostik ждёт этот язык, если не определил другой.",
-                            "Mostik expects this language unless it detects another.")) {
-                Segmented(options: [("ru", "Русский"), ("en", "English")], selection: bind(\.language))
-            }
-            FormDivider()
-            LanguageAutoRows(model: model)
+            LanguageRows(model: model)
         }
 
         FormGroup(title: L("Запуск", "Startup")) {
@@ -638,7 +632,7 @@ struct SettingsTab: View {
             FormDivider()
             permissionRow(.screenCapture, L("Запись экрана", "Screen Recording"),
                           L("Имена с плиток Телемоста, рамка говорящего в Zoom, слайды со встречи.",
-                            "Names from Telemost tiles, the Zoom speaker frame, meeting slides."),
+                            "Names from the Zoom speaker frame and call tiles, meeting slides."),
                           model.permissions.screenCapture)
         }
 
@@ -647,16 +641,20 @@ struct SettingsTab: View {
                        state: ModelCatalog.summary(model.models.rows, language: model.models.language),
                        open: model.settingsReveal == SettingsRoute.advanced, grouped: false) {
             FormGroup { advancedRows }
-            ModelsSection(models: model.models)
+            ModelsSection(models: model.models, languages: model.usedLanguages)
             DoctorSection(doctor: model.doctor)
         }
     }
 
     @ViewBuilder private var advancedRows: some View {
-        FormToggle(title: L("Второе распознавание терминов", "Second pass for terms"),
-                   hint: L("Вторая модель сверяет термины: меньше ошибок, на полсекунды дольше.",
-                           "A second model checks terms: fewer mistakes, half a second slower."),
-                   isOn: bind(\.verify))
+        if model.hasSpeechRules {
+            FormToggle(title: L("Второе распознавание терминов", "Second pass for terms"),
+                       hint: L("Вторая модель сверяет термины: меньше ошибок, на полсекунды дольше.",
+                               "A second model checks terms: fewer mistakes, half a second slower."),
+                       isOn: bind(\.verify))
+        } else {
+            FormCollapsed(title: L("Второе распознавание терминов", "Second pass for terms"), reason: model.noSpeechRulesReason)
+        }
         FormDivider()
         FormToggle(title: L("Держать микрофон наготове", "Keep the microphone ready"),
                    hint: L("Первое слово не обрежется. Значок микрофона будет гореть всё время.",

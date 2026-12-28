@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import crash_report
+from . import languages
 from . import polish as polish_mod
 from . import privacy
 
@@ -90,7 +91,7 @@ def clock(seconds: float) -> str:
 def detect_language(text: str) -> str:
     cyr = len(re.findall(r"[а-яё]", text, re.I))
     lat = len(re.findall(r"[a-z]", text, re.I))
-    return "en" if lat > cyr * 2 else "ru"
+    return "en" if lat > cyr * 2 or not cyr else "ru"
 
 
 def load_transcript(folder: Path, language: str | None = None) -> Transcript:
@@ -121,8 +122,8 @@ def load_transcript(folder: Path, language: str | None = None) -> Transcript:
         for name in str(item).split(" + "):
             if name and name not in people:
                 people.append(name)
-    lang = language if language in ("ru", "en") else data.get("language")
-    if lang not in ("ru", "en"):
+    lang = languages.normalize(language) or languages.normalize(data.get("language"))
+    if lang is None:
         lang = detect_language(" ".join(turn["text"] for turn in turns[:200]))
     duration = float(data.get("duration_seconds") or (turns[-1]["end"] if turns else 0.0))
     return Transcript(turns, marks, data.get("title"), people, lang, duration)
@@ -318,10 +319,10 @@ class Style:
     layout: str = "topics"  # topics | people | protocol
 
     def text(self, language: str) -> str:
-        return (self.instructions_en if language == "en" and self.instructions_en else self.instructions).strip()
+        return (self.instructions_en if languages.prompt_language(language) == "en" and self.instructions_en else self.instructions).strip()
 
     def title(self, language: str) -> str:
-        return self.name_en if language == "en" and self.name_en else (self.name or self.template_id)
+        return self.name_en if languages.prompt_language(language) == "en" and self.name_en else (self.name or self.template_id)
 
     @classmethod
     def from_template(cls, template: Any) -> "Style":
@@ -341,7 +342,7 @@ def _template_block(lang: str, style: Style | None) -> str:
 
 def map_system(language: str, mode: str, part: tuple[int, int, str, str] | None = None,
                style: Style | None = None, inputs: bool = False) -> str:
-    lang = "en" if language == "en" else "ru"
+    lang = languages.prompt_language(language)
     style = style or DEFAULT_STYLE
     lengths = _LEN[lang][mode if mode in MODES else "detailed"]
     part_text = ""
@@ -371,21 +372,22 @@ def map_system(language: str, mode: str, part: tuple[int, int, str, str] | None 
         "",
         answer,
     ]
-    return "\n".join(blocks)
+    return languages.localize("\n".join(blocks), language)
 
 
 def reduce_system(language: str, mode: str, style: Style | None = None, inputs: bool = False) -> str:
-    lang = "en" if language == "en" else "ru"
+    lang = languages.prompt_language(language)
     style = style or DEFAULT_STYLE
     lengths = _LEN[lang][mode if mode in MODES else "detailed"]
     rule = _SECTION_RULE[lang]["people" if style.layout == "people" else "topics"]
-    return _REDUCE[lang].format(overview=lengths["overview"], points=lengths["points"], open=OPEN, close=CLOSE,
-                                section_rule=rule, template=_template_block(lang, style),
-                                inputs=_INPUTS[lang] if inputs else "")
+    prompt = _REDUCE[lang].format(overview=lengths["overview"], points=lengths["points"], open=OPEN, close=CLOSE,
+                                  section_rule=rule, template=_template_block(lang, style),
+                                  inputs=_INPUTS[lang] if inputs else "")
+    return languages.localize(prompt, language)
 
 
 def repair_system(language: str) -> str:
-    return _REPAIR["en" if language == "en" else "ru"].format(open=OPEN, close=CLOSE)
+    return _REPAIR[languages.prompt_language(language)].format(open=OPEN, close=CLOSE)
 
 
 # Рамку внутри данных вычищаем в любом написании (`</ transcript >`, `&lt;/transcript&gt;`, V2),
@@ -772,7 +774,7 @@ def build_sections(points: list[dict[str, Any]], layout: str, labels: list[str],
     """
     if not points or not any(point.get("section") for point in points):
         return []
-    lang = "en" if language == "en" else "ru"
+    lang = languages.prompt_language(language)
     shared = SHARED_SECTION[lang]
     by_label = {label.casefold(): label for label in labels}
     order: list[str] = []
@@ -810,8 +812,8 @@ _INFINITIVE_RE = re.compile(r"^[а-яё-]+(ть|ти|чь|ться|тись|чь
 
 
 def imperative_ok(text: str, language: str) -> bool:
-    """Пункт «РЕШИЛИ» начинается с глагола в неопределённой форме («Утвердить…»). Для английского не проверяем."""
-    if language == "en":
+    """Пункт «РЕШИЛИ» начинается с глагола в неопределённой форме («Утвердить…»). Для остальных языков не проверяем."""
+    if language != "ru":
         return True
     first = re.split(r"[\s,:]", text.strip(), maxsplit=1)[0]
     return bool(_INFINITIVE_RE.match(first))
@@ -1184,8 +1186,8 @@ def _describe(error: Exception) -> str:
 
 def _person(task: dict[str, Any], language: str) -> str:
     if task["assignee_kind"] == "group":
-        return GROUP["en" if language == "en" else "ru"]
-    return task["assignee"] or ("not set" if language == "en" else "не указан")
+        return GROUP[languages.prompt_language(language)]
+    return task["assignee"] or ("не указан" if languages.prompt_language(language) == "ru" else "not set")
 
 
 def render_summary(transcript: Transcript, outcome: Outcome, *, title: str | None = None,
@@ -1194,7 +1196,7 @@ def render_summary(transcript: Transcript, outcome: Outcome, *, title: str | Non
 
     Разделы — настоящие темы или люди (M17), у протокола (W8) — «СЛУШАЛИ / РЕШИЛИ» по вопросам.
     """
-    en = outcome.language == "en"
+    en = languages.prompt_language(outcome.language) == "en"
     by_id = {turn["id"]: turn for turn in transcript.turns}
 
     def refs(ids: list[int]) -> str:
@@ -1332,7 +1334,7 @@ def write_results(folder: Path, transcript: Transcript, outcome: Outcome, backen
         if variant:
             (folder / SUMMARIES_DIR).mkdir(exist_ok=True)
             summary_path = folder / SUMMARIES_DIR / f"{key}.md"
-            heading = (("Summary" if outcome.language == "en" else "Сводка") + f" «{variant_title or key}»")
+            heading = (("Сводка" if languages.prompt_language(outcome.language) == "ru" else "Summary") + f" «{variant_title or key}»")
             text = render_summary(transcript, outcome, title=title, heading=heading)
         else:
             summary_path = folder / "summary.md"
