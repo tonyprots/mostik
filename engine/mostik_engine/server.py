@@ -355,7 +355,7 @@ class Engine:
         # Правила речи (P3, V4) и контекст из приложения (P1, команда `context`).
         session.rules = speech_rules.parse_rules(payload.get("rules"))
         session.polish_context = polish_mod.clean_context(payload.get("context"))
-        self._setup_language_detection(session, payload)
+        self._setup_language_detection(session, payload, verify)
         try:
             for llm in self.polishers.values():  # фоновая генерация ждёт конца диктовки
                 hold = getattr(llm, "hold", None)
@@ -499,7 +499,7 @@ class Engine:
 
         threading.Thread(target=run, name="mostik-llm-warm", daemon=True).start()
 
-    def _setup_language_detection(self, session: Session, payload: dict) -> None:
+    def _setup_language_detection(self, session: Session, payload: dict, verify: bool) -> None:
         from .language_detect import allowed_languages
 
         languages = allowed_languages(payload.get("languages"))
@@ -511,8 +511,8 @@ class Engine:
         session.languages = languages
         session.detector = client.submit_detect
         session.detector_status = getattr(client, "status", None)
-        verify = session.verifier is not None
-
+        # `verify` — просьба приложения, а не наличие проверяющей у стартового языка: у немецкого её нет,
+        # но определившийся вторым английский проверять надо.
         def changed(current: Session) -> None:
             index, hotwords = self._terms_for(getattr(current, "project_root", None), current.language,
                                               getattr(current, "folders", None))

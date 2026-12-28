@@ -4,13 +4,11 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from conftest import FakePool, FakeVerifier, pcm16, tone
-from audio_transcription import catalog
-from audio_transcription.fillers import fix_punctuation_spacing, strip_fillers
-from audio_transcription.routing import language_route
 from mostik_engine import languages, meeting_ai, meeting_recipes, polish, speech_rules, voice_edit
 from mostik_engine.models import ModelPool, RemoteRecognizer, _slot, primary_entry
 from mostik_engine.personal_glossary import PersonalGlossary
@@ -19,6 +17,10 @@ from mostik_engine.server import Engine
 from mostik_engine.textnorm import question_language
 from mostik_engine.whisper_hint import SAMPLE_PHRASES, build_prompt
 from test_protocol import Sink
+
+from audio_transcription import catalog  # после mostik_engine: он добавляет копию transcriber в путь
+from audio_transcription.fillers import fix_punctuation_spacing, strip_fillers
+from audio_transcription.routing import language_route
 
 OTHERS = [code for code in languages.SUPPORTED if code not in ("ru", "en")]
 SWIFT = Path(__file__).resolve().parents[2] / "Sources" / "MostikCore" / "DictationLanguages.swift"
@@ -77,6 +79,26 @@ def test_dictation_in_german_runs_without_second_model(tmp_path):
     assert result["text"] == "Treffen um 8 Uhr." and result["language"] == "de" and result["verifier"] == "off" and result["doubts"] == []
     with pytest.raises(Exception, match="не поддерживается"):
         engine._new_session("x", {"language": "eo"}, verify=True)
+
+
+def test_second_language_gets_its_verifier(tmp_path):
+    engine = Engine(Sink(), pool=FakePool(), verifier=FakeVerifier(), personal=PersonalGlossary(tmp_path / "g.yaml"))
+    engine._whisper_client = lambda: SimpleNamespace(submit_detect=lambda *_args: None)
+    for wanted in (True, False):
+        session = engine._new_session("s", {"language": "de", "languages": ["de", "en"]}, verify=wanted)
+        assert session.verifier is None
+        session.language = "en"  # определился второй язык
+        session.on_language(session)
+        assert (session.verifier is not None) == wanted
+
+
+def test_translation_from_hieroglyphs_is_not_suspicious():
+    chinese = "请在星期五之前把合同发给王经理，并告诉他会议改到下周二上午十点举行。"
+    english = ("Please send the contract to Manager Wang by Friday, and let him know that the meeting "
+               "has been moved to next Tuesday at ten in the morning.")
+    assert polish.plausible(chinese, english, "plain")
+    assert not polish.plausible(chinese, english * 3, "plain")
+    assert not polish.plausible("Договор готов.", "Договор готов. " * 10, "plain")
 
 
 def test_real_words_are_not_fillers():

@@ -73,6 +73,16 @@ def localize(prompt: str, language: str | None) -> str:
 _CJK = re.compile(r"[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uff00-\uffef]")
 
 
+_HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
+_SYLLABIC = re.compile(r"[\u3040-\u30ff\uac00-\ud7af]")
+
+
+def alphabetic_length(text: str) -> int:
+    """Длина текста в буквах алфавита: иероглиф заменяет около четырёх букв, знак каны или хангыля — двух.
+    Нужна, чтобы сравнивать длину текста с его переводом."""
+    return len(text) + 3 * len(_HAN.findall(text)) + len(_SYLLABIC.findall(text))
+
+
 def glue(left: str, right: str) -> str:
     """Склейка соседних кусков речи: через пробел, а китайский и японский — встык."""
     if not left or not right:

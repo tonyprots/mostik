@@ -620,7 +620,7 @@ def parse_response(output: str) -> str:
 
 def plausible(raw: str, polished: str, style: str) -> bool:
     """Грубая защита от пересказа и «ответа на текст»: длина не уходит далеко от исходной."""
-    before, after = len(raw.strip()), len(polished.strip())
+    before, after = (languages.alphabetic_length(text.strip()) for text in (raw, polished))
     grow = 1.8 if style == "list" else 1.5
     if style == "task":  # заголовки разделов и «—» у пустых: короткий монолог вырастает заметно
         grow, before = 2.0, before + 70
