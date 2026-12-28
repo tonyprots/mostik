@@ -868,6 +868,8 @@ class Session:
             "text": text,
             "raw_text": raw_text,
             "doubts": [doubt.to_dict() for doubt in analysis.doubts],
+            # Только для полировщика: сервер забирает поле до отправки `final`.
+            "disputes": analysis.disputes,
             "corrections": corrections,
             "language": self.language,
             **({"language_detect": self.language_info} if self.language_info else {}),
