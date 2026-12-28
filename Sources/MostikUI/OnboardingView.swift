@@ -148,10 +148,10 @@ public struct OnboardingView: View {
         if missing.contains(where: { models.scheduled($0.key) }) {
             return PermissionRow(title: title, state: .downloading,
                                  hint: MeetingProgressText.percent(speechFraction)
-                                   + L(" · можно идти дальше, загрузка не прервётся", " · you can go on, the download continues"))
+                                   + (step == count - 1 ? "" : L(" · можно идти дальше, загрузка не прервётся", " · you can go on, the download continues")))
         }
         return PermissionRow(title: title, state: models.error == nil ? .notAsked : .denied,
-                             hint: models.error ?? L("Без неё диктовка не работает. Один раз, \(size).", "Dictation doesn’t work without it. Once, \(size)."),
+                             hint: models.error ?? L("Модель речи, \(size), один раз. Без неё диктовка не работает.", "Speech model, \(size), one time. Dictation doesn’t work without it."),
                              button: (L("Скачать", "Download"), { models.start(missing.map(\.key)) }))
     }
 
@@ -378,10 +378,10 @@ public struct OnboardingView: View {
     private var speechLine: CheckLine? {
         guard models.needed else { return nil }
         if speechOnItsWay {
-            return CheckLine(title: L("Распознавание скачивается", "Speech model downloading"), status: .unknown,
+            return CheckLine(title: L("Модель скачивается", "Speech model downloading"), status: .unknown,
                              detail: L("Готово на ", "Done: ") + MeetingProgressText.percent(speechFraction), downloading: true)
         }
-        return CheckLine(title: L("Распознавание не скачано", "Speech model missing"), status: .warning,
+        return CheckLine(title: L("Модель не скачана", "Speech model missing"), status: .warning,
                          detail: L("Нажмите «Скачать» выше.", "Press Download above."))
     }
 
