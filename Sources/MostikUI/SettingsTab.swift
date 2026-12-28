@@ -812,11 +812,20 @@ struct SettingsSidebar: View {
                 .font(TType.caption).foregroundStyle(Palette.inkSecondary)
                 .textSelection(.enabled)
             if model.updatesCheckable {
-                Button(L("Проверить обновления…", "Check for Updates…")) { model.onCheckForUpdates() }
+                // О готовой новой версии говорит плашка над вкладкой: здесь — та же кнопка вместо проверки.
+                if model.updateNotice == .none || model.updateNotice.actionable {
+                    Button(UpdateCopy.button(model.updateNotice) ?? L("Проверить обновления…", "Check for Updates…")) {
+                        if model.updateNotice.actionable { model.onInstallUpdate() } else { model.onCheckForUpdates() }
+                    }
                     .buttonStyle(.plain)
                     .font(TType.caption).foregroundStyle(Palette.accent)
                     .frame(minHeight: 24, alignment: .leading)
                     .contentShape(Rectangle())
+                } else {
+                    Text(UpdateCopy.title(model.updateNotice))
+                        .font(TType.caption).foregroundStyle(Palette.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             } else {
                 Text(L("Локальная сборка: обновляется вручную", "Local build: updated by hand"))
                     .font(TType.caption).foregroundStyle(Palette.inkSecondary)

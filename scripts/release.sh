@@ -226,8 +226,8 @@ free_kb=$(df -k "$OUT" | awk 'NR==2 {print $4}')
 INFO="$APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" -c "Set :CFBundleVersion $BUILD" "$INFO"
 if [ "$MODE" != adhoc ]; then
-  # Проверка обновлений всегда включена (решение автора): без вопроса и без выключателя. Установка —
-  # по кнопке в окне Sparkle; «ставить автоматически» пользователь включает там же, галочкой.
+  # Проверка обновлений всегда включена (решение автора): без вопроса и без выключателя. Загрузка
+  # и установка — тоже сами: SUAutomaticallyUpdate = true в Resources/Info.plist, момент выбирает QuietInstall.
   /usr/libexec/PlistBuddy -c "Set :SUFeedURL $FEED_URL" -c "Set :SUEnableAutomaticChecks true" "$INFO"
   if [ "$TEST" = 1 ]; then
     /usr/libexec/PlistBuddy -c "Set :SUPublicEDKey $MOSTIK_TEST_PUBLIC_ED_KEY" "$INFO"

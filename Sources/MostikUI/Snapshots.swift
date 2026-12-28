@@ -159,6 +159,19 @@ public enum Snapshots {
             write(MainWindowView(model: main, entry: "d1"), "main-dictation" + (dark ? "-dark" : ""), dir,
                   width: 1080, height: 760, dark: dark)
         }
+        // Новая версия: строка в меню и плашка в окне.
+        let updates: [(UpdateNotice, String)] = [(.downloading("0.2.0"), "downloading"), (.ready("0.2.0"), "ready"),
+                                                 (.afterWork("0.2.0"), "after-work"), (.manual("0.2.0"), "manual")]
+        for (notice, name) in updates {
+            for dark in [false, true] {
+                let update = demoModel()
+                update.updatesCheckable = true
+                update.updateNotice = notice
+                let suffix = name + (dark ? "-dark" : "")
+                write(menuStage(MenuBarContentView(model: update), dark: dark), "menubar-update-" + suffix, dir, width: 336, dark: dark)
+                write(MainWindowView(model: update, entry: "d1"), "main-update-" + suffix, dir, width: 900, height: 600, dark: dark)
+            }
+        }
         // Окно минимальной ширины: кнопки у слов под вопросом сжимаются до значков, а не обрезаются.
         write(MainWindowView(model: demoModel(), entry: "d1"), "main-dictation-narrow", dir, width: 900, height: 600)
         let single = demoModel()

@@ -29,6 +29,16 @@ public final class MeetingAIModel: ObservableObject {
     /// Пометки из `transcript.json` сейчас — по ним видно разорванную связь.
     @Published public var marks: [String: [MeetingAIMark]] = [:]
     @Published public var phases: [String: Phase] = [:]
+    /// Модель сейчас что-то пишет по встрече: сводку, её вид или рецепт.
+    public var working: Bool {
+        let going = { (phase: Phase) -> Bool in
+            switch phase {
+            case .queued, .running: true
+            case .idle, .failed: false
+            }
+        }
+        return phases.values.contains(where: going) || variantPhases.values.contains(where: going) || !recipeRunning.isEmpty
+    }
     /// Выбранный режим по встрече; без выбора — последний обработанный.
     @Published public var modes: [String: MeetingAIMode] = [:]
     /// Встреча, для которой показан лист согласия.

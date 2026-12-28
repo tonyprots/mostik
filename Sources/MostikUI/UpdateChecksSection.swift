@@ -9,8 +9,8 @@ struct UpdateChecksSection: View {
         FormRow(title: L("Проверка обновлений", "Update checks"),
                 hint: L("Раз в день: номер версии и адрес компьютера — серверу обновлений.",
                         "Once a day: the version number and your computer’s address go to the update server."),
-                details: L("Лента обновлений лежит на GitHub (tonyprots.github.io), файлы — в GitHub Releases. Новая версия ставится только по вашей кнопке в окне обновления. Выключить проверку нельзя: иначе вы не узнали бы о починке безопасности.",
-                           "The update feed is on GitHub (tonyprots.github.io), the files are in GitHub Releases. A new version installs only when you click in the update window. Checks can’t be turned off: otherwise you’d never hear about a security fix."),
+                details: L("Лента обновлений лежит на GitHub (tonyprots.github.io), файлы — в GitHub Releases. Новая версия скачивается сама и ставится, когда вы не диктуете, не записываете встречу и отошли от Mac, или по кнопке «Обновить». Выключить проверку нельзя: иначе вы не узнали бы о починке безопасности.",
+                           "The update feed is on GitHub (tonyprots.github.io), the files are in GitHub Releases. A new version downloads by itself and installs when you aren’t dictating or recording and have stepped away from your Mac, or when you click Update. Checks can’t be turned off: otherwise you’d never hear about a security fix."),
                 status: Palette.doubt) {
             EmptyView()
         }

@@ -78,6 +78,50 @@ public enum UpdatePolicy {
     }
 }
 
+// MARK: - Тихая установка
+
+/// Что показать об обновлении в меню, в главном окне и в подвале Настроек. Строка — версия из ленты.
+public enum UpdateNotice: Equatable, Sendable {
+    case none
+    /// Скачивается в фоне: нажимать ещё нечего.
+    case downloading(String)
+    /// Скачано и проверено: встанет само в тихий момент, при выходе или по кнопке.
+    case ready(String)
+    /// Кнопку нажали посреди записи или расшифровки: встанет, когда работа закончится.
+    case afterWork(String)
+    /// Mostik перезапускается.
+    case installing(String)
+    /// Само не ставится (человек снял галочку в окне Sparkle или нужен пароль администратора): кнопка открывает окно Sparkle.
+    case available(String)
+    /// Подписано иначе (`UpdateRequirement`): только вручную из `.dmg`, кнопка открывает объяснение.
+    case manual(String)
+
+    /// Есть что нажать: пункт «Проверить обновления…» уступает место кнопке.
+    public var actionable: Bool {
+        switch self {
+        case .ready, .available, .manual: true
+        case .none, .downloading, .afterWork, .installing: false
+        }
+    }
+}
+
+/// Когда скачанное обновление ставится без вопроса. Перезапуск занимает секунды, но диктовку, встречу
+/// и открытое окно он обрывать не должен.
+public enum QuietInstall {
+    /// Столько никто не трогал клавиатуру и мышь: человек отошёл или смотрит, а не работает.
+    public static let idleSeconds: TimeInterval = 5 * 60
+    /// Перезапуск не состоялся — сам Mostik пробует снова не раньше.
+    public static let retrySeconds: TimeInterval = 60 * 60
+
+    /// `requested` — нажали «Обновить»: ждать отхода от Mac не нужно, ждать конца работы — нужно всегда.
+    public static func allowed(requested: Bool, busy: Bool, windowOpen: Bool, onCall: Bool,
+                               idle: TimeInterval) -> Bool {
+        if busy { return false }
+        if requested { return true }
+        return !windowOpen && !onCall && idle >= idleSeconds
+    }
+}
+
 // MARK: - Требование подписи (designated requirement)
 
 /// Сверка требования подписи установленного Mostik и предложенного обновления.

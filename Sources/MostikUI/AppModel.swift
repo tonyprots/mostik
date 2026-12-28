@@ -204,6 +204,8 @@ public final class AppModel: ObservableObject {
     @Published public var updatesConfigurable = false
     /// Пункт «Проверить обновления…»: только с настоящим адресом ленты (`UpdatePolicy.showsCheckForUpdates`).
     @Published public var updatesCheckable = false
+    /// Новая версия: скачивается, ждёт тихого момента или кнопки «Обновить» (`UpdateNoticeViews`).
+    @Published public var updateNotice = UpdateNotice.none
     /// Версия и номер сборки для подвала настроек: «0.1.4 (421)». Пусто — подвала нет.
     @Published public var appVersion = ""
     /// Какие бэкенды полировщика движок считает доступными (`hello.polish`); пусто — ещё не знаем.
@@ -436,6 +438,7 @@ public final class AppModel: ObservableObject {
     @Published public var meetingImportNote: String? = nil
     public var onQuit: () -> Void = {}
     public var onCheckForUpdates: () -> Void = {}
+    public var onInstallUpdate: () -> Void = {}
     /// «Записать голос» / «Остановить запись»: меню закрывает и фокус возвращает controller.
     public var onMenuVoice: () -> Void = {}
     public var onOpenMainWindow: () -> Void = {}
