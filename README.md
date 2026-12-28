@@ -233,7 +233,7 @@ Every release is signed with the same certificate, so macOS keeps your permissio
 - A Mac with Apple silicon (M1 or later). Intel Macs are not supported: the models run on MLX and CoreML.
 - macOS 14.2 or later, the first version that can record other apps' audio without screen recording.
 - Disk space for the speech model of your language: 1.6 GB for English and other languages, about 1 GB for Russian.
-  The second pass for English (2.5 GB) and the local polish model (3.6 GB) are optional.
+  The second pass for English (0.7 GB) and the local polish model (3.6 GB) are optional.
 
 The interface is in English and Russian and follows your system language.
 

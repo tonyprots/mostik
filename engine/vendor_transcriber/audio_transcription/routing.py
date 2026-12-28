@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .catalog import BackendSpec
-from .catalog import PARAKEET_ENGLISH as _PARAKEET_ENGLISH
+from .catalog import BackendSpec, parakeet_entry
 from .catalog import GIGAAM_RUSSIAN as _GIGAAM_RUSSIAN
 from .catalog import VOSK_RUSSIAN as _VOSK_RUSSIAN
 from .catalog import WHISPER_TURBO as _WHISPER_TURBO
@@ -54,7 +53,6 @@ class LanguageRoute:
 # здесь только сборка маршрутов из них.
 WHISPER_TURBO = _WHISPER_TURBO.spec
 GIGAAM_RUSSIAN = _GIGAAM_RUSSIAN.spec
-PARAKEET_ENGLISH = _PARAKEET_ENGLISH.spec
 VOSK_RUSSIAN = _VOSK_RUSSIAN.spec
 
 
@@ -83,7 +81,7 @@ def language_route(language: str) -> LanguageRoute:
             "en-whisper-turbo-parakeet-tdt-v3",
             "en",
             WHISPER_TURBO,
-            PARAKEET_ENGLISH,
+            parakeet_entry().spec,
             True,
         )
     warning = (

@@ -177,22 +177,39 @@ GIGAAM_MULTILINGUAL_FAST = ModelEntry(
     ),
 )
 
-PARAKEET_ENGLISH = ModelEntry(
-    key="parakeet-en",
+PARAKEET = ModelEntry(
+    key="parakeet",
     label="Parakeet TDT 0.6B v3",
     role="независимая проверка для английского",
     family="onnx",
     model="nemo-parakeet-tdt-0.6b-v3",
+    quantization="int8",
     repo="istupakov/parakeet-tdt-0.6b-v3-onnx",
-    revision="8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce",
-    download_gb=2.4,
+    revision="14bad591109f9512ad41f964d38c55b3c5d4a67e",
+    download_gb=0.66,
     upstream="Parakeet TDT 0.6B v3 — NVIDIA NeMo; ONNX-конвертация Ильи Ступакова (istupakov)",
-    calibrated=date(2026, 9, 20),
+    calibrated=date(2026, 12, 28),
     calibration_note=(
-        "WER 18,2% на английском bake-off против 18,5% у основной — вровень; "
-        "трансдьюсер против attention encoder-decoder у Whisper, поэтому "
+        "int8 вровень с полными весами на одиннадцати языках VoxPopuli и на английском с акцентом "
+        "(21,4% против 22,4%); трансдьюсер против attention encoder-decoder у Whisper, поэтому "
         "ошибки независимы"
     ),
+)
+
+# Полные веса, которые Mostik ставил до int8. Ревизии на Hugging Face больше нет, поэтому не качаются,
+# но у кого они уже стоят, тому новую модель качать незачем (`parakeet_entry`).
+PARAKEET_FULL = ModelEntry(
+    key="parakeet-full",
+    label=PARAKEET.label,
+    role="прежняя сборка той же модели, только если уже скачана",
+    family="onnx",
+    model=PARAKEET.model,
+    repo=PARAKEET.repo,
+    revision="8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce",
+    download_gb=2.4,
+    upstream=PARAKEET.upstream,
+    calibrated=PARAKEET.calibrated,
+    calibration_note=PARAKEET.calibration_note,
 )
 
 CANARY_ENGLISH = ModelEntry(
@@ -299,7 +316,8 @@ CATALOG: tuple[ModelEntry, ...] = (
     GIGAAM_RUSSIAN,
     WHISPER_TURBO,
     GIGAAM_MULTILINGUAL_FAST,
-    PARAKEET_ENGLISH,
+    PARAKEET,
+    PARAKEET_FULL,
     CANARY_ENGLISH,
     VOSK_RUSSIAN,
     FASTER_WHISPER_FALLBACK,
@@ -317,6 +335,22 @@ def entry_for_model(model: str, quantization: str | None = None) -> ModelEntry |
     return None
 
 
+def parakeet_ready(entry: ModelEntry, cache: Path | None = None) -> bool:
+    """Стоит ли закреплённая ревизия Parakeet с нужными весами (в одном репозитории и полные, и int8)."""
+    if not entry.cache_dir or not entry.revision:
+        return False
+    snapshot = (cache or hf_cache_dir()) / entry.cache_dir / "snapshots" / entry.revision
+    suffix = f".{entry.quantization}.onnx" if entry.quantization else ".onnx"
+    return all((snapshot / f"{part}-model{suffix}").is_file() for part in ("encoder", "decoder_joint"))
+
+
+def parakeet_entry(cache: Path | None = None) -> ModelEntry:
+    """Сборка Parakeet для прогона: int8, а если её нет, но стоят прежние полные веса, — они."""
+    if not parakeet_ready(PARAKEET, cache) and parakeet_ready(PARAKEET_FULL, cache):
+        return PARAKEET_FULL
+    return PARAKEET
+
+
 def route_entries(route: str, *, apple: bool = True, diarize: bool = False) -> tuple[ModelEntry, ...]:
     """Модели, которые качает маршрут. Порядок тот же, что в prefetch_models.py.
 
@@ -330,7 +364,7 @@ def route_entries(route: str, *, apple: bool = True, diarize: bool = False) -> t
         entries += [GIGAAM_RUSSIAN, VOSK_RUSSIAN]
     entries.append(WHISPER_TURBO if apple else FASTER_WHISPER_FALLBACK)
     if route in ("en", "all"):
-        entries.append(PARAKEET_ENGLISH)
+        entries.append(PARAKEET)
     if diarize and apple:
         entries.append(FLUIDAUDIO)
     return tuple(entries)

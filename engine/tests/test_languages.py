@@ -36,6 +36,30 @@ def test_app_and_engine_list_the_same_languages():
     assert sorted(listed) == sorted(languages.SUPPORTED)
 
 
+def _install(hub: Path, entry: catalog.ModelEntry) -> None:
+    snapshot = hub / entry.cache_dir / "snapshots" / entry.revision
+    snapshot.mkdir(parents=True)
+    names = {"parakeet": ("encoder-model.int8.onnx", "decoder_joint-model.int8.onnx"),
+             "parakeet-full": ("encoder-model.onnx", "decoder_joint-model.onnx"),
+             "whisper-turbo": ("model.safetensors",)}[entry.key]
+    for name in names:
+        (snapshot / name).write_bytes(b"x")
+
+
+@pytest.fixture
+def hub(tmp_path, monkeypatch) -> Path:
+    monkeypatch.setattr(catalog, "hf_cache_dir", lambda: tmp_path / "hub")
+    return tmp_path / "hub"
+
+
+def test_english_is_checked_by_whichever_parakeet_is_installed(hub):
+    assert language_route("en").verifier == catalog.PARAKEET.spec
+    _install(hub, catalog.PARAKEET_FULL)
+    assert language_route("en").verifier == catalog.PARAKEET_FULL.spec
+    _install(hub, catalog.PARAKEET)
+    assert language_route("en").verifier == catalog.PARAKEET.spec
+
+
 def test_whisper_serves_every_language_but_russian():
     assert primary_entry("ru") is catalog.GIGAAM_RUSSIAN
     assert primary_entry("eo") is None
