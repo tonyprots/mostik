@@ -1,5 +1,4 @@
 import AppKit
-import NaturalLanguage
 import Foundation
 import MostikCore
 import MostikKit
@@ -174,8 +173,7 @@ final class PolishExtrasController {
         }
         let extras = model.polishExtras
         guard raw == extras.preview.source, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let suggested = NLLanguageRecognizer.dominantLanguage(for: raw)?.rawValue ?? ""
-        let language = LanguageChoice.supported.contains(suggested) ? suggested : model.settings.language
+        let language = TextLanguage.guess(raw, among: LanguageChoice.used(model.settings)) ?? model.settings.language
         let id = extras.preview.begin(variant)
         Task {
             guard extras.preview.request == id, model.settings.polish.effectiveBackend == backend else { return }

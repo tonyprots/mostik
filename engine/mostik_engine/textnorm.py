@@ -105,15 +105,23 @@ just there here tell remind show find did said say discussed decided please
 """.split())
 
 
+# Буквы, которых в русском нет.
+_OTHER_CYRILLIC = re.compile(r"[іїєґўјљњћђџѓќ]", re.I)
+
+
 def is_cyrillic(text: str) -> bool:
     return bool(_CYRILLIC.search(text))
 
 
 def question_language(text: str) -> str:
-    """Язык вопроса: кириллицы больше, чем латиницы, — `ru`, иначе `en`."""
+    """Язык инструкции для вопроса: кириллицы не меньше, чем латиницы, — `ru`, иначе `en`. Украинский,
+    белорусский, сербский и другие письменности — тоже `en`: английская инструкция велит отвечать на
+    языке вопроса, а русская с русскими примерами сбивает ответ на русский."""
+    if _OTHER_CYRILLIC.search(text):
+        return "en"
     cyr = len(_CYRILLIC.findall(text))
     lat = len(re.findall(r"[A-Za-z]", text))
-    return "ru" if cyr >= lat and cyr > 0 else ("en" if lat else "ru")
+    return "ru" if cyr >= lat and cyr > 0 else ("en" if any(char.isalpha() for char in text) else "ru")
 
 
 def tokens(text: str) -> list[str]:

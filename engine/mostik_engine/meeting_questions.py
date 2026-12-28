@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
 
 from . import crash_report
+from . import languages
 from . import polish as polish_mod
 from .textnorm import question_language
 
@@ -236,7 +237,7 @@ def judge_prompt(text: str, before: str, language: str) -> tuple[str, str]:
     if before:
         user += f"<before>\n{_clean(before)}\n</before>\n\n"
     user += f"<utterance>\n{_clean(text)}\n</utterance>"
-    return _JUDGE_SYSTEM["en" if language == "en" else "ru"], user
+    return _JUDGE_SYSTEM[languages.prompt_language(language)], user
 
 
 def parse_verdict(output: str) -> bool | None:

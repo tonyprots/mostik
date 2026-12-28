@@ -3,8 +3,8 @@
 Чаще всего это проверяющая, но процесс не знает своей роли: его модель задаёт
 `MOSTIK_WORKER_MODEL` — `whisper` (Whisper Turbo MLX) или `parakeet` (Parakeet TDT v3).
 Маршруты как в transcriber: для `ru` основная GigaAM, проверяющая Whisper; для
-`en` основная Whisper (через этот же процесс, см. `models.RemoteRecognizer`),
-проверяющая Parakeet.
+остальных языков основная Whisper (через этот же процесс, см. `models.RemoteRecognizer`),
+у `en` проверяющая Parakeet, у прочих её нет.
 
 Отдельный процесс (§12.3): цикл декодирования Whisper держит GIL и не должен
 тормозить протокол и GigaAM. Обмен — строки JSON:
@@ -144,7 +144,7 @@ def _transcribe(model: Any, request: dict, *, hint: str = "phrase") -> dict:
         verbose=None,
     )
     answer = model.generate(audio, **decode_options, **prompt_kwargs)
-    if language == "en" and "initial_prompt" in prompt_kwargs and _whisper_repeats(answer):
+    if language not in (None, "ru") and "initial_prompt" in prompt_kwargs and _whisper_repeats(answer):
         # На коротком окне Whisper может зациклиться на словах подсказки.
         # Повторяем то же аудио без неё один раз, сохраняя остальные окна.
         answer = model.generate(audio, **decode_options)

@@ -20,6 +20,10 @@ _TOKEN = re.compile(
     r"(?<![\w-])(?:э(?:-э)*|а(?:-а)+|и(?:-и)+|м(?:-м)+|м{2,}|х+м+|ам|эм+|uh+|um+|erm|hmm+)(?![\w-])",
     re.IGNORECASE,
 )
+# В других языках «um», «am», «ам» и «и» бывают словами (немецкое «um 8 Uhr», португальское «um dia»):
+# снимаются только звуки, которые словом не бывают.
+_TOKEN_OTHER = re.compile(r"(?<![\w-])(?:uh+m*|h?m{3,}|hmm+|э(?:-э)+|а(?:-а)+|м(?:-м)+)(?![\w-])", re.IGNORECASE)
+_RULED = (None, "ru", "en")
 _SENTENCE_END = '.!?…»"'
 # Эти звуки бывают и словами: «5 мм», «размера эм», «вариант Э». «Эм», «ам» и «мм» внутри фразы
 # снимаются, только если отделены запятой или многоточием; после числа «мм» — миллиметры;
@@ -77,8 +81,11 @@ def _space_dash(match: re.Match[str]) -> str:
     return f"{' ' if left.isalnum() else ''}—{' ' if right.isalnum() else ''}"
 
 
-def fix_punctuation_spacing(text: str) -> str:
-    """Отделяет пробелами тире и кавычки-ёлочки, приклеенные к слову."""
+def fix_punctuation_spacing(text: str, language: str | None = None) -> str:
+    """Отделяет пробелами тире и кавычки-ёлочки, приклеенные к слову. Только для русского и английского:
+    у немецких кавычек »…« стороны обратные, а в китайском тире пробелами не отделяют."""
+    if language not in _RULED:
+        return text
     out = _DASH.sub(_space_dash, text)
     for pattern, replacement in _GLUED_QUOTES:
         out = pattern.sub(replacement, out)
@@ -128,7 +135,7 @@ def strip_foreign_interjections(text: str) -> tuple[str, int]:
 
 def strip_fillers(text: str, language: str | None = None) -> tuple[str, int]:
     """Возвращает текст без филлеров и число убранных; для `ru` — и без английских паразитов."""
-    out, removed = _strip_tokens(text, _TOKEN)
+    out, removed = _strip_tokens(text, _TOKEN if language in _RULED else _TOKEN_OTHER)
     if language != "ru":
         return out, removed
     out, foreign = strip_foreign_interjections(out)
@@ -179,7 +186,7 @@ def strip_filler_segments(segments: list[Segment], language: str | None = None) 
             continue
         text, removed = strip_fillers(segment.text, language)
         total += removed
-        text = fix_punctuation_spacing(text)
+        text = fix_punctuation_spacing(text, language)
         if not text:
             continue
         result.append(

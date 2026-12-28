@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
 
+from . import languages
 from . import meeting_store as store
 from . import paths, task_state
 from .textnorm import normalize, query_terms, tokens
@@ -78,7 +79,7 @@ def _date_label(value: Any, language: str = "ru") -> str:
     moment = _parse(value)
     if not moment:
         return ""
-    return f"{moment:%d.%m}" if language != "en" else f"{moment:%b %d}"
+    return f"{moment:%d.%m}" if languages.prompt_language(language) == "ru" else f"{moment:%b %d}"
 
 
 def default_title(title: str) -> bool:
@@ -233,7 +234,7 @@ class Scope:
         return not any((self.who, self.series, self.days, self.since, self.until, self.meetings))
 
     def describe(self, language: str = "ru") -> str:
-        en = language == "en"
+        en = languages.prompt_language(language) == "en"
         parts = []
         if self.who:
             parts.append((f"with {self.who}" if en else f"с «{self.who}»"))
@@ -502,7 +503,7 @@ def task_view(meeting: Meeting, task: dict[str, Any], today: _dt.date) -> dict[s
 
 def followup_text(task: dict[str, Any], selves: set[str], language: str = "ru") -> str:
     """«В прошлый раз Иван обещал «смета» — сделано?»; для себя — «вы обещали»."""
-    en = language == "en"
+    en = languages.prompt_language(language) == "en"
     who = task.get("assignee")
     due = task.get("due_date")
     tail = ""
@@ -560,7 +561,7 @@ def brief(event: dict[str, Any], *, root: Path | None = None, now: _dt.datetime 
     `match_people=False` — ни прошлые встречи, ни обещания не подбираются по участникам события
     (имена скрыты от агента, и выбор по ним их бы выдал): только серия, название и ваши обещания.
     """
-    en = language == "en"
+    en = languages.prompt_language(language) == "en"
     items = archive(root)
     selves = self_names(records(root, include_sensitive=True))
     today = _now(now).date()
@@ -866,7 +867,7 @@ def topics_of(items: list[Meeting], limit: int = 8) -> list[dict[str, Any]]:
 def digest(items: list[Meeting], *, kind: str, title: str, since: _dt.datetime | None = None,
            until: _dt.datetime | None = None, today: _dt.date | None = None, language: str = "ru") -> dict[str, Any]:
     today = today or _dt.date.today()
-    en = language == "en"
+    en = languages.prompt_language(language) == "en"
     decisions, open_tasks = [], []
     for meeting in items:
         for text in (store.summary(meeting.record) or {}).get("decisions") or []:
@@ -909,7 +910,7 @@ def week_digest(*, root: Path | None = None, now: _dt.datetime | None = None, da
     since = now - _dt.timedelta(days=days)
     items = [m for m in archive(root) if m.started and since <= m.started <= now]
     year, week, _ = now.isocalendar()
-    title = f"Week {year}-W{week:02d}" if language == "en" else f"Неделя {year}-W{week:02d}"
+    title = f"Week {year}-W{week:02d}" if languages.prompt_language(language) == "en" else f"Неделя {year}-W{week:02d}"
     data = digest(items, kind="week", title=title, since=since, until=now, today=now.date(), language=language)
     data["key"] = f"week-{year}-W{week:02d}"
     return data
@@ -932,7 +933,7 @@ def series_digest(key: str, *, root: Path | None = None, now: _dt.datetime | Non
     items = [m for m in archive(root) if m.series == key]
     if not items:
         return None
-    title = (f"Series: {items[0].title}" if language == "en" else f"Серия: {items[0].title}")
+    title = (f"Series: {items[0].title}" if languages.prompt_language(language) == "en" else f"Серия: {items[0].title}")
     data = digest(items, kind="series", title=title, today=_now(now).date(), language=language)
     data["key"] = "series-" + hashlib.sha1(key.encode("utf-8")).hexdigest()[:10]
     data["series"] = key

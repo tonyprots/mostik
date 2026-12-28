@@ -1,7 +1,7 @@
 """Автоопределение языка диктовки только из списка пользователя (L5).
 
 Список приходит от приложения (`start.languages`): по умолчанию это языки Mac из
-`Locale.preferredLanguages`, пересечённые с поддерживаемыми `ru` и `en`. Если в нём
+`Locale.preferredLanguages`, пересечённые со списком `languages.SUPPORTED`. Если в нём
 один язык — определять нечего. Иначе первое окно речи уходит Whisper (тот же процесс,
 что проверяет русский): он даёт вероятности языков, и из них берётся лучший
 среди разрешённых. Не ответил вовремя или не уверен — язык по умолчанию из Настроек;
@@ -12,7 +12,8 @@ from __future__ import annotations
 
 from typing import Iterable, Mapping
 
-SUPPORTED = ("ru", "en")
+from . import languages
+
 DETECT_SECONDS = 8.0
 TIMEOUT_S = 3.0
 # После `stop` срок ответа считается от готовности процесса Whisper: он гасится через 3 мин простоя
@@ -27,8 +28,8 @@ def allowed_languages(raw: Iterable[object] | None) -> list[str]:
     """Коды из списка приложения: «ru-RU» → «ru», только поддерживаемые, без повторов."""
     picked: list[str] = []
     for item in raw or []:
-        code = str(item or "").strip().lower().replace("_", "-").split("-")[0]
-        if code in SUPPORTED and code not in picked:
+        code = languages.normalize(item)
+        if code and code not in picked:
             picked.append(code)
     return picked
 

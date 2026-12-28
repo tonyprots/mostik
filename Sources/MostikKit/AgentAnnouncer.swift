@@ -4,7 +4,7 @@ import Foundation
 import MostikCore
 
 /// Озвучка хода агента (A1) системным голосом macOS: сначала звук события, потом фраза.
-/// Голос — по языку фразы: кириллица → русский, иначе английский.
+/// Голос — по языку фразы: русский и английский — выбранный в настройках, у других языков — лучший установленный.
 @MainActor
 public final class AgentAnnouncer {
     private let synthesizer = AVSpeechSynthesizer()
@@ -13,7 +13,19 @@ public final class AgentAnnouncer {
     public var voiceRU: String?
     public var voiceEN: String?
 
+    /// Языки диктовки человека: из них (и языка интерфейса) угадывается язык ответа агента.
+    public var languages: [String] = []
+
     public init() {}
+
+    /// Язык фразы — для выбора голоса.
+    private func language(of text: String) -> String {
+        let cyrillic = text.unicodeScalars.contains { (0x0400...0x04FF).contains($0.value) }
+        let found = TextLanguage.guess(text, among: languages + (cyrillic ? ["ru"] : []))
+        // Одно русское слово среди латиницы всё равно требует голоса, который читает кириллицу.
+        if cyrillic, found == nil || found == "en" { return "ru" }
+        return found ?? "en"
+    }
 
     /// Голос языка: выбранный, если ещё установлен, иначе лучший установленный (Premium → Enhanced → обычный).
     public func voice(russian: Bool) -> AVSpeechSynthesisVoice? {
@@ -35,8 +47,13 @@ public final class AgentAnnouncer {
         NSSound(named: NSSound.Name(AgentEvents.sound(kind)))?.play()
         guard !text.isEmpty else { return }
         let utterance = AVSpeechUtterance(string: text)
-        let russian = text.unicodeScalars.contains { (0x0400...0x04FF).contains($0.value) }
-        utterance.voice = voice(russian: russian)
+        let code = language(of: text)
+        if code == "ru" || code == "en" {
+            utterance.voice = voice(russian: code == "ru")
+        } else {
+            let best = SystemVoicePick.best(SystemVoices.installed(), language: code, chosen: nil)
+            utterance.voice = best.flatMap { AVSpeechSynthesisVoice(identifier: $0.id) } ?? AVSpeechSynthesisVoice(language: code)
+        }
         // Звук события успевает отзвучать до голоса.
         utterance.preUtteranceDelay = 0.35
         synthesizer.speak(utterance)

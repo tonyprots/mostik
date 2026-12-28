@@ -43,6 +43,9 @@
   `strip_filler_segments` параметр `language`; для `ru` снимаются «Mhm», «Okay.», «Yeah.», которые GigaAM
   слышит в паузах и шуме. В `cli.py` оба вызова передают `route.language`. Без параметра всё как раньше.
   Тесты — `engine/tests/test_foreign_fillers.py`.
+- Другие языки (2026-12-28): в `fillers.py` у `strip_fillers` и `fix_punctuation_spacing` для языков, кроме
+  русского и английского, снимаются только звуки, которые не бывают словами, а тире и кавычки не трогаются.
+  Тесты — `engine/tests/test_languages.py`.
 
 ## Как обновить
 

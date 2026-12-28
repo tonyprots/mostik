@@ -2,7 +2,7 @@
 
 Классы `backends` из transcriber грузят модель на каждый вызов — для диктовки
 это секунды на каждое окно (§12.1). Здесь модели держит сам движок: GigaAM v4
-E2E (ru) в процессе, Whisper Turbo (en) — в отдельном процессе MLX, как
+E2E (ru) в процессе, Whisper Turbo (остальные языки) — в отдельном процессе MLX, как
 откалибровано в transcriber, и Silero VAD; всё офлайн из кэша HF.
 """
 from __future__ import annotations
@@ -12,6 +12,7 @@ import time
 from typing import Any
 
 from . import crash_report
+from . import languages
 from . import paths  # noqa: F401 — кладёт transcriber в sys.path
 
 from audio_transcription import catalog  # noqa: E402
@@ -22,7 +23,27 @@ SAMPLE_RATE = 16_000
 PRIMARY_IDLE_S = 600.0
 # Как в transcriber: для английского Whisper точнее Parakeet (4,0% WER против 6,3%).
 PRIMARY_BY_LANGUAGE = {"ru": catalog.GIGAAM_RUSSIAN, "en": catalog.WHISPER_TURBO}
+# Whisper знает и остальные языки списка: отдельной модели для них нет.
+PRIMARY_OTHER = catalog.WHISPER_TURBO
 REMOTE_TIMEOUT_S = 120.0
+
+
+def primary_entry(language: str) -> catalog.ModelEntry | None:
+    """Основная модель языка; None — языка нет в списке."""
+    if language in PRIMARY_BY_LANGUAGE:
+        return PRIMARY_BY_LANGUAGE[language]
+    return PRIMARY_OTHER if language in languages.SUPPORTED else None
+
+
+def _slot(language: str) -> str:
+    """Место модели в пуле. У языков с одной моделью оно общее: второй `RemoteRecognizer` над тем же
+    процессом Whisper перехватил бы ответы первого."""
+    entry = primary_entry(language)
+    return next((code for code, item in PRIMARY_BY_LANGUAGE.items() if item is entry), "other")
+
+
+def _slot_entry(slot: str) -> catalog.ModelEntry:
+    return PRIMARY_BY_LANGUAGE.get(slot, PRIMARY_OTHER)
 
 
 class ModelMissing(RuntimeError):
@@ -154,11 +175,12 @@ class ModelPool:
             return self._vad
 
     def primary(self, language: str) -> Any:
-        entry = PRIMARY_BY_LANGUAGE.get(language)
+        entry = primary_entry(language)
         if entry is None:
-            raise ValueError(f"Язык {language!r} не поддерживается: ru или en")
+            raise ValueError(f"Язык {language!r} не поддерживается")
+        slot = _slot(language)
         with self._lock:
-            model = self._primary.get(language)
+            model = self._primary.get(slot)
             if model is None:
                 started = time.monotonic()
                 if entry is catalog.WHISPER_TURBO:
@@ -175,21 +197,21 @@ class ModelPool:
                         quantization=entry.quantization,
                         providers=["CPUExecutionProvider"],
                     )
-                self._primary[language] = model
+                self._primary[slot] = model
                 log(f"{entry.label} загружена за {time.monotonic() - started:.2f} с")
-            self._used[language] = time.monotonic()
+            self._used[slot] = time.monotonic()
             return model
 
     @staticmethod
     def silence_safe(language: str) -> bool:
         """Основной модели языка можно дать звук, где VAD не нашёл речи. Whisper на тишине
         дописывает «Thank you.» и фразу подсказки, поэтому для него — нет."""
-        return PRIMARY_BY_LANGUAGE.get(language) is not catalog.WHISPER_TURBO
+        return primary_entry(language) is not catalog.WHISPER_TURBO
 
     def has_primary(self, language: str) -> bool:
         """Основная модель языка уже в памяти: `start` не будет её грузить."""
         with self._lock:
-            return language in self._primary
+            return _slot(language) in self._primary
 
     def warmup(self, language: str) -> list[str]:
         """Грузит VAD и основную модель языка, прогоняет секунду тишины."""
@@ -198,7 +220,7 @@ class ModelPool:
         self.vad()
         model = self.primary(language)
         model.recognize(np.zeros(SAMPLE_RATE, dtype=np.float32), sample_rate=SAMPLE_RATE)
-        return [catalog.SILERO_VAD.label, PRIMARY_BY_LANGUAGE[language].label]
+        return [catalog.SILERO_VAD.label, primary_entry(language).label]
 
     def close(self) -> None:
         """Останавливает дочерние процессы основных моделей."""
@@ -209,7 +231,7 @@ class ModelPool:
 
     def loaded(self) -> list[str]:
         with self._lock:
-            names = [PRIMARY_BY_LANGUAGE[lang].label for lang in self._primary]
+            names = [_slot_entry(slot).label for slot in self._primary]
             if self._vad is not None:
                 names.append(catalog.SILERO_VAD.label)
             return names
@@ -275,12 +297,12 @@ class ModelPool:
         now = time.monotonic() if now is None else now
         dropped: list[str] = []
         with self._lock:
-            for language in list(self._primary):
-                if now - self._used.get(language, now) > self.idle_s:
-                    model = self._primary.pop(language)
+            for slot in list(self._primary):
+                if now - self._used.get(slot, now) > self.idle_s:
+                    model = self._primary.pop(slot)
                     if isinstance(model, RemoteRecognizer):
                         model.stop()
-                    dropped.append(PRIMARY_BY_LANGUAGE[language].label)
+                    dropped.append(_slot_entry(slot).label)
             if self._vad is not None and not self._primary and now - self._used.get("vad", now) > self.idle_s:
                 self._vad = None
                 dropped.append(catalog.SILERO_VAD.label)

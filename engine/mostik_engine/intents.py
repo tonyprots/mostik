@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import crash_report
+from . import languages
 from . import due_dates
 from . import polish as polish_mod
 
@@ -643,7 +644,7 @@ _CONFIDENCE = {"high": 0.9, "medium": 0.65, "low": 0.3}
 
 
 def system_prompt(language: str) -> str:
-    lang = "en" if language == "en" else "ru"
+    lang = languages.prompt_language(language)
     return _PROMPT[lang].format(open=IN_OPEN, close=IN_CLOSE, out_open=OUT_OPEN, out_close=OUT_CLOSE)
 
 
@@ -797,8 +798,8 @@ class IntentOutcome:
 
 
 def detect_language(text: str, language: str | None) -> str:
-    if language in ("ru", "en"):
-        return language
+    if languages.normalize(language):
+        return languages.prompt_language(languages.normalize(language))
     return "ru" if re.search(r"[а-яё]", text, re.I) else "en"
 
 
@@ -864,8 +865,8 @@ def handle(engine: Any, command: dict) -> None:
     if not isinstance(text, str):
         raise EngineError("internal", "нет поля text (строка)")
     language = command.get("language")
-    if language not in (None, "ru", "en", "auto"):
-        raise EngineError("internal", f"язык {language!r}: ожидается ru, en или auto")
+    if language not in (None, "auto") and languages.normalize(language) is None:
+        raise EngineError("internal", f"язык {language!r}: ожидается код языка диктовки или auto")
     name = command.get("backend") or "off"
     if name not in BACKENDS:
         raise EngineError("internal", f"backend {name!r}: ожидается off, claude или mlx")

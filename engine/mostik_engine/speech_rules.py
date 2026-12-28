@@ -22,6 +22,8 @@ from __future__ import annotations
 import re
 from typing import Iterable
 
+from . import languages
+
 RULES = ("commands", "scratch", "lists", "numbers")
 DEFAULT_RULES = {"commands": True, "scratch": True, "lists": True, "numbers": False}
 
@@ -679,7 +681,7 @@ def apply_numbers(text: str, language: str = "ru") -> str:
 
 def apply(text: str, language: str, rules: dict[str, bool] | None) -> tuple[str, list[str]]:
     """Правила по порядку: команды, «зачеркни», списки, числа. Возвращает текст и что сработало."""
-    if not rules or not text:
+    if not rules or not text or not languages.ruled(language):  # команды, списки и числа знаем на двух языках
         return text, []
     applied: list[str] = []
     steps = (("commands", apply_commands), ("scratch", apply_scratch), ("lists", apply_lists),
@@ -703,8 +705,10 @@ def is_question(text: str, language: str = "ru") -> bool:
     stripped = text.strip()
     if not stripped:
         return False
-    if stripped.endswith("?"):
+    if stripped.endswith(("?", "？", "؟")):
         return True
+    if not languages.ruled(language):
+        return False
     pattern = _QUESTION_EN if language == "en" else _QUESTION_RU
     return bool(pattern.match(stripped)) and len(stripped.split()) <= 25 and "\n" not in stripped
 
@@ -712,6 +716,6 @@ def is_question(text: str, language: str = "ru") -> bool:
 def answered_question(raw: str, polished: str, language: str = "ru") -> bool:
     """Модель ответила на продиктованный вопрос вместо правки: вопрос был, а в итоге вопроса нет
     и текст заметно вырос. Тогда это не причёсывание — откат на исходный текст."""
-    if not is_question(raw, language) or "?" in polished:
+    if not is_question(raw, language) or any(mark in polished for mark in "?？؟"):
         return False
     return len(polished.strip()) > len(raw.strip()) * 1.2 + 20

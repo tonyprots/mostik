@@ -33,6 +33,7 @@ from . import crash_report
 from . import __version__
 from . import calendar_terms
 from . import engine_protocol
+from . import languages
 from . import meeting_cancel
 from . import memory_policy
 from . import model_store
@@ -271,13 +272,17 @@ class Engine:
     # --- проверяющая ------------------------------------------------------
 
     def _verifier_for(self, language: str) -> Any:
-        """Своя проверяющая у каждого языка; подставленный в тестах клиент — общий."""
+        """Своя проверяющая у русского и английского (подставленный в тестах клиент — общий);
+        у остальных языков её нет: на них вторую модель не мерили."""
+        if not languages.ruled(language):
+            return None
         router = getattr(self.verifier, "for_language", None)
         return router(language) if router else self.verifier
 
     def verifier_allowed(self, language: str | None = None) -> bool:
         verifier = self._verifier_for(language) if language else self.verifier
-        return self.power.verifier_enabled and not self.meeting_blocks_verifier() and verifier.available
+        return (verifier is not None and self.power.verifier_enabled and not self.meeting_blocks_verifier()
+                and verifier.available)
 
     def meeting_blocks_verifier(self) -> bool:
         """Идёт расшифровка встречи, а памяти на проверяющую рядом с transcriber нет (ARCH-4)."""
@@ -330,9 +335,9 @@ class Engine:
         return cached
 
     def _new_session(self, session_id: str, payload: dict, verify: bool) -> Session:
-        language = payload.get("language") or "ru"
-        if language not in ("ru", "en"):
-            raise EngineError("internal", f"язык {language!r} не поддерживается: ru или en")
+        language = languages.normalize(payload.get("language") or "ru")
+        if language is None:
+            raise EngineError("internal", f"язык {payload.get('language')!r} не поддерживается")
         session = Session(
             session_id,
             language,
@@ -350,7 +355,7 @@ class Engine:
         # Правила речи (P3, V4) и контекст из приложения (P1, команда `context`).
         session.rules = speech_rules.parse_rules(payload.get("rules"))
         session.polish_context = polish_mod.clean_context(payload.get("context"))
-        self._setup_language_detection(session, payload)
+        self._setup_language_detection(session, payload, verify)
         try:
             for llm in self.polishers.values():  # фоновая генерация ждёт конца диктовки
                 hold = getattr(llm, "hold", None)
@@ -494,7 +499,7 @@ class Engine:
 
         threading.Thread(target=run, name="mostik-llm-warm", daemon=True).start()
 
-    def _setup_language_detection(self, session: Session, payload: dict) -> None:
+    def _setup_language_detection(self, session: Session, payload: dict, verify: bool) -> None:
         from .language_detect import allowed_languages
 
         languages = allowed_languages(payload.get("languages"))
@@ -506,8 +511,8 @@ class Engine:
         session.languages = languages
         session.detector = client.submit_detect
         session.detector_status = getattr(client, "status", None)
-        verify = session.verifier is not None
-
+        # `verify` — просьба приложения, а не наличие проверяющей у стартового языка: у немецкого её нет,
+        # но определившийся вторым английский проверять надо.
         def changed(current: Session) -> None:
             index, hotwords = self._terms_for(getattr(current, "project_root", None), current.language,
                                               getattr(current, "folders", None))
@@ -768,7 +773,7 @@ class Engine:
         self.reply(command.get("id"), cancelled=downloader is not None)
 
     def cmd_warmup(self, command: dict) -> None:
-        language = command.get("language") or "ru"
+        language = languages.normalize(command.get("language") or "ru") or "ru"
         command_id = command.get("id")
         polish = command.get("polish") if isinstance(command.get("polish"), dict) else {}
         llm = polish.get("backend") or ""
@@ -792,7 +797,7 @@ class Engine:
                 verifier.ensure()
             self._warm_llm_after_speech(llm)
             self.reply(command_id, loaded=loaded, seconds=round(time.monotonic() - started, 2),
-                       verifier=verifier.running())
+                       verifier=verifier is not None and verifier.running())
 
         self.submit(PRIORITY_BACKGROUND, job)
 

@@ -23,7 +23,7 @@ struct MeetingSettingsSection: View {
                                       : L("Без него нет напоминаний, названий встреч и справки перед встречей.",
                                           "Without it there are no reminders, meeting titles or pre-meeting brief."),
                        details: L("Mostik читает события только из календарей, которые вы подключите ниже: Google, Яндекс или Календарь macOS. Берёт название, время, участников, ссылку на звонок; имена участников ещё и пополняют словарь.",
-                                  "Mostik reads events only from the calendars you connect below: Google, Yandex or the macOS Calendar. It takes the title, time, attendees and call link; attendee names also go into the glossary."),
+                                  "Mostik reads events only from the calendars you connect below, such as Google or the macOS Calendar. It takes the title, time, attendees and call link; attendee names also go into the glossary."),
                        isOn: Binding(get: { calendar }, set: { model.onSetCalendarEnabled($0) }))
             if calendar {
                 FormDivider()

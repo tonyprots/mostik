@@ -497,9 +497,9 @@ public struct SystemVoiceInfo: Equatable, Sendable, Identifiable {
 }
 
 public enum SystemVoicePick {
-    /// Голоса языка (`ru`, `en`): сначала Premium, потом улучшенные, внутри — по имени.
+    /// Голоса языка (код из `DictationLanguages`): сначала Premium, потом улучшенные, внутри — по имени.
     public static func options(_ voices: [SystemVoiceInfo], language: String) -> [SystemVoiceInfo] {
-        voices.filter { $0.language.lowercased().hasPrefix(language.lowercased()) }
+        voices.filter { DictationLanguages.normalize($0.language) == language }
             .sorted { ($0.quality, $1.name) > ($1.quality, $0.name) }
     }
 

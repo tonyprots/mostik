@@ -206,8 +206,9 @@ func runSettingsSchemaTests() {
     // Язык первого запуска — из языков Mac.
     equal(MostikSettings.defaultLanguage(["ru-RU", "en-US"]), "ru")
     equal(MostikSettings.defaultLanguage(["en-GB", "ru"]), "en")
-    equal(MostikSettings.defaultLanguage(["de-DE", "ru_RU"]), "ru", "первый из поддерживаемых, а не первый вообще")
-    equal(MostikSettings.defaultLanguage(["de-DE", "fr"]), "en", "ни ru, ни en — английский")
+    equal(MostikSettings.defaultLanguage(["de-DE", "ru_RU"]), "de")
+    equal(MostikSettings.defaultLanguage(["eo", "ru_RU"]), "ru", "первый из поддерживаемых, а не первый вообще")
+    equal(MostikSettings.defaultLanguage(["eo", "la"]), "en", "ни одного поддерживаемого — английский")
     equal(MostikSettings.defaultLanguage([]), "en")
     equal(MostikSettings.decode(Data("{\"language\":\"ru\"}".utf8))?.language, "ru", "выбор из файла не перебивается языком Mac")
 

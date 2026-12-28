@@ -167,15 +167,9 @@ public struct OnboardingView: View {
     /// какую модель качать, поэтому он выше кнопки «Скачать».
     private var languageLine: some View {
         HStack(spacing: DS.Space.s) {
-            Text(L("Язык диктовки", "Dictation language")).font(TType.callout).foregroundStyle(Palette.inkSecondary)
+            Text(L("Основной язык диктовки", "Main dictation language")).font(TType.callout).foregroundStyle(Palette.inkSecondary)
             Spacer(minLength: DS.Space.s)
-            Segmented(options: [("ru", "Русский"), ("en", "English")],
-                      selection: Binding(get: { model.settings.language }, set: { value in
-                          var s = model.settings
-                          s.language = value
-                          model.onUpdateSettings(s)
-                      }))
-                .frame(width: 200)
+            MainLanguagePicker(model: model)
         }
         .padding(.horizontal, DS.Space.m)
     }
@@ -276,7 +270,7 @@ public struct OnboardingView: View {
                 actionRow(PermissionRow(title: L("Запись экрана", "Screen Recording"),
                                         state: p.screenCapture ? .granted : .optional,
                                         hint: L("Для имён собеседников с плиток Телемоста и рамки говорящего в Zoom, и для слайдов со встречи.",
-                                                "For speaker names from Telemost tiles and the Zoom speaker frame, and for meeting slides.")
+                                                "For speaker names from the Zoom speaker frame and call tiles, and for meeting slides.")
                                           + (p.screenCapture ? "" : L(" macOS попросит перезапустить Mostik, не компьютер.",
                                                                       " macOS will ask to relaunch Mostik, not your Mac.")),
                                         button: p.screenCapture ? nil

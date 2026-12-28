@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from . import agent_api as api
+from . import languages
 from . import proposals
 from . import response_budget as budget
 from .cli import envelope_error, envelope_ok
@@ -304,7 +305,7 @@ PROPOSAL_TOOLS_DEFS: list[dict[str, Any]] = [
         "inputSchema": {"type": "object", "properties": {
             "canonical": {**_STR, "description": "как пишется: GigaAM, Kubernetes"},
             "heard": {**_STR, "description": "как слышится, необязательно: гига ам"},
-            "language": {"type": "string", "enum": ["ru", "en"]},
+            "language": {"type": "string", "enum": list(languages.SUPPORTED)},
             "reason": _REASON, "author": _AUTHOR,
         }, "required": ["canonical"]},
         "annotations": _propose("Предложить термин в словарь"),

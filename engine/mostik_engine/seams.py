@@ -23,6 +23,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 
+from . import languages
 from .wordlists import is_natural_word
 
 # Слова, с которых новое предложение начинается редко, а продолжение фразы — часто.
@@ -79,13 +80,17 @@ def _has_predicate(words: list[str]) -> bool:
     return False
 
 
-def join_seam(left: str, right: str) -> str:
-    """Соединить два соседних окна; точку на стыке снять, если фраза продолжается."""
+def join_seam(left: str, right: str, language: str | None = None) -> str:
+    """Соединить два соседних окна; точку на стыке снять, если фраза продолжается.
+
+    Слова продолжения знаем на русском и английском, поэтому в других языках точка остаётся."""
     left, right = left.rstrip(), right.lstrip()
     if not left:
         return right
     if not right:
         return left
+    if language is not None and not languages.ruled(language):
+        return languages.glue(left, right)
     first = _FIRST_WORD.match(right)
     if not left.endswith(".") or left.endswith("..") or first is None:
         return f"{left} {right}"
@@ -105,9 +110,9 @@ def join_seam(left: str, right: str) -> str:
     return f"{left[:-1]}{comma} {right}"
 
 
-def join_windows(texts: Iterable[str]) -> str:
+def join_windows(texts: Iterable[str], language: str | None = None) -> str:
     joined = ""
     for text in texts:
         if text and text.strip():
-            joined = join_seam(joined, text)
+            joined = join_seam(joined, text, language)
     return joined.strip()

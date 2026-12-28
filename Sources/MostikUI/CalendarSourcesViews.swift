@@ -46,8 +46,10 @@ struct CalendarSourcesRows: View {
 
     var body: some View {
         sourceRow(.google)
-        FormDivider()
-        sourceRow(.yandex)
+        if model.usesRussian || connected(.yandex) {
+            FormDivider()
+            sourceRow(.yandex)
+        }
         FormDivider()
         sourceRow(.mac)
     }
