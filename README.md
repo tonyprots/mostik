@@ -68,7 +68,8 @@ your way. Recognition runs on the Mac: your audio never leaves it.
 - **Speech rules.** Say "new paragraph", "new line" or "scratch that", and Mostik breaks the line or removes the
   last sentence. These work even with polishing off. "First, second" can become a list and spoken numbers digits,
   if you turn that on. The spoken rules and the second model work in English and Russian so far.
-- **More than 50 languages.** Whisper Turbo recognises English and the other languages; GigaAM v4, a model built
+- **More than 50 languages.** Whisper Turbo recognises English and most other languages; Parakeet v3
+  handles German, French, Spanish, Italian and six more European languages; GigaAM v4, a model built
   for Russian, recognises Russian. If you dictate in two languages, pick a second one and Mostik tells them apart
   from the first seconds of speech.
 
@@ -232,8 +233,8 @@ Every release is signed with the same certificate, so macOS keeps your permissio
 
 - A Mac with Apple silicon (M1 or later). Intel Macs are not supported: the models run on MLX and CoreML.
 - macOS 14.2 or later, the first version that can record other apps' audio without screen recording.
-- Disk space for the speech model of your language: 1.6 GB for English and other languages, about 1 GB for Russian.
-  The second pass for English (0.7 GB) and the local polish model (3.6 GB) are optional.
+- Disk space for the speech model of your language: 1.6 GB for English and most languages, about 1 GB for Russian, 0.7 GB for
+  German, French, Spanish, Italian, Polish, Dutch, Czech, Slovak, Croatian and Romanian. The second pass for English (0.7 GB) and the local polish model (3.6 GB) are optional.
 
 The interface is in English and Russian and follows your system language.
 
@@ -297,7 +298,7 @@ No. The speech models run on MLX and CoreML, which need Apple silicon.
 More than 50: English, Spanish, German, French, Portuguese, Italian, Polish, Ukrainian, Turkish, Japanese, Chinese,
 Korean, Russian and others. The full list is in Settings → General → Language. Mostik starts with the language of
 your Mac and downloads only the model it needs. Accuracy depends on the language: expect more
-mistakes in rarer ones. We have measured Russian and English only. Chinese comes out in simplified characters.
+mistakes in rarer ones. We have measured about fifteen languages on open recordings. Chinese comes out in simplified characters.
 Spoken rules ("new paragraph", numbers as digits), voice actions and the second-model check work in English and
 Russian so far. The interface is in English and Russian.
 

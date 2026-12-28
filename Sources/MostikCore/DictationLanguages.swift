@@ -1,7 +1,7 @@
 import Foundation
 
 /// Языки диктовки и встреч с их собственными названиями: человек ищет в списке «Deutsch», а не «Немецкий».
-/// Русский распознаёт GigaAM, остальные — Whisper Turbo. Список тот же и в том же порядке, что в движке
+/// Русский распознаёт GigaAM, `parakeet` — Parakeet, остальные — Whisper Turbo. Список тот же и в том же порядке, что в движке
 /// (`languages.py`); расхождение ловит `engine/tests/test_languages.py`, он читает строки ниже.
 /// Язык интерфейса сюда не относится: он выбирается по языку системы (`UIText.isRussian`).
 public enum DictationLanguages {
@@ -64,6 +64,9 @@ public enum DictationLanguages {
         ("vi", "Tiếng Việt"),
         ("zh", "中文"),
     ]
+
+    /// Языки, которые Parakeet распознаёт точнее Whisper (`catalog.PARAKEET_LANGUAGES`, совпадение проверяет тот же тест).
+    public static let parakeet: Set<String> = ["cs", "de", "es", "fr", "hr", "it", "nl", "pl", "ro", "sk"]
 
     public static let codes: [String] = all.map { $0.code }
 

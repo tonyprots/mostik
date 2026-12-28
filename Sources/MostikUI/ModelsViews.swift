@@ -24,12 +24,12 @@ struct ModelsSection: View {
     /// Языки, на которых человек диктует: модель только для чужого языка в списке не нужна.
     var languages: [String]
 
-    /// Русская модель — тем, кто диктует по-русски, перепроверка английской — по-английски. Уже скачанная видна всегда.
+    /// Русская модель — тем, кто диктует по-русски, Parakeet — на его языках и по-английски (перепроверка). Уже скачанная видна всегда.
     private var rows: [ModelRow] {
         models.rows.filter { row in
             switch row.purpose {
             case "ru": return row.installed || languages.contains("ru")
-            case "verifier-en": return row.installed || languages.contains("en")
+            case "eu": return row.installed || languages.contains { $0 == "en" || row.neededFor(language: $0) }
             default: return true
             }
         }
@@ -109,8 +109,10 @@ struct ModelsSection: View {
         switch row.purpose {
         case "vad": return L("Отличает речь от тишины, нужна всегда", "Tells speech from silence, always needed")
         case "ru": return L("Русская диктовка", "Russian dictation")
-        case "en": return L("Диктовка на английском и других языках, кроме русского", "Dictation in English and other languages")
-        case "verifier-en": return L("Перепроверка английской диктовки. Скачивается отдельно", "Second pass for English dictation. Separate download")
+        case "en": return L("Диктовка на английском и многих других языках, выбор между двумя языками", "Dictation in English and many other languages, telling two languages apart")
+        case "eu": return languages.contains { row.neededFor(language: $0) }
+            ? L("Диктовка на немецком, французском, испанском и ещё семи языках", "Dictation in German, French, Spanish and seven more languages")
+            : L("Перепроверка английской диктовки. Скачивается отдельно", "Second pass for English dictation. Separate download")
         case "llm": return L("Локальная правка текста и сводки встреч. Скачивается отдельно", "On-device text editing and meeting summaries. Separate download")
         case "diarization": return L("Разделение встречи по голосам", "Splits a meeting by speaker")
         default: return row.required ? L("Обязательная", "Required") : L("По желанию", "Optional")

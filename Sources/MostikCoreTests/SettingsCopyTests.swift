@@ -12,7 +12,7 @@ func runSettingsCopyTests() {
     func row(_ key: String, _ purpose: String, required: Bool = true, installed: Bool = true) -> ModelRow {
         ModelRow(key: key, label: key, purpose: purpose, required: required, size: 1, installed: installed)
     }
-    let all = [row("vad", "vad"), row("gigaam", "ru"), row("whisper", "en"), row("parakeet", "verifier-en", required: false),
+    let all = [row("vad", "vad"), row("gigaam", "ru"), row("whisper", "en"), row("parakeet", "eu", required: false),
                row("gemma", "llm", required: false)]
     UIText.isRussian = false
     equal(ModelCatalog.summary(all, language: "ru"), "5 models installed", "полный набор — с числом")
