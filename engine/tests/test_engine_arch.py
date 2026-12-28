@@ -333,12 +333,13 @@ def test_cancel_queued_meeting_is_persisted_at_once(tmp_path, monkeypatch):
     Иначе выход из приложения или перезапуск движка за время текущей встречи теряли отмену.
     """
     eng, sink = make_engine(tmp_path)
-    release = threading.Event()
+    release, started = threading.Event(), threading.Event()
     ran: list[str] = []
 
     def run(payload, emit):
         ran.append(payload["out_dir"])
         if payload["out_dir"].endswith("first"):
+            started.set()
             release.wait(5)
         return dict(DONE)
 
@@ -350,6 +351,7 @@ def test_cancel_queued_meeting_is_persisted_at_once(tmp_path, monkeypatch):
     mf.update_manifest(tmp_path / "second", {"transcript": {"status": "pending"}})
     try:
         send(eng, cmd="meeting", id=30, mic="/m.wav", system="/s.wav", out_dir=first, language="ru")
+        assert started.wait(5)  # иначе на медленной машине отмена второй обгоняет старт первой
         send(eng, cmd="meeting", id=31, mic="/m.wav", system="/s.wav", out_dir=second, language="ru")
         send(eng, cmd="meeting_cancel", id=32, out_dir=second)
         # Первая встреча ещё идёт, а отмена второй уже записана и объявлена.
