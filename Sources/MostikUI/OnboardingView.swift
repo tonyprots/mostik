@@ -199,8 +199,7 @@ public struct OnboardingView: View {
                            "Turn Mostik on in the list in System Settings. It relaunches itself and comes back to this step."))
             VStack(spacing: 0) {
                 benefitRow("keyboard", L("Клавиша записи", "Record key"),
-                           L("\(HoldKeys.name(model.settings.holdKey)) работает в любом приложении.",
-                             "\(HoldKeys.name(model.settings.holdKey)) works in any app."))
+                           L("Работает в любом приложении.", "Works in any app."))
                 Hairline()
                 benefitRow("character.cursor.ibeam", L("Вставка текста", "Pasting text"),
                            L("Текст встаёт туда, где курсор.", "Text lands at your cursor."))
