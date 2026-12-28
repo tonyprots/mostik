@@ -46,8 +46,7 @@ public enum DoctorProbe {
         while !FileManager.default.fileExists(atPath: probe.path), probe.pathComponents.count > 1 {
             probe.deleteLastPathComponent()
         }
-        let values = try? probe.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-        return values?.volumeAvailableCapacityForImportantUsage
+        return DiskSpacePolicy.freeSpace(atPath: probe.path)
     }
 
     /// Панели Системных настроек для кнопок «Исправить».
