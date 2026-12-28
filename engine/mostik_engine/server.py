@@ -41,7 +41,7 @@ from . import privacy
 from . import sources as sources_mod
 from . import speech_rules
 from . import style_packs
-from .doubts import DEFAULT_LIMIT, TermIndex, rejected_keys
+from .doubts import DEFAULT_LIMIT, TermIndex, rejected_keys, spot
 from .models import ModelMissing, ModelPool, cached_models, log
 from .personal_glossary import PersonalGlossary
 from .power import PowerState
@@ -1048,10 +1048,10 @@ class Engine:
         """
         if not getattr(backend, "judges_choices", False):
             return []
-        glossary = [doubt["heard"].lower() for doubt in doubts if doubt.get("kind") in ("project", "personal")]
+        glossary = [spot(doubt["heard"]) for doubt in doubts if doubt.get("kind") in ("project", "personal")]
         return [(heard, variant) for heard, variant in getattr(session, "disputes", None) or []
                 if text.lower().count(heard.lower()) == 1
-                and not any(heard.lower() in term or term in heard.lower() for term in glossary)]
+                and not any(spot(heard) in term or term in spot(heard) for term in glossary)]
 
     def polish_result(self, session: Session, result: dict, config: dict) -> dict:
         backend = self.polishers.get(config["backend"])
@@ -1060,8 +1060,8 @@ class Engine:
                       *(hit.canonical for hit in getattr(session.terms, "exact", {}).values())]
         found = [doubt for doubt in result.get("doubts", []) if doubt.get("heard")]
         choices = self._choices(session, backend, before, found)
-        judged = {heard for heard, _ in choices}
-        keep = [doubt["heard"] for doubt in found if doubt["heard"] not in judged]
+        judged = {spot(heard) for heard, _ in choices}
+        keep = [doubt["heard"] for doubt in found if spot(doubt["heard"]) not in judged]
         # Режим разработчика (V1): локальной модели — словарь проекта целиком, а не только найденное
         # в тексте: распознавание слышит термины по-русски, и в тексте их ещё нет. В облако (claude)
         # весь словарь проекта не уходит — только термины, которые уже встретились в тексте (приватность).
@@ -1086,11 +1086,11 @@ class Engine:
         else:
             outcome = polish_mod.polish(backend, request, timeout=config["timeout_s"])
         taken = polish_mod.taken_choices(outcome.text, choices) if outcome.polished else []
-        settled = {heard for heard, _ in taken}
+        settled = {spot(heard) for heard, _ in taken}
         lowered = outcome.text.lower()
         # Место, где полировщик взял слово второй модели, решено: спрашивать о нём человека незачем.
         doubts = [{**doubt, "in_text": str(doubt.get("heard", "")).lower() in lowered}
-                  for doubt in result.get("doubts", []) if doubt.get("heard") not in settled]
+                  for doubt in result.get("doubts", []) if spot(str(doubt.get("heard") or "")) not in settled]
         timings = dict(result.get("timings") or {})
         timings["polish_ms"] = outcome.ms
         if outcome.polished:

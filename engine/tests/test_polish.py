@@ -599,13 +599,13 @@ def test_choices_reach_strong_backend_and_settle_doubt(polish_engine):
     """Вторая модель услышала другое: полировщик получает оба варианта, решённое место больше не вопрос."""
     eng, _, backend = polish_engine
     backend.judges_choices = True
-    doubt = {"heard": "отчилкой", "suggestion": "точилкой", "kind": "proper"}
+    doubt = {"heard": "отчилкой.", "suggestion": "точилкой", "kind": "proper"}
     update = judged(eng, backend, "Возился с точилкой весь день.", doubts=[doubt])
     system, user = backend.calls[-1][:2]
-    assert "«отчилкой» или «точилкой»" in user and "отчилкой" not in system
+    assert "«отчилкой» или «точилкой»" in user and "отчилкой" not in system  # знак на краю сомнения не мешает
     assert update["doubts"] == [] and update["polish"]["choices_taken"] == 1
     kept = judged(eng, backend, "Возился с отчилкой весь день.", doubts=[doubt])
-    assert [d["heard"] for d in kept["doubts"]] == ["отчилкой"] and kept["polish"]["choices_taken"] == 0
+    assert [d["heard"] for d in kept["doubts"]] == ["отчилкой."] and kept["polish"]["choices_taken"] == 0
 
 
 def test_choices_leave_glossary_doubts_to_the_person(polish_engine):

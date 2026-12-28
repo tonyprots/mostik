@@ -588,6 +588,15 @@ DISPUTES_LIMIT = 8
 DISPUTE_WORDS = 4
 
 
+def spot(text: str) -> str:
+    """Фрагмент без знаков по краям и регистра: сомнение хранит «маше.», а спорное место — «маше»."""
+    return normalize_text(_trim(text))
+
+
+def _names_number(text: str) -> bool:
+    return _without_numbers(text) != _trim_words(text)
+
+
 def select_disputes(
     items: Iterable[ReviewItem],
     text: str,
@@ -605,7 +614,8 @@ def select_disputes(
         if item.kind in EXCLUDED_KINDS:
             continue
         heard, variant = _trim(_strip_fillers(item.primary_span)), _trim(_strip_fillers(item.verifier_span))
-        if not heard or not variant or _DIGIT.search(heard + variant):
+        if not heard or not variant or _names_number(heard) or _names_number(variant):
+            # «Девять» или «десять» смысл не решит, а ошибка меняет время или сумму.
             continue
         words, other = len(heard.split()), len(variant.split())
         if max(words, other) > DISPUTE_WORDS or abs(words - other) > LATIN_EXTRA_WORDS:

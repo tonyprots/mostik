@@ -367,6 +367,7 @@ def test_disputes_hold_ordinary_words_both_models_heard():
 def test_disputes_skip_spelling_numbers_and_ambiguous_places():
     assert run(["Ёлка стоит во дворе."], ["Елка стоит во дворе."]).disputes == []
     assert run(["Встреча в девять утра."], ["Встреча в 9 утра."]).disputes == []
+    assert run(["Встреча в девять утра."], ["Встреча в десять утра."]).disputes == []
     assert run(["Дом у леса, а дом у реки."], ["Дым у леса, а дом у реки."]).disputes == []
     assert run(["Кот спит, и кот ест."], ["Кот спит, и код ест."]).disputes == []
 
@@ -380,4 +381,9 @@ def test_disputes_never_carry_unspoken_glossary_terms():
 def test_disputes_respect_rejected_pairs():
     pair = ("отчилкой", "точилкой")
     result = run(["Возился с отчилкой весь день."], ["Возился с точилкой весь день."], rejected=rejected_keys([pair]))
+    assert result.disputes == []
+
+
+def test_english_number_words_are_not_disputes():
+    result = analyze([seg("The meeting has fifteen people today.")], [seg("The meeting has fifty people today.")], language="en")
     assert result.disputes == []
