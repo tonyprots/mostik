@@ -89,8 +89,18 @@ public struct DiskSpacePolicy: Equatable, Sendable {
     public static func freeSpace(atPath path: String) -> Int64? {
         var url = URL(fileURLWithPath: path)
         url.removeAllCachedResourceValues()
-        return (try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-            .volumeAvailableCapacityForImportantUsage
+        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey,
+                                                       .volumeAvailableCapacityKey])
+        return freeSpace(important: values?.volumeAvailableCapacityForImportantUsage,
+                         plain: values?.volumeAvailableCapacity.map { Int64($0) })
+    }
+
+    /// Место «для важного» учитывает то, что macOS готова освободить, но иногда не приходит (ноль или nil) при
+    /// свободном диске (видели на машине сборки 2026-12-28). Ноль остановил бы запись встречи как
+    /// «диск полон», поэтому вместо нуля и nil берётся обычное свободное место.
+    public static func freeSpace(important: Int64?, plain: Int64?) -> Int64? {
+        if let important, important > 0 { return important }
+        return plain ?? important
     }
 
     /// Граница предупреждения для этого числа дорожек.

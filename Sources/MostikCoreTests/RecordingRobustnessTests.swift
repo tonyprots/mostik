@@ -76,6 +76,11 @@ func runDiskSpacePolicyTests() {
 func runFreeSpaceReadTests() {
     // Свободное место читается по пути, каждый раз заново; несуществующий путь — nil, а не 0
     // (0 остановил бы запись как «диск полон»).
+    equal(DiskSpacePolicy.freeSpace(important: 0, plain: 90_000), 90_000, "ноль от macOS при свободном диске — не «диск полон»")
+    equal(DiskSpacePolicy.freeSpace(important: nil, plain: 90_000), 90_000)
+    equal(DiskSpacePolicy.freeSpace(important: 95_000, plain: 90_000), 95_000, "обычно — место с тем, что macOS освободит")
+    equal(DiskSpacePolicy.freeSpace(important: 0, plain: 0), 0, "диск и правда полон")
+    equal(DiskSpacePolicy.freeSpace(important: nil, plain: nil), nil)
     let tmp = FileManager.default.temporaryDirectory.path
     check((DiskSpacePolicy.freeSpace(atPath: tmp) ?? 0) > 0, "временная папка — место известно")
     check((DiskSpacePolicy.freeSpace(atPath: tmp) ?? 0) > 0, "повторное чтение тоже")
