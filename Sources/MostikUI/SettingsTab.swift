@@ -661,8 +661,8 @@ struct SettingsTab: View {
             return L("Пока не работает: нужна модель \(row.label), \(size). Скачать её можно ниже.",
                      "Not working yet: it needs the \(row.label) model, \(size). You can download it below.")
         }
-        return L("Вторая модель сверяет термины и помечает сомнительные слова. Вставка на полсекунды дольше.",
-                 "A second model checks terms and marks doubtful words. Pasting takes half a second longer.")
+        return L("Вторая модель помечает сомнительные слова. Вставка на полсекунды дольше.",
+                 "A second model marks doubtful words. Pasting takes half a second longer.")
     }
 
     @ViewBuilder private var advancedRows: some View {
