@@ -222,7 +222,8 @@ If you work with a coding agent, tell Claude Code or Codex: *Install Mostik: `cu
 > open Mostik again and repeat step 3. On macOS 15 Sequoia and later, Control-clicking the app no longer does this.
 
 On first launch Mostik shows which models it needs and how much they weigh, and downloads them from huggingface.co
-when you click. After that it checks for updates once a day and installs a new version when you click **Install**.
+when you click. After that it checks for updates once a day, downloads a new version by itself and installs it when you are away from
+your Mac and nothing is being dictated, recorded or transcribed. To get it sooner, click **Update** in the menu or the window.
 Every release is signed with the same certificate, so macOS keeps your permissions. Details:
 [docs/release.md](docs/release.md).
 

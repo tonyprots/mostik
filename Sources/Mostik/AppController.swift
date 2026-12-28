@@ -344,12 +344,14 @@ final class AppController {
         EngineClient.installManifestWriter(current: { [weak self] in self?.engine }) { AppLog.shared.event("meeting", $0) }  // ARCH-2
         // Запуск из .dmg или транслоцированной копии — предложить перенос в «Программы».
         Task { @MainActor in AppMover.offerIfNeeded() }
-        // Проверка обновлений всегда включена (решение автора); перезапуск после установки ждёт конца записи.
-        updater = SparkleUpdater(isBusy: { [weak self] in
-            guard let self else { return false }
-            // И расшифровка с вставкой — тоже «занято»: перезапуск посреди неё терял диктовку.
-            return self.meetingRecorder != nil || self.hotkeys.isRecording || self.machine.currentSession != nil
-        })
+        // Обновления проверяются, скачиваются и ставятся сами (решение автора); перезапуск ждёт тихого момента.
+        updater = SparkleUpdater(isBusy: { [weak self] in self?.updateMustWait ?? false },
+                                 mayInstall: { [weak self] requested in self?.mayInstallUpdate(requested: requested) ?? false },
+                                 onNotice: { [weak self] notice in self?.model.updateNotice = notice })
+        updater?.onWillInstall = { [weak self] in
+            guard let self, self.windows.isMainVisible else { return }
+            UserDefaults.standard.set(true, forKey: Self.reopenAfterUpdateKey)
+        }
         model.updatesConfigurable = UpdatePolicy.showsUpdateLedgerLine(updater?.availability ?? .frameworkMissing)
         model.updatesCheckable = updater?.showsCheckItem ?? false
         let info = Bundle.main.infoDictionary
@@ -435,7 +437,10 @@ final class AppController {
             }
         }
 
-        if !model.settings.onboarded { showOnboarding() }
+        // Обновились из открытого окна — вернуть его, иначе кажется, что Mostik закрылся.
+        let reopen = UserDefaults.standard.bool(forKey: Self.reopenAfterUpdateKey)
+        UserDefaults.standard.removeObject(forKey: Self.reopenAfterUpdateKey)
+        if !model.settings.onboarded { showOnboarding() } else if reopen { windows.showMain() }
         externalCalendar.start { [weak self] in
             guard let self, self.model.settings.calendarEnabled else { return }
             Task { await self.sendCalendar(); self.refreshSources(rescan: false) }
@@ -493,6 +498,40 @@ final class AppController {
                                  outcome: "cancelled", verifier: "off")
         _ = history.record(entry)
         AppLog.shared.event("app", "quit mid-dictation: audio kept")
+    }
+
+    // MARK: обновление
+
+    private static let reopenAfterUpdateKey = "MostikReopenAfterUpdate"
+
+    /// Работа, которую перезапуск оборвал бы: запись, расшифровка с вставкой, встреча со сводкой, загрузка моделей,
+    /// своя команда после встречи и любая команда движку без ответа (название встречи, итоги недели, правка голосом).
+    private var updateMustWait: Bool {
+        if hotkeys.isRecording || machine.currentSession != nil || voiceEdit.isActive { return true }
+        if meetingRecorder != nil || meetingAudioChange != nil || model.meetingTransition != nil { return true }
+        if !meetingPipeline.isEmpty || meetingImport.active > 0 || !model.recognizingCancelled.isEmpty { return true }
+        if model.models.downloading || model.audioStorage.progress != nil || model.agentTools.busy { return true }
+        if meetingFolders.anyHookRunning || engine.awaitingReply { return true }
+        return model.meetingAI.working || !model.meetingSpeakers.busy.isEmpty
+    }
+
+    private func mayInstallUpdate(requested: Bool) -> Bool {
+        if updateMustWait { return false }
+        if requested { return true }
+        guard let any = CGEventType(rawValue: ~0) else { return false }  // kCGAnyInputEventType
+        return QuietInstall.allowed(
+            requested: false, busy: false,
+            windowOpen: windows.isMainVisible || windows.isOnboardingVisible || model.meetingConsentPending,
+            onCall: meetingDetector?.currentCallBundleID != nil || meetingDetector?.currentMeetingApp() != nil,
+            idle: CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any))
+    }
+
+    /// Перезапуск ради обновления, а за миг до него началась диктовка или запись: выход отменяем, обновление подождёт.
+    func holdsUpdateRestart() -> Bool {
+        guard let updater, updater.isInstalling, updateMustWait else { return false }
+        AppLog.shared.event("update", "restart postponed: work started")
+        updater.installPostponed()
+        return true
     }
 
     /// Выход посреди записи, расшифровки или импорта встречи — сначала спросить (`QuitGuard`).
@@ -3101,6 +3140,7 @@ final class AppController {
         model.onDeleteMeeting = { [weak self] meeting in self?.deleteMeeting(meeting) }
         model.onQuit = { NSApp.terminate(nil) }
         model.onCheckForUpdates = { [weak self] in self?.updater?.checkForUpdates() }
+        model.onInstallUpdate = { [weak self] in self?.updater?.update() }
         model.onOpenMainWindow = { [weak self] in
             self?.refreshPermissions()
             self?.windows.showMain()

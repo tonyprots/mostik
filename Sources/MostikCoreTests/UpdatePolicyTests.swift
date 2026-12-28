@@ -42,6 +42,7 @@ func runUpdatePolicyTests() {
         equal(UpdatePolicy.availability(feedURL: plist["SUFeedURL"] as? String, publicKey: plist["SUPublicEDKey"] as? String,
                                         frameworkPresent: true), .feedNotConfigured, "в репозитории лента — заглушка")
         check(Data(base64Encoded: plist["SUPublicEDKey"] as? String ?? "")?.count == 32, "SUPublicEDKey в Info.plist")
+        equal(plist["SUAutomaticallyUpdate"] as? Bool, true, "обновления скачиваются и ставятся сами")
     } else {
         check(false, "Info.plist не прочитан: \(plistURL.path)")
     }
@@ -80,6 +81,26 @@ func runUpdateChoiceTests() {
         check(!script.contains("SUEnableAutomaticChecks false"), "release.sh не выключает проверку")
     } else {
         check(false, "scripts/release.sh не прочитан")
+    }
+}
+
+/// Скачанное обновление ставится само только в тихий момент, по кнопке — сразу, но работу не обрывает никогда.
+func runQuietInstallTests() {
+    func allowed(requested: Bool = false, busy: Bool = false, windowOpen: Bool = false, onCall: Bool = false,
+                 idle: TimeInterval = QuietInstall.idleSeconds) -> Bool {
+        QuietInstall.allowed(requested: requested, busy: busy, windowOpen: windowOpen, onCall: onCall, idle: idle)
+    }
+    check(allowed(), "никто не работает — ставим")
+    check(!allowed(idle: QuietInstall.idleSeconds - 1), "человек за Mac — ждём")
+    check(!allowed(busy: true), "запись или расшифровка — ждём")
+    check(!allowed(windowOpen: true), "открыто окно Mostik — ждём кнопки")
+    check(!allowed(onCall: true), "идёт звонок без записи — ждём")
+    check(allowed(requested: true, windowOpen: true, onCall: true, idle: 0), "нажали «Обновить» — сразу")
+    check(!allowed(requested: true, busy: true, idle: 0), "и по кнопке запись не обрываем")
+
+    for notice in [UpdateNotice.ready("1"), .available("1"), .manual("1")] { check(notice.actionable, "\(notice): есть кнопка") }
+    for notice in [UpdateNotice.none, .downloading("1"), .afterWork("1"), .installing("1")] {
+        check(!notice.actionable, "\(notice): нажимать нечего")
     }
 }
 

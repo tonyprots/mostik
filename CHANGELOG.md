@@ -3,6 +3,15 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English summary follows each release.
 
+## Не выпущено
+
+### Обновления
+- Новая версия скачивается сама и ставится, когда вы отошли от Mac, а Мостик ничего не записывает и не расшифровывает. Включать ничего не нужно.
+- Когда новая версия готова, в меню вместо «Проверить обновления…» появляется кнопка «Обновить», а в окне Мостика — плашка. Если нажать во время диктовки или встречи, Мостик обновится, когда закончит работу.
+- Окно о новой версии больше не выскакивает само поверх работы.
+
+English: New versions now download by themselves and install when you are away from your Mac and Mostik is not recording or transcribing. When a version is ready, the menu shows an Update button instead of “Check for Updates…”, and the window shows a banner. Clicking it during a dictation or meeting updates Mostik once the work is done. The update window no longer pops up over your work.
+
 ## 0.1.15 — 2026-12-28
 
 ### Настройки и первый запуск

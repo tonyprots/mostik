@@ -64,6 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// записи (`kAEQuitReason` в событии выхода) — без вопроса. Идущую запись закрываем до выхода.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let reason = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: kAEQuitReason)
+        if reason == nil, controller.holdsUpdateRestart() { return .terminateCancel }
         guard controller.confirmQuit(systemQuit: reason != nil) else { return .terminateCancel }
         return controller.mayQuitAfterMeeting { allow in sender.reply(toApplicationShouldTerminate: allow) } ? .terminateNow : .terminateLater
     }
@@ -109,6 +110,8 @@ final class WindowManager: NSObject, NSWindowDelegate {
     /// Плашка вышла на экран (замер `hud.shown`, шаг 0).
     var onHUDShown: ((AppModel.HUDPhase) -> Void)?
 
+    /// Свёрнутое окно — тоже открытое: в нём может остаться недописанное.
+    var isMainVisible: Bool { mainWindow.map { $0.isVisible || $0.isMiniaturized } ?? false }
     var isOnboardingVisible: Bool { onboardingWindow?.isVisible ?? false }
 
     func showMain() {

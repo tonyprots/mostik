@@ -569,6 +569,7 @@ runVoiceIntentTests()
 
 // Автообновление (П8-3) — UpdatePolicyTests.swift.
 runUpdatePolicyTests()
+runQuietInstallTests()
 
 // Поиск движка и Python без жёстких путей (П8, пункт 1) — EnginePathsTests.swift.
 runEnginePathsTests()

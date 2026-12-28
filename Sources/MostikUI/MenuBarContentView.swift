@@ -409,7 +409,14 @@ public struct MenuBarContentView: View {
             menuRow(L("Настройки…", "Settings…"), shortcut: "⌘,") { model.openSettings(.menu) }
             // Только с настоящим адресом ленты: с заглушкой пункта нет вовсе (UpdatePolicy.showsCheckForUpdates).
             if model.updatesCheckable {
-                menuRow(L("Проверить обновления…", "Check for Updates…"), shortcut: "") { model.onCheckForUpdates() }
+                if model.updateNotice == .none {
+                    menuRow(L("Проверить обновления…", "Check for Updates…"), shortcut: "") { model.onCheckForUpdates() }
+                } else {
+                    UpdateMenuRow(notice: model.updateNotice) {
+                        MenuWindow.close()
+                        model.onInstallUpdate()
+                    }
+                }
             }
             menuRow(L("Выйти", "Quit"), shortcut: "⌘Q") { model.onQuit() }
         }

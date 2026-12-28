@@ -25,6 +25,7 @@ public struct MainWindowView: View {
         VStack(spacing: 0) {
             tabBar
             Hairline()
+            UpdateBanner(notice: model.updateNotice) { model.onInstallUpdate() }
             ModelsGate(models: model.models) { model.openSettings(.modelsNeeded) }
             Group {
                 switch model.selectedTab {

@@ -1016,6 +1016,7 @@ final class MeetingFolderController {
         runningHooks[key] = left > 0 ? left : nil
     }
 
+    var anyHookRunning: Bool { !runningHooks.isEmpty }
     func hookRunning(_ folder: URL) -> Bool { runningHooks[folder.standardizedFileURL.path] != nil }
 
     /// Дождаться хуков папки. Хук ограничен своим таймаутом (`MeetingHook.timeout`), так что ожидание конечно.
