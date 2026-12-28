@@ -151,7 +151,7 @@ public struct OnboardingView: View {
                                    + L(" · можно идти дальше, загрузка не прервётся", " · you can go on, the download continues"))
         }
         return PermissionRow(title: title, state: models.error == nil ? .notAsked : .denied,
-                             hint: models.error ?? L("Один раз, \(size). Звук распознаётся на\u{00A0}этом Mac.", "Once, \(size). Speech is recognized on this Mac."),
+                             hint: models.error ?? L("Без неё диктовка не работает. Один раз, \(size).", "Dictation doesn’t work without it. Once, \(size)."),
                              button: (L("Скачать", "Download"), { models.start(missing.map(\.key)) }))
     }
 
@@ -183,12 +183,16 @@ public struct OnboardingView: View {
     private var accessibility: some View {
         let p = model.permissions
         let returned = accessJustGranted && p.accessibility && p.postEvents
+        let relaunching = p.accessibility && !p.postEvents
         // Отдельного запроса на вставку у macOS нет: она включается вместе с Универсальным доступом.
         let pasteState: PermissionRow.State = p.postEvents ? .granted : (p.accessibility ? .relaunch : .follows)
         return stepBody(
             art: AnyView(KeyCap(symbol: HUDHint.keySymbol(model.settings.holdKey), caption: HoldKeyCap.caption(model.settings.holdKey), size: 60).accessibilityHidden(true)),
-            title: returned ? L("Доступ получен", "Access granted") : L("Универсальный доступ", "Accessibility"),
-            text: returned
+            title: returned || relaunching ? L("Доступ получен", "Access granted") : L("Универсальный доступ", "Accessibility"),
+            text: relaunching
+                ? L("Перезапускаю Mostik, чтобы доступ заработал. Окно закроется на пару секунд и вернётся сюда же.",
+                    "Relaunching Mostik so the access takes effect. This window closes for a couple of seconds and comes back here.")
+                : returned
                 ? L("Mostik перезапустился, чтобы доступ заработал. Можно идти дальше.",
                     "Mostik relaunched so the access could take effect. You can go on.")
                 : L("Без этого доступа Mostik заметит \(HoldKeys.name(model.settings.holdKey)) только в своём окне. Включите Mostik в списке в Системных настройках: он сам перезапустится и вернётся на этот шаг.",
@@ -224,14 +228,15 @@ public struct OnboardingView: View {
                                         state: p.screenRecording ? .granted : .later,
                                         hint: p.screenRecording
                                           ? L("Встреча уже записывалась со звуком собеседников.", "A meeting was recorded with the other side’s audio.")
-                                          : L("В macOS это «Запись экрана и звука». Система спросит при первой записи встречи.",
-                                              "In macOS this is Screen & System Audio Recording. macOS asks on the first meeting recording."),
-                                        button: p.screenRecording ? nil : (L("Открыть", "Open"), { request(.screenRecording) })))
+                                          : L("Сейчас делать ничего не нужно: macOS спросит сама, когда вы запишете первую встречу.",
+                                              "Nothing to do now: macOS asks by itself when you record your first meeting.")))
                 Hairline()
                 actionRow(PermissionRow(title: L("Запись экрана", "Screen Recording"),
                                         state: p.screenCapture ? .granted : .optional,
                                         hint: L("Для имён собеседников с плиток Телемоста и рамки говорящего в Zoom, и для слайдов со встречи.",
-                                                "For speaker names from Telemost tiles and the Zoom speaker frame, and for meeting slides."),
+                                                "For speaker names from Telemost tiles and the Zoom speaker frame, and for meeting slides.")
+                                          + (p.screenCapture ? "" : L(" macOS попросит перезапустить Mostik, не компьютер.",
+                                                                      " macOS will ask to relaunch Mostik, not your Mac.")),
                                         button: p.screenCapture ? nil : (L("Открыть", "Open"), { request(.screenCapture) })))
             }
             .padding(.horizontal, DS.Space.m)
@@ -327,6 +332,9 @@ public struct OnboardingView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear { if !snapshot { model.doctor.onRun() } }
+        // Модель докачалась или движок поднялся, пока человек на этом шаге, — проверяем заново.
+        .onChange(of: models.needed) { if !snapshot { model.doctor.onRun() } }
+        .onChange(of: model.engineStatus == .ready) { if !snapshot { model.doctor.onRun() } }
         .sheet(isPresented: $fixingWord) {
             PracticeSpellingSheet(phrase: practice, save: model.onRememberPractice) { canonical in
                 expectedSpelling = canonical
@@ -345,6 +353,8 @@ public struct OnboardingView: View {
         var title: String
         var status: DoctorCheck.Status
         var detail: String
+        /// Ещё качается: это ожидание, а не ошибка.
+        var downloading = false
     }
 
     /// Что важно в первый запуск, словами человека: «движок» и «модели» — одна строка «Распознавание готово».
@@ -359,19 +369,30 @@ public struct OnboardingView: View {
             line([.microphone], L("Микрофон", "Microphone")),
             line([.accessibility], L("Клавиша работает везде", "Record key in any app")),
             line([.postEvents], L("Вставка текста", "Pasting text")),
-            line([.engine, .models], L("Распознавание готово", "Speech recognition ready")),
+            speechLine ?? line([.engine, .models], L("Распознавание готово", "Speech recognition ready")),
             line([.systemAudio], L("Звук собеседников", "Other side’s audio")),
         ].compactMap { $0 }
+    }
+
+    /// Пока модели нет, «Распознавание готово» с красным крестиком пугало: загрузка — обычный ход дела.
+    private var speechLine: CheckLine? {
+        guard models.needed else { return nil }
+        if speechOnItsWay {
+            return CheckLine(title: L("Распознавание скачивается", "Speech model downloading"), status: .unknown,
+                             detail: L("Готово на ", "Done: ") + MeetingProgressText.percent(speechFraction), downloading: true)
+        }
+        return CheckLine(title: L("Распознавание не скачано", "Speech model missing"), status: .warning,
+                         detail: L("Нажмите «Скачать» выше.", "Press Download above."))
     }
 
     /// Строка проверки: символ статуса и название; подробность — в подсказке и для VoiceOver.
     private func checkRow(_ check: CheckLine) -> some View {
         HStack(spacing: DS.Space.xs) {
-            Image(systemName: symbol(check.status))
+            Image(systemName: check.downloading ? "arrow.down.circle" : symbol(check.status))
                 .font(.system(size: 15, weight: .regular))
-                .foregroundStyle(color(check.status))
+                .foregroundStyle(check.downloading ? Palette.inkSecondary : color(check.status))
                 .frame(width: 18)
-                .accessibilityLabel(statusLabel(check.status))
+                .accessibilityLabel(check.downloading ? L("скачивается", "downloading") : statusLabel(check.status))
             Text(check.title).font(TType.body).foregroundStyle(Palette.ink)
                 .lineLimit(1)
             Spacer(minLength: 0)
@@ -543,9 +564,15 @@ public struct OnboardingView: View {
         model.onUpdateSettings(s)
     }
 
+    /// Модель распознавания уже на этом Mac или скачивается.
+    private var speechOnItsWay: Bool {
+        models.known && models.missing.allSatisfy { models.scheduled($0.key) }
+    }
+
     private var stepDone: Bool {
         switch step {
-        case 0: model.permissions.microphone
+        // Модель должна хотя бы качаться: иначе пробовать диктовку в конце будет не с чем.
+        case 0: model.permissions.microphone && speechOnItsWay
         case 1: model.permissions.accessibility && model.permissions.postEvents
         default: true  // встречи — по желанию
         }

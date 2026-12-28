@@ -7,8 +7,12 @@ English summary follows each release.
 
 ### Первый запуск
 - У строки «Вставка текста» больше нет надписи «Ещё не спрашивали»: отдельно macOS об этом не спрашивает, вставка включается вместе с Универсальным доступом.
+- Перед перезапуском ради Универсального доступа Мостик пару секунд показывает, что окно закроется и вернётся на это же место.
+- «Дальше» на первом шаге становится главной кнопкой, только когда модель распознавания скачана или уже скачивается: без неё диктовка не работает.
+- У «Звука собеседников» нет кнопки «Открыть»: она вела в список, где Мостика ещё нет. macOS спросит сама при первой записи встречи.
+- Пока модель скачивается, в проверке стоит значок загрузки, а не красный крестик.
 
-English: In setup, the “Pasting text” row no longer says “Not asked yet”: it comes on together with Accessibility.
+English: In setup, the “Pasting text” row no longer says “Not asked yet”: it comes on together with Accessibility. Before relaunching for Accessibility, Mostik says for a couple of seconds that the window will close and come back. Next becomes the main button on step 1 only once the speech model is downloaded or downloading. “Other side’s audio” no longer has an Open button that led to a list without Mostik in it. While the model downloads, the check shows a download icon instead of a red cross.
 
 ## 0.1.16 — 2026-12-28
 

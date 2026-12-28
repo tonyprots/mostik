@@ -2112,7 +2112,12 @@ final class AppController {
         // доступ выдан на ходу — перезапускаемся сами, иначе вставка молча не работает.
         if accessibility, !CGPreflightPostEventAccess(), permissionsChecked, !relaunching {
             relaunching = true
-            relaunch()
+            // Онбординг успевает сказать, что окно сейчас закроется и вернётся: без этого похоже на сбой.
+            if windows.isOnboardingVisible {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.relaunch() }
+            } else {
+                relaunch()
+            }
         }
         permissionsChecked = true
         lastAccessibility = accessibility

@@ -353,13 +353,12 @@ public enum Snapshots {
                                  ModelRow(key: "parakeet", label: "Parakeet", purpose: "en", required: true, size: 1_250_000_000, installed: false, missingBytes: 1_250_000_000)]
             if downloading {
                 let key = first.models.missing.first?.key ?? "gigaam"
-                first.models.start([key])
+                first.models.start(first.models.missing.map(\.key))
                 first.models.progress[key] = ModelProgress(key: key, done: 420_000_000, total: 1_050_000_000)
             }
             write(OnboardingView(model: first, step: 0), downloading ? "onboarding-1-models-downloading" : "onboarding-1-models", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
-            if !downloading {
-                write(OnboardingView(model: first, step: 4), "onboarding-5-models", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
-            }
+            first.doctor.checks = doctorAllGood()
+            write(OnboardingView(model: first, step: 4), downloading ? "onboarding-5-models-downloading" : "onboarding-5-models", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
         }
         // Шаг «Модель»: диктовка без модели, встречи на этом Mac — раскрыто «Настроить отдельно»,
         // Gemma качается.
