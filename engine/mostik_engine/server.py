@@ -43,7 +43,7 @@ from . import sources as sources_mod
 from . import speech_rules
 from . import style_packs
 from .doubts import DEFAULT_LIMIT, TermIndex, rejected_keys, spot
-from .models import ModelMissing, ModelPool, cached_models, log
+from .models import ModelMissing, ModelPool, cached_models, dev_ready, log, set_developer_terms
 from .personal_glossary import PersonalGlossary
 from .power import PowerState
 from .project_glossary import ProjectGlossaries, build as build_project_glossary
@@ -661,6 +661,8 @@ class Engine:
             self._apply_voice_memory(settings["voice_memory"])
         if "owner_voice" in settings:
             self._apply_owner_voice(settings["owner_voice"])
+        if "developer_terms" in settings:
+            set_developer_terms(settings["developer_terms"])
         if "hidden_terms" in settings:
             self._apply_hidden_terms(settings["hidden_terms"])
         if "power" in settings:
@@ -1740,6 +1742,11 @@ class Engine:
 
         self._apply_owner_voice(bool(command.get("enabled")))
         self.reply(command.get("id"), enabled=self.owner_voice, **owner_voice.status())
+
+    def cmd_developer_terms_config(self, command: dict) -> None:
+        """«IT-термины в русской речи» вкл/выкл; модель сменится на следующей загрузке (`warmup` или диктовка)."""
+        set_developer_terms(bool(command.get("enabled")))
+        self.reply(command.get("id"), enabled=bool(command.get("enabled")), ready=dev_ready())
 
     def cmd_voices_status(self, command: dict) -> None:
         from . import voices

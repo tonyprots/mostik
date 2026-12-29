@@ -2038,6 +2038,13 @@ final class AppController {
             // Причёсывание переключили на MLX — модель грузится сейчас, а не на первой диктовке (шаг 1, п. 7).
             Task { _ = try? await engine.warmup(language: new.language, polishBackend: backend) }
         }
+        if new.developerTerms != old.developerTerms, new.enginePython == old.enginePython {
+            Task {
+                try? await engine.developerTermsConfig(enabled: new.developerTerms)
+                // Модель сменится сейчас, а не на первой диктовке.
+                if new.language == "ru", model.engineStatus == .ready { _ = try? await engine.warmup(language: "ru") }
+            }
+        }
         if new.projectPath != old.projectPath { refreshFallbackProject() }
         if new.codeProjectPath != old.codeProjectPath || new.codeAutoProject != old.codeAutoProject {
             // Ручной проект, выключенный автопоиск или термины из кода меняют проект сразу, не дожидаясь диктовки.

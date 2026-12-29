@@ -48,6 +48,7 @@ public struct EngineSettingsSnapshot: Equatable, Sendable {
     public mutating func seed(from settings: MostikSettings) {
         fields["voice_memory"] = .bool(settings.voiceMemory && settings.voiceMemoryConsent)
         fields["owner_voice"] = .bool(settings.ownerVoiceprint)
+        fields["developer_terms"] = .bool(settings.developerTerms)
         fields["hidden_terms"] = .array(settings.hiddenTerms.map { .string($0) })
         fields["polish_cli"] = .string(settings.polish.cli.rawValue)
     }
@@ -59,6 +60,8 @@ public struct EngineSettingsSnapshot: Equatable, Sendable {
             if let enabled = command["enabled"]?.boolValue { fields["voice_memory"] = .bool(enabled) }
         case "owner_voice_config":
             if let enabled = command["enabled"]?.boolValue { fields["owner_voice"] = .bool(enabled) }
+        case "developer_terms_config":
+            if let enabled = command["enabled"]?.boolValue { fields["developer_terms"] = .bool(enabled) }
         case "hidden_terms":
             if case .array(let terms)? = command["terms"] { fields["hidden_terms"] = .array(terms) }
         case "power":

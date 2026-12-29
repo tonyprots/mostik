@@ -7,8 +7,11 @@ E2E (ru) в процессе, Whisper Turbo (остальные языки) — 
 """
 from __future__ import annotations
 
+import os
 import threading
 import time
+from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 from . import crash_report
@@ -27,9 +30,51 @@ PRIMARY_BY_LANGUAGE = {"ru": catalog.GIGAAM_RUSSIAN, "en": catalog.WHISPER_TURBO
 PRIMARY_OTHER = catalog.WHISPER_TURBO
 REMOTE_TIMEOUT_S = 120.0
 
+# GigaAM-Dev: v4, дообученная на IT-словах. Энкодер и словарь те же, другие только две маленькие части,
+# поэтому качаем их одни (7 МБ), а остальное берём из v4. Замер — docs/bench.md, «GigaAM-Dev».
+GIGAAM_DEV = replace(
+    catalog.GIGAAM_RUSSIAN, key="gigaam-dev", label="GigaAM-Dev", role="русский с IT-терминами, по желанию",
+    repo="Valeriy-P/gigaam-dev-onnx", revision="a7f0ae4fc7f2d062db156ab7d4e5ba96663f8dfe", download_gb=0.01,
+    upstream="GigaAM-Dev — alesha-pro, дообучение GigaAM v4 (Сбер); ONNX-конвертация — Valeriy-P",
+    calibrated=None, calibration_note="")
+# Файл GigaAM-Dev → имя, под которым его ждёт onnx-asr рядом с файлами v4.
+DEV_PARTS = {"decoder.onnx": "v4_rnnt_e2e_decoder.onnx", "joint.onnx": "v4_rnnt_e2e_joint.onnx"}
+_developer_terms = False
+
+
+def set_developer_terms(enabled: bool) -> None:
+    """Настройка «IT-термины в русской речи»: диктовка на русском идёт через GigaAM-Dev, если она скачана."""
+    global _developer_terms
+    _developer_terms = bool(enabled)
+
+
+def _snapshot(entry: catalog.ModelEntry) -> Path:
+    return catalog.hf_cache_dir() / entry.cache_dir / "snapshots" / entry.revision
+
+
+def dev_ready() -> bool:
+    return all((_snapshot(GIGAAM_DEV) / name).is_file() for name in DEV_PARTS)
+
+
+def _dev_path() -> Path:
+    """Папка со ссылками: файлы v4, а декодер и joint — от GigaAM-Dev."""
+    base = Path(_local_path(catalog.GIGAAM_RUSSIAN))
+    links = {item.name: item for item in base.iterdir() if item.is_file()}
+    links.update({target: _snapshot(GIGAAM_DEV) / name for name, target in DEV_PARTS.items()})
+    folder = paths.mostik_home() / "models" / GIGAAM_DEV.key
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, source in links.items():
+        tmp = folder / (name + ".link")
+        tmp.unlink(missing_ok=True)
+        tmp.symlink_to(source.resolve())
+        os.replace(tmp, folder / name)
+    return folder
+
 
 def primary_entry(language: str) -> catalog.ModelEntry | None:
     """Основная модель языка; None — языка нет в списке."""
+    if language == "ru" and _developer_terms and dev_ready():
+        return GIGAAM_DEV
     if language in PRIMARY_BY_LANGUAGE:
         return PRIMARY_BY_LANGUAGE[language]
     if language in catalog.PARAKEET_LANGUAGES:
@@ -45,7 +90,7 @@ def _slot(language: str) -> str:
 
 
 def _slot_entry(slot: str) -> catalog.ModelEntry:
-    return catalog.BY_KEY[slot]
+    return GIGAAM_DEV if slot == GIGAAM_DEV.key else catalog.BY_KEY[slot]
 
 
 class ModelMissing(RuntimeError):
@@ -187,6 +232,10 @@ class ModelPool:
             model = self._primary.get(slot)
             if model is None:
                 started = time.monotonic()
+                if language == "ru":
+                    # Переключили «IT-термины»: сначала отпускаем прежнюю русскую модель (около 1 ГБ).
+                    for other in (catalog.GIGAAM_RUSSIAN.key, GIGAAM_DEV.key):
+                        self._primary.pop(other, None)
                 if entry is catalog.WHISPER_TURBO:
                     if not is_cached(entry):
                         raise ModelMissing(f"{entry.label}: модель не установлена ({entry.repo}, ~{entry.download_gb} ГБ) — скачайте в Настройках → Приватность и данные → Дополнительно")
@@ -197,7 +246,7 @@ class ModelPool:
 
                     model = onnx_asr.load_model(
                         entry.model,
-                        _local_path(entry),
+                        _dev_path() if entry is GIGAAM_DEV else _local_path(entry),
                         quantization=entry.quantization,
                         providers=["CPUExecutionProvider"],
                     )

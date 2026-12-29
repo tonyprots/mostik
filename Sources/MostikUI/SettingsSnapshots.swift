@@ -22,6 +22,7 @@ extension Snapshots {
         [
             ModelRow(key: "silero-vad", label: "Silero VAD", purpose: "vad", required: true, size: 2_327_554, installed: true),
             ModelRow(key: "gigaam-v4", label: "GigaAM v4 E2E RNNT", purpose: "ru", required: true, size: 946_998_954, installed: true),
+            ModelRow(key: "gigaam-dev", label: "GigaAM-Dev", purpose: "ru-dev", required: false, size: 7_319_079, installed: false, missingBytes: 7_319_079),
             ModelRow(key: "whisper-turbo", label: "Whisper large-v3-turbo (MLX)", purpose: "en", required: true, size: 1_618_633_596, installed: true),
             ModelRow(key: "parakeet-v3", label: "Parakeet TDT 0.6B v3", purpose: "eu", required: false, size: 660_024_433, installed: true),
             ModelRow(key: "gemma-4-e2b", label: "Gemma 4 E2B", purpose: "llm", required: false, size: 3_583_086_498,

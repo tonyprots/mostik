@@ -20,7 +20,7 @@ PROTOCOL_VERSION = 2
 # сбоя порядка. Не дождались — встреча идёт с настройками по умолчанию, в журнале предупреждение.
 SETTINGS_WAIT_S = 10.0
 
-SNAPSHOT_KEYS = ("voice_memory", "owner_voice", "hidden_terms", "power", "polish_cli")
+SNAPSHOT_KEYS = ("voice_memory", "owner_voice", "hidden_terms", "power", "polish_cli", "developer_terms")
 
 
 def parse_settings(raw: Any) -> dict[str, Any]:
@@ -36,6 +36,8 @@ def parse_settings(raw: Any) -> dict[str, Any]:
         result["voice_memory"] = raw["voice_memory"]
     if isinstance(raw.get("owner_voice"), bool):
         result["owner_voice"] = raw["owner_voice"]
+    if isinstance(raw.get("developer_terms"), bool):
+        result["developer_terms"] = raw["developer_terms"]
     terms = raw.get("hidden_terms")
     if isinstance(terms, list) and all(isinstance(term, str) for term in terms):
         result["hidden_terms"] = [term for term in terms]
