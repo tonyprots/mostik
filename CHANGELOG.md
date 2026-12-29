@@ -3,6 +3,11 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English summary follows each release.
 
+## Не выпущено
+
+### Распознавание
+- В немецком тексте после последней точки больше не появляется лишняя «x», а вместо незнакомого модели знака не вставляется `<unk>`.
+
 ## 0.1.17 — 2026-12-28
 
 ### Языки

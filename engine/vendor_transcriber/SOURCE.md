@@ -50,6 +50,8 @@
   `PARAKEET` (int8, новая ревизия: прежней на Hugging Face больше нет), прежние полные веса — `PARAKEET_FULL`,
   добавлены `PARAKEET_LANGUAGES`, `parakeet_ready`, `parakeet_entry`, `european_entry`; `routing.py` ведёт эти языки
   на Parakeet без проверяющей. Тесты — `engine/tests/test_languages.py`.
+- Лишняя «x» после последней точки и `<unk>` у моделей onnx_asr (2026-12-29): в `backends.py` добавлена
+  `clean_onnx_text`, через неё проходит текст каждого окна. Тесты — `engine/tests/test_onnx_tail.py`.
 
 ## Как обновить
 
