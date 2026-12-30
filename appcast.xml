@@ -10,6 +10,15 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <language>ru</language>
         <!-- items -->
         <item>
+            <title>Mostik 0.1.18</title>
+            <pubDate>Wed, 30 Dec 2026 23:39:56 GMT</pubDate>
+            <sparkle:version>543</sparkle:version>
+            <sparkle:shortVersionString>0.1.18</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.2</sparkle:minimumSystemVersion>
+            <mostik:designatedRequirement>designated =&gt; identifier "app.mostik.mac" and certificate leaf = H"bb63a4c6a7b9af545dd12faeebd7b979dbd7c864"</mostik:designatedRequirement>
+            <enclosure url="https://github.com/tonyprots/mostik/releases/download/v0.1.18/Mostik-0.1.18.dmg" length="198295304" type="application/octet-stream" sparkle:edSignature="17nDwNYBk3h+d/8ijmIIFly6rsbaBwe3biG9U7Ekl5Is9a2i/HUSJQNiqdV/kns8DSkocba6BQHs2vLKMW8lCA==" />
+        </item>
+        <item>
             <title>Mostik 0.1.17</title>
             <pubDate>Mon, 28 Dec 2026 23:26:59 GMT</pubDate>
             <sparkle:version>542</sparkle:version>
@@ -83,6 +92,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: /q8lnX0Jg86tB1EtEgSqWnLqypCZ73wNb7iN5WOoVZ9cPdQR62CIVwpCO+s9xHc/3dmTUvIzPWQsPXauqCxQDw==
-length: 7540
+edSignature: UZaei4IMug//M3KxNGpsMmZnsk+cTRzYPtu9uUg3oq1uyaKrvJC2wr2oJhFdB8onKcICCydCrh9k5tKoJ5FRCw==
+length: 8337
 -->
