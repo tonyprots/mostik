@@ -3,11 +3,13 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English summary follows each release.
 
-## Не выпущено
+## 0.1.18 — 2026-12-31
 
 ### Распознавание
 - В немецком тексте после последней точки больше не появляется лишняя «x», а вместо незнакомого модели знака не вставляется `<unk>`.
 - Новая настройка «IT-термины в русской речи», по умолчанию выключена. Русскую диктовку распознаёт GigaAM-Dev: она чаще пишет Docker, README и JSON латиницей. Докачать нужно 7 МБ. Встречи расшифровываются как раньше.
+
+English: German text no longer gets a stray “x” after the last period, and a character the model does not know no longer shows up as `<unk>`. New setting, off by default: “Tech terms in Russian speech”. Russian dictation then runs on GigaAM-Dev, which writes Docker, README and JSON in Latin letters more often. It is a 7 MB extra download; meetings are transcribed as before.
 
 ## 0.1.17 — 2026-12-28
 
