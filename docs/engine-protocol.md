@@ -55,6 +55,7 @@
 |---|---|---|
 | `voice_memory` | bool | `voices_config` (`enabled`); `true` — только после экрана согласия |
 | `owner_voice` | bool | `owner_voice_config` (`enabled`): отпечаток своего голоса из диктовок (ASR-5), по умолчанию `false`; `false` стирает отпечаток |
+| `developer_terms` | bool | `developer_terms_config` (`enabled`): русская диктовка через GigaAM-Dev, если она скачана; по умолчанию `false` |
 | `hidden_terms` | [строка] | `hidden_terms` (`terms`) |
 | `power` | объект | `power` (поля как у команды) |
 | `polish_cli` | строка | `polish_cli` в `hello` |
@@ -70,7 +71,7 @@
 | Группа | Команды | Подробно |
 |---|---|---|
 | Рукопожатие и служебное | `hello`, `power`, `shutdown` | этот документ |
-| Модели | `models`, `models_download`, `models_cancel`, `warmup` | `docs/packaging.md`, «Модели» |
+| Модели | `models`, `models_download`, `models_cancel`, `warmup`, `developer_terms_config` | `docs/packaging.md`, «Модели» |
 | Диктовка | `start`, `audio`, `stop`, `cancel`, `skip_verifier`, `transcribe_file`, `context` | ниже |
 | Словари | `remember`, `forget`, `glossary_list`, `glossary_import`, `hidden_terms`, `project_glossary`, `sources`, `rescan`, `calendar`, `learn_edit`, `learn_suggestions`, `learn_decide`, `doubt_reject` | `docs/stage-a-contract.md` |
 | Причёсывание и команды голосом | `styles`, `polish_text`, `edit`, `intent` | `docs/polish-contract.md` |

@@ -1,5 +1,5 @@
 {
- "version": 4,
+ "version": 5,
  "models": [
   {
    "key": "silero-vad",
@@ -63,6 +63,30 @@
      "size": 939673492,
      "sha256": "3dce39d09c3a79ab0843b27fd9d413c85dd68ab3670104e539be34631ce7c8ca",
      "blob_id": "2fd2ba482b6cf78be4f88a1282a7e03a2aeb1c30",
+     "lfs": true
+    }
+   ]
+  },
+  {
+   "key": "gigaam-dev",
+   "label": "GigaAM-Dev",
+   "repo": "Valeriy-P/gigaam-dev-onnx",
+   "revision": "a7f0ae4fc7f2d062db156ab7d4e5ba96663f8dfe",
+   "purpose": "ru-dev",
+   "required": false,
+   "files": [
+    {
+     "path": "decoder.onnx",
+     "size": 4604445,
+     "sha256": "5e3b500594b98b787a0dcb3c81863ab41567cc3ea6c27ccc619f7063cd02af36",
+     "blob_id": "599917209cd95961d2d11a910bb2ae94ac01b8c8",
+     "lfs": true
+    },
+    {
+     "path": "joint.onnx",
+     "size": 2714634,
+     "sha256": "cfb85e0b0813825d0e6b29faa63fece0239e99c90fac5cb87f21cf0344c24445",
+     "blob_id": "4b3cb60d3a22044cc407869afcc938e099843caa",
      "lfs": true
     }
    ]

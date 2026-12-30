@@ -92,6 +92,55 @@ def test_whisper_serves_the_other_languages(hub):
         assert language_route(code).primary == catalog.WHISPER_TURBO.spec  # встречи — той же моделью
 
 
+def test_developer_terms_swap_only_two_files(monkeypatch, hub, mostik_home):
+    """«IT-термины»: файлы v4 плюс декодер и joint GigaAM-Dev; без них и без настройки — обычная v4."""
+    import mostik_engine.models as models
+
+    v4 = hub / catalog.GIGAAM_RUSSIAN.cache_dir / "snapshots" / catalog.GIGAAM_RUSSIAN.revision
+    v4.mkdir(parents=True)
+    for name in ("v4_rnnt_encoder.onnx", *models.DEV_PARTS.values()):
+        (v4 / name).write_text("v4")
+    loaded: list[dict] = []
+
+    def load_model(_name, path, **_kwargs):
+        loaded.append({item.name: item.read_text() for item in Path(path).iterdir()})
+        return object()
+
+    monkeypatch.setattr(models, "_local_path", lambda _entry: v4)
+    monkeypatch.setitem(__import__("sys").modules, "onnx_asr", SimpleNamespace(load_model=load_model))
+    pool = ModelPool()
+    try:
+        models.set_developer_terms(True)
+        assert primary_entry("ru") is catalog.GIGAAM_RUSSIAN, "не скачана — диктовка идёт через v4"
+        pool.primary("ru")
+        dev = hub / models.GIGAAM_DEV.cache_dir / "snapshots" / models.GIGAAM_DEV.revision
+        dev.mkdir(parents=True)
+        for name in models.DEV_PARTS:
+            (dev / name).write_text("dev")
+        assert primary_entry("ru") is models.GIGAAM_DEV and not pool.has_primary("ru")
+        pool.primary("ru")
+        assert pool.loaded() == ["GigaAM-Dev"], "прежняя модель выгружена"
+        assert loaded[1] == {"v4_rnnt_encoder.onnx": "v4", **dict.fromkeys(models.DEV_PARTS.values(), "dev")}
+        assert primary_entry("en") is catalog.WHISPER_TURBO
+        assert language_route("ru").primary == catalog.GIGAAM_RUSSIAN.spec, "встречи — на v4"
+        models.set_developer_terms(False)
+        pool.primary("ru")
+        assert pool.loaded() == [catalog.GIGAAM_RUSSIAN.label]
+    finally:
+        models.set_developer_terms(False)
+
+
+def test_developer_terms_in_settings_snapshot():
+    from mostik_engine import engine_protocol, model_store
+    from mostik_engine.models import DEV_PARTS, GIGAAM_DEV
+
+    assert engine_protocol.parse_settings({"developer_terms": True}) == {"developer_terms": True}
+    assert engine_protocol.parse_settings({"developer_terms": "да"}) == {}
+    spec = next(item for item in model_store.load_manifest() if item.key == GIGAAM_DEV.key)
+    assert (spec.repo, spec.revision, spec.required) == (GIGAAM_DEV.repo, GIGAAM_DEV.revision, False)
+    assert {item.path for item in spec.files} == set(DEV_PARTS)
+
+
 def test_whisper_languages_share_one_recognizer(monkeypatch, hub):
     """Второй RemoteRecognizer над общим процессом забрал бы ответы первого."""
     import mostik_engine.models as models

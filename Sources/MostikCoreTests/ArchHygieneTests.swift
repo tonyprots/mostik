@@ -87,7 +87,10 @@ func runEngineProtocolTests() {
     equal(snapshot.fields["owner_voice"], .bool(false), "отпечаток своего голоса выключен по умолчанию (ASR-5)")
     snapshot.record("owner_voice_config", fields: ["enabled": .bool(true)])
     equal(snapshot.fields["owner_voice"], .bool(true), "owner_voice_config")
-    equal(snapshot.fields.count, 5, "посторонние команды снимок не трогают")
+    equal(snapshot.fields["developer_terms"], .bool(false), "IT-термины выключены по умолчанию")
+    snapshot.record("developer_terms_config", fields: ["enabled": .bool(true)])
+    equal(snapshot.fields["developer_terms"], .bool(true), "developer_terms_config")
+    equal(snapshot.fields.count, 6, "посторонние команды снимок не трогают")
 
     // Смена Настроек не стирает питание.
     settings.hiddenTerms = []

@@ -659,7 +659,37 @@ struct SettingsTab: View {
                  "A second model marks doubtful words. Pasting takes half a second longer.")
     }
 
+    private var developerTermsRow: ModelRow? { model.models.rows.first { $0.purpose == "ru-dev" } }
+
+    /// Включение само ставит модель в очередь загрузки: она весит 7 МБ, отдельная кнопка тут лишняя.
+    private var developerTerms: Binding<Bool> {
+        let setting = bind(\.developerTerms)
+        return Binding(get: { setting.wrappedValue }, set: { on in
+            setting.wrappedValue = on
+            if on, let row = developerTermsRow, !row.installed { model.models.start([row.key]) }
+        })
+    }
+
+    private var developerTermsHint: String {
+        if model.settings.developerTerms, let row = developerTermsRow, !row.installed {
+            return model.models.scheduled(row.key)
+                ? L("Скачивается модель \(row.label).", "Downloading the \(row.label) model.")
+                : L("Пока не работает: модель \(row.label) не скачана. Скачать её можно ниже.",
+                    "Not working yet: the \(row.label) model isn’t downloaded. You can download it below.")
+        }
+        return L("Чаще пишет Docker, README и JSON латиницей. Для тех, кто диктует про разработку.",
+                 "Writes Docker, README and JSON in Latin letters more often. For people who dictate about software.")
+    }
+
     @ViewBuilder private var advancedRows: some View {
+        if model.usedLanguages.contains("ru"), developerTermsRow != nil {
+            FormToggle(title: L("IT-термины в русской речи", "Tech terms in Russian speech"),
+                       hint: developerTermsHint,
+                       details: L("Русскую диктовку распознаёт GigaAM-Dev, вариант той же модели; скачать нужно 7 МБ. Обычные слова, похожие на названия, она иногда тоже пишет латиницей. Встречи расшифровываются как раньше.",
+                                  "Russian dictation uses GigaAM-Dev, a variant of the same model; the download is 7 MB. It sometimes puts ordinary words that resemble product names in Latin letters. Meetings are transcribed as before."),
+                       isOn: developerTerms)
+            FormDivider()
+        }
         if model.hasSpeechRules {
             FormToggle(title: L("Второе распознавание терминов", "Second pass for terms"),
                        hint: verifyHint,

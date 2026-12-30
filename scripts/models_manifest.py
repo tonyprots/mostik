@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "engine"))
 
 from mostik_engine import paths  # noqa: E402,F401 — кладёт transcriber в sys.path
 from mostik_engine import llm_mlx, model_store  # noqa: E402
+from mostik_engine.models import DEV_PARTS, GIGAAM_DEV  # noqa: E402
 from audio_transcription import catalog, fluid_models  # noqa: E402
 from audio_transcription.weights import allow_patterns  # noqa: E402
 
@@ -28,6 +29,7 @@ from audio_transcription.weights import allow_patterns  # noqa: E402
 ASR = [
     ("silero-vad", catalog.SILERO_VAD, "vad", True),
     ("gigaam-v4", catalog.GIGAAM_RUSSIAN, "ru", True),
+    ("gigaam-dev", GIGAAM_DEV, "ru-dev", False),
     ("whisper-turbo", catalog.WHISPER_TURBO, "en", True),
     ("parakeet-v3", catalog.PARAKEET, "eu", False),
 ]
@@ -117,7 +119,7 @@ def main() -> int:
         if not snap.is_dir():
             print(f"нет в кэше: {entry.repo}@{entry.revision}", file=sys.stderr)
             return 1
-        files = files_of(snap, allow_patterns(entry))
+        files = files_of(snap, list(DEV_PARTS) if entry is GIGAAM_DEV else allow_patterns(entry))
         models.append({"key": key, "label": entry.label, "repo": entry.repo, "revision": entry.revision,
                        "purpose": purpose, "required": required,
                        **({"previous": PREVIOUS[key]} if key in PREVIOUS else {}), "files": files})

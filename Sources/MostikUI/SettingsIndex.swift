@@ -86,6 +86,7 @@ struct SettingsIndex {
             Item(id: "permissions", pane: .privacy, title: L("Доступ: микрофон, универсальный доступ, звук собеседников, запись экрана", "Access: microphone, accessibility, other side’s audio, screen recording"), keywords: "permissions разрешения tcc"),
             Item(id: "updateFeed", pane: .privacy, title: L("Проверка обновлений", "Update checks"), keywords: "updates sparkle обновления проверять github"),
             Item(id: "verify", pane: .privacy, title: L("Второе распознавание терминов", "Second pass for terms"), keywords: "verify double-check перепроверка проверка второй движок", reveal: adv),
+            Item(id: "developerTerms", pane: .privacy, title: L("IT-термины в русской речи", "Tech terms in Russian speech"), keywords: "gigaam dev docker developer разработчик термины латиница программист", reveal: adv),
             Item(id: "warmMicrophone", pane: .privacy, title: L("Держать микрофон наготове", "Keep the microphone ready"), keywords: "microphone микрофон тёплый", reveal: adv),
             Item(id: "learnFromEdits", pane: .privacy, title: L("Учиться на правках", "Learn from edits"), keywords: "learn правки словарь", reveal: adv),
             Item(id: "codeTerms", pane: .privacy, title: L("Термины из кода", "Terms from code"), keywords: "code developer разработчик код репозиторий repository проект project", reveal: adv),

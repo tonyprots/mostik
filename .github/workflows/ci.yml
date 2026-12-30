@@ -17,7 +17,8 @@ concurrency:
 jobs:
   swift:
     name: Swift — сборка и MostikCoreTests
-    runs-on: macos-latest
+    # Не macos-latest: в его очереди GitHub по 15 минут не находил машину и отменял задание.
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0

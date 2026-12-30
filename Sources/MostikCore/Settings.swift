@@ -125,6 +125,8 @@ public struct MostikSettings: Codable, Equatable, Sendable {
     /// ASR-5: отпечаток своего голоса из своих диктовок — «Я» на очных встречах. Выключен по умолчанию;
     /// хранится только на этом Mac (`voices/owner.json`), выключение стирает его.
     public var ownerVoiceprint: Bool = false
+    /// Русская диктовка через GigaAM-Dev: IT-термины чаще латиницей. Выключено по умолчанию.
+    public var developerTerms: Bool = false
     /// Встреча по ходу записи (П6-Б): живая расшифровка, «только текст», автостарт, хоткей,
     /// шумо- и эхоподавление, текст предупреждения (W10, W15, W19, W24, V6).
     public var meetingLive: MeetingLiveSettings = MeetingLiveSettings()
@@ -204,6 +206,7 @@ public struct MostikSettings: Codable, Equatable, Sendable {
         // Без согласия память не включается, даже если файл настроек правили руками.
         voiceMemory = ((try? c.decodeIfPresent(Bool.self, forKey: .voiceMemory)) ?? d.voiceMemory) && voiceMemoryConsent
         ownerVoiceprint = (try? c.decodeIfPresent(Bool.self, forKey: .ownerVoiceprint)) ?? d.ownerVoiceprint
+        developerTerms = (try? c.decodeIfPresent(Bool.self, forKey: .developerTerms)) ?? d.developerTerms
         meetingLive = (try? c.decodeIfPresent(MeetingLiveSettings.self, forKey: .meetingLive)) ?? d.meetingLive
         archive = (try? c.decodeIfPresent(ArchiveSettings.self, forKey: .archive)) ?? d.archive
         meetingAssist = (try? c.decodeIfPresent(MeetingAssistSettings.self, forKey: .meetingAssist)) ?? d.meetingAssist

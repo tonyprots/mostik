@@ -3,6 +3,11 @@ import MostikCore
 
 /// Модели по кнопке (П8, пункт 5): манифест, загрузка с докачкой, остановка.
 extension EngineClient {
+    /// «IT-термины в русской речи» вкл/выкл: движок берёт GigaAM-Dev вместо v4, если она скачана.
+    public func developerTermsConfig(enabled: Bool) async throws {
+        _ = try await request("developer_terms_config", fields: ["enabled": .bool(enabled)], timeout: 10)
+    }
+
     /// Что из манифеста стоит в кэше; в сеть движок не ходит.
     public func models() async throws -> [ModelRow] {
         ModelCatalog.rows(from: try await request("models", timeout: 30))

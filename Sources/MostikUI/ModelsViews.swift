@@ -29,6 +29,7 @@ struct ModelsSection: View {
         models.rows.filter { row in
             switch row.purpose {
             case "ru": return row.installed || languages.contains("ru")
+            case "ru-dev": return row.installed || languages.contains("ru")
             case "eu": return row.installed || languages.contains { $0 == "en" || row.neededFor(language: $0) }
             default: return true
             }
@@ -109,6 +110,7 @@ struct ModelsSection: View {
         switch row.purpose {
         case "vad": return L("Отличает речь от тишины, нужна всегда", "Tells speech from silence, always needed")
         case "ru": return L("Русская диктовка", "Russian dictation")
+        case "ru-dev": return L("IT-термины в русской диктовке. Скачивается отдельно", "Tech terms in Russian dictation. Separate download")
         case "en": return L("Диктовка на английском и многих других языках, выбор между двумя языками", "Dictation in English and many other languages, telling two languages apart")
         case "eu": return languages.contains { row.neededFor(language: $0) }
             ? L("Диктовка на немецком, французском, испанском и ещё семи языках", "Dictation in German, French, Spanish and seven more languages")

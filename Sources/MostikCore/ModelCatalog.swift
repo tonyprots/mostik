@@ -6,7 +6,7 @@ public struct ModelRow: Equatable, Sendable, Identifiable {
     public var id: String { key }
     public var key: String
     public var label: String
-    /// vad | ru | en | eu | diarization | llm
+    /// vad | ru | ru-dev | en | eu | diarization | llm
     public var purpose: String
     public var required: Bool
     public var size: Int64
@@ -180,7 +180,7 @@ public struct ModelDownloadQueue: Equatable, Sendable {
     public static func priority(_ row: ModelRow?) -> Int {
         guard let row else { return 2 }
         switch row.purpose {
-        case "vad", "ru", "en", "eu": return 0
+        case "vad", "ru", "ru-dev", "en", "eu": return 0
         case "diarization": return 1
         default: return row.required ? 0 : 2
         }
