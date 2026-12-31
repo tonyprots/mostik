@@ -397,6 +397,7 @@ public enum Snapshots {
               "onboarding-5-done", dir, width: OnboardingView.size.width, height: OnboardingView.size.height)
         renderAgentTools(to: dir)
         renderAgentUX(to: dir)  // G3+: «Спросить» и лента предложений
+        renderLookup(to: dir)
 
         renderDoctor(to: dir)
         renderAgentVoice(to: dir)

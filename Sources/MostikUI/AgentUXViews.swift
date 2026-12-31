@@ -27,7 +27,7 @@ public final class ProposalsModel: ObservableObject {
 // MARK: - Поле «Спросить»
 
 /// Видимое поле вопроса: по всему архиву (список встреч) или по одной встрече (её окно).
-/// Ввод открывает лист с ответом и источниками; ⌘K по-прежнему открывает тот же лист.
+/// Ввод открывает окно с ответом и источниками; ⌘K открывает то же окно пустым.
 struct AskField: View {
     @ObservedObject var model: AppModel
     let scope: MeetingLookupScope

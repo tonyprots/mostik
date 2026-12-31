@@ -120,7 +120,7 @@
 
 ### Вопрос и предложения
 
-`meeting_lookup {query, meeting?, answer?, backend?, consent?, cloud_ask?}`. С `meeting` — ответ по одной встрече. Без `meeting` и без `answer` — поиск фразы по архиву (`status: found | not_found`, модель не зовётся) — это ⌘K «Найти реплику» и кнопка «Найти». Без `meeting` и с `answer: true` — вопрос по архиву: поиск по основам слов и ответ модели со ссылками `[n]` (`status: done | not_found | off | …`, поле `backend`). Облачный `backend` — и для встречи, и для архива — действует только вместе с `consent: true` (иначе отказ `consent_required`) и `cloud_ask: true` (иначе понижается до `off`); облаку не уходят реплики встреч «Только на этом Mac». `mlx` не требует отдельного согласия: вопрос задаёт сам человек, с Mac ничего не уходит.
+`meeting_lookup {query, meeting?, answer?, backend?, consent?, cloud_ask?}`. С `meeting` — ответ по одной встрече. Без `meeting` и без `answer` — поиск фразы по архиву (`status: found | not_found`, модель не зовётся) — это режим «Найти фразу» в окне вопроса (⌘K). Без `meeting` и с `answer: true` — вопрос по архиву: поиск по основам слов и ответ модели со ссылками `[n]` (`status: done | not_found | off | …`, поле `backend`). Облачный `backend` — и для встречи, и для архива — действует только вместе с `consent: true` (иначе отказ `consent_required`) и `cloud_ask: true` (иначе понижается до `off`); облаку не уходят реплики встреч «Только на этом Mac». `mlx` не требует отдельного согласия: вопрос задаёт сам человек, с Mac ничего не уходит.
 
 `proposals` — лента «агент или Mostik предлагает, человек решает» (`<MOSTIK_HOME>/proposals/queue.json`, межпроцессный замок: пишет и MCP):
 
