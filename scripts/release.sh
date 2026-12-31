@@ -265,6 +265,18 @@ if [ "$MODE" = self-signed ]; then
   done
   echo "Вложенный код (Python, Sparkle) подписан «${CERT_NAME}»"
 fi
+# Hardened runtime — у приложения и у каждого вложенного исполняемого файла: без флага в процесс Mostik можно
+# подгрузить чужую библиотеку, и она работала бы с его доступом к микрофону и экрану.
+while IFS= read -r -d '' part; do
+  case "$(file -b "$part")" in *Mach-O*executable*) ;; *) continue ;; esac
+  codesign -dv "$part" 2>&1 | grep -qE '^CodeDirectory .*flags=0x[0-9a-f]+\([^)]*runtime' \
+    || die "$part подписан без hardened runtime"
+done < <(find "$APP/Contents" -type f -perm -u+x -print0)
+APP_ENTITLEMENTS="$(codesign -d --entitlements - --xml "$APP" 2>/dev/null || true)"
+for bad in allow-dyld-environment-variables get-task-allow; do
+  case "$APP_ENTITLEMENTS" in *"$bad"*) die "у Mostik.app лишнее разрешение: $bad" ;; esac
+done
+echo "Hardened runtime включён у приложения и вложенного кода"
 
 # --- 3. Нотаризация приложения и скрепка: Sparkle распаковывает .app из .dmg, у него должен быть свой билет.
 if [ "$MODE" = developer-id ]; then

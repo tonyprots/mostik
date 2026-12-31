@@ -13,7 +13,7 @@ extension Snapshots {
         case .text: return ("settings-text", 1190)
         case .meetings: return ("settings-meetings-pane", 720)
         case .agents: return ("settings-agents", 840)
-        case .privacy: return ("settings-privacy", 1240)
+        case .privacy: return ("settings-privacy", 1440)
         }
     }
 
@@ -36,6 +36,8 @@ extension Snapshots {
         model.settingsPane = pane
         model.settingsReveal = reveal
         model.doctor.checks = doctorAllGood()
+        model.engineNetworkBlocked = true
+        model.fileVaultOn = true
         model.updatesConfigurable = true
         model.updatesCheckable = true
         model.appVersion = "0.1.4 (421)"
@@ -80,6 +82,17 @@ extension Snapshots {
                 write(SettingsWindowView(model: settingsDemo(pane, reveal: reveal)), "check-settings-" + name, dir,
                       width: 900, height: 2400)
             }
+        }
+        // Пауза, сроки хранения и выключенный FileVault; рядом — «Текст» с выбранным облаком на паузе.
+        for pane in [SettingsPane.privacy, .text] {
+            let sealed = settingsDemo(pane)
+            sealed.settings.polish = PolishSettings(backend: .claude, cloudConsent: true)
+            sealed.settings.sendNothing = true
+            sealed.settings.meetingAudioDays = 30
+            sealed.settings.meetingDays = 365
+            sealed.fileVaultOn = false
+            write(SettingsWindowView(model: sealed), "check-" + settingsPaneShot(pane).name + "-sealed", dir,
+                  width: 900, height: settingsPaneShot(pane).height + 120, dark: false)
         }
         // Сводка, когда наружу уходит всё, что может: облако, агент, календарь, своя команда.
         let open = settingsDemo(.privacy)

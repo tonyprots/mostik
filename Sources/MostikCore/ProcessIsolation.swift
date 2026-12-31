@@ -23,6 +23,8 @@ public enum EngineLaunch {
         var env = EngineEnvironment.allowlisted(base)
         EngineEnvironment.apply(to: &env, debug: debug)
         env["MOSTIK_HOME"] = home.path
+        // Каналы курьера движок передаёт сам себе (`network_ban.py`): пришедшая снаружи переменная запрет сети обошла бы.
+        env.removeValue(forKey: "MOSTIK_COURIER")
         if let crashDir { env["MOSTIK_CRASH_DIR"] = crashDir.path } else { env.removeValue(forKey: "MOSTIK_CRASH_DIR") }
         return env
     }

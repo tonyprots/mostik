@@ -58,6 +58,30 @@ public enum DoctorProbe {
         open("x-apple.systempreferences:com.apple.settings.Storage")
     }
 
+    public static func openFileVaultSettings() {
+        open("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?FileVault")
+    }
+
+    /// Включён ли FileVault: `fdesetup status` прав администратора не требует. nil — не узнать.
+    /// Запускает программу и ждёт её — звать не с главного потока.
+    public static func fileVaultOn(tool: String = "/usr/bin/fdesetup") -> Bool? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: tool)
+        process.arguments = ["status"]
+        process.environment = ToolEnvironment.minimal(ProcessInfo.processInfo.environment)
+        let out = Pipe()
+        process.standardOutput = out
+        process.standardError = FileHandle.nullDevice
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
+        do { try process.run() } catch { return nil }
+        guard exited.wait(timeout: .now() + 5) == .success else {
+            process.terminate()
+            return nil
+        }
+        return FileVault.isOn(status: String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+    }
+
     private static func open(_ string: String) {
         if let url = URL(string: string) { NSWorkspace.shared.open(url) }
     }

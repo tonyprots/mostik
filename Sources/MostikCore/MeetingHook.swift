@@ -35,12 +35,14 @@ public enum MeetingHook {
     public static let outputLimit = 16_000
 
     /// `trusted` — отпечаток команды совпал с записанным в связке ключей (`MeetingHookTrust`, П10 С3).
-    public static func decide(_ settings: MeetingHookSettings, event: Event, sensitive: Bool, trusted: Bool) -> Decision {
+    public static func decide(_ settings: MeetingHookSettings, event: Event, sensitive: Bool, trusted: Bool,
+                              nothingLeaves: Bool = false) -> Decision {
         guard settings.enabled else { return .skip("disabled") }
         guard !settings.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .skip("empty") }
         if event == .summary && !settings.afterSummary { return .skip("summary_off") }
         // W13: чувствительную встречу хуки не получают.
         if sensitive { return .skip("sensitive") }
+        if nothingLeaves { return .skip("send_nothing") }
         // П10 С3: команду, которую пользователь не подтверждал в Mostik, не запускаем.
         guard trusted else { return .skip("untrusted") }
         return .run

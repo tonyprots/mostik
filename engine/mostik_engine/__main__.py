@@ -11,6 +11,11 @@ scrub_dev_overrides(os.environ)
 # П10: всё, что создаёт движок (история, индекс, встречи, голоса), — только владельцу: 0600 и 0700.
 os.umask(0o077)
 
+# Запрет сети движку и его детям: перезапуск под sandbox-exec, до импорта сервера и моделей.
+from . import network_ban  # noqa: E402
+
+network_ban.enter()
+
 from .server import main  # noqa: E402
 
 sys.exit(main())

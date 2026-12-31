@@ -174,6 +174,8 @@ struct VoiceEditSettingsRow: View {
             return L("Нужна модель: выберите её выше.", "Needs a model: pick one above.")
         case .blocked(.noConsent):
             return L("Разрешите облачную обработку для Claude/Codex выше.", "Allow Claude/Codex cloud processing above.")
+        case .blocked(.nothingLeaves):
+            return L("На паузе: включено «Ничего не отправлять».", "Paused: “Send nothing” is on.")
         }
     }
 }

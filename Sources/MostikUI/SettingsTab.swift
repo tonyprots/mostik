@@ -183,8 +183,10 @@ struct SettingsTab: View {
     // MARK: pane text
 
     @ViewBuilder private var textPane: some View {
-        let backend = model.settings.polish.effectiveBackend
+        // Выбор пользователя, а не то, что работает сейчас: пауза «Ничего не отправлять» — отдельной строкой.
+        let backend = model.settings.polish.consentedBackend
         let pending = model.polishConsentPending
+        if backend.isCloud || pending { SendNothingNotice(model: model) }
         FormGroup(title: L("Причёсывание", "Polishing")) {
             let shown = pending ? PolishBackend.claude : backend
             FormRow(title: L("Чем причёсывать", "Polish with"), hint: polishHint(shown), details: polishDetails(shown),
@@ -385,7 +387,7 @@ struct SettingsTab: View {
 
     /// Строка «Текст диктовки» из сводки приватности — с той же точкой состояния, что в «Приватности и данных».
     private func ledgerPreview(now: Bool) -> some View {
-        LedgerLine(now: now, what: L("текст диктовки уходит в Anthropic или OpenAI", "dictated text goes to Anthropic or OpenAI"))
+        LedgerLine(now: now, paused: now && model.settings.sendNothing, what: L("текст диктовки уходит в Anthropic или OpenAI", "dictated text goes to Anthropic or OpenAI"))
     }
 
     /// Что из двух программ есть на этом Mac и через что текст идёт сейчас.
@@ -509,6 +511,10 @@ struct SettingsTab: View {
     // MARK: pane meetings
 
     @ViewBuilder private var meetingsPane: some View {
+        if model.settings.meetingEffectiveBackend.isCloud || model.settings.calendarAccounts.google != nil
+            || model.settings.calendarAccounts.yandex != nil || model.settings.meetingHook.enabled {
+            SendNothingNotice(model: model)
+        }
         MeetingSettingsSection(model: model)
         meetingNotesGroup
         VoiceMemorySettingsSection(model: model)
@@ -600,6 +606,7 @@ struct SettingsTab: View {
     // MARK: pane privacy
 
     @ViewBuilder private var privacyPane: some View {
+        SendNothingSection(model: model)
         // Проверка обновлений — переключатель прямо в строке сводки, а не второй раз группой ниже (слепой раунд 4).
         PrivacyLedger(model: model, updates: UpdateChecksSection())
 
@@ -617,6 +624,9 @@ struct SettingsTab: View {
             MeetingAudioRow(model: model)
             FormDivider()
             MeetingAudioStorageRow(model: model)  // REC-8: FLAC, компактно или WAV
+            FormDivider()
+            MeetingKeepRows(model: model)
+            FileVaultRow(model: model)
         }
 
         FormGroup(title: L("Доступ", "Access")) {
@@ -948,6 +958,15 @@ struct PrivacyLedger: View {
         FormGroup(title: L("Что уходит с этого Mac", "What leaves this Mac"),
                   footer: L("Звук диктовок и встреч Mostik не отправляет никуда. Встречи с пометкой «Только на этом Mac» не уходят никогда. Модели скачиваются с Hugging Face — по кнопке «Скачать».",
                             "Mostik never sends dictation or meeting audio anywhere. Meetings marked “This Mac only” never leave it. Models are downloaded from Hugging Face when you click Download.")) {
+            if model.engineNetworkBlocked == true {
+                // Только когда движок проверил запрет сам: обещание без проверки ничего не стоит.
+                line(L("Распознавание речи", "Speech recognition"),
+                     L("Без доступа к сети: его закрывает сама macOS.", "No network access: macOS itself blocks it."),
+                     details: L("Распознавание, модель на этом Mac и расшифровка встреч работают в процессе, которому macOS запрещает любые соединения. Mostik проверяет запрет при каждом запуске. Загрузку моделей по кнопке и отправку текста в Claude/Codex с вашего согласия выполняет отдельный процесс, звук ему не передаётся.",
+                                "Recognition, the on-device model and meeting transcription run in a process that macOS denies any connection. Mostik checks this at every launch. A separate process handles model downloads you start and text you agreed to send to Claude/Codex; it never gets audio."),
+                     out: false, pane: .privacy)
+                FormDivider()
+            }
             line(L("Текст диктовки", "Dictated text"), dictation(leaves),
                  out: leaves.dictationToCloud || leaves.agents, pane: .text)
             FormDivider()
@@ -964,7 +983,8 @@ struct PrivacyLedger: View {
                  out: leaves.meetingsToCloud || leaves.agents, pane: .meetings)
             FormDivider()
             line(L("Подключённые агенты", "Connected agents"),
-                 leaves.agents
+                 s.sendNothing ? L("На паузе: Mostik ничего им не отдаёт.", "Paused: Mostik gives them nothing.")
+                 : leaves.agents
                     ? L("По запросу читают встречи, расшифровки, историю диктовок, словарь и календарь. Прочитанное уходит в облако их модели.",
                         "On request they read meetings, transcripts, dictation history, glossary and calendar. What they read goes to their model’s cloud.")
                     : L("Mostik не видит подключённых агентов.", "Mostik sees no connected agents."),
@@ -972,16 +992,17 @@ struct PrivacyLedger: View {
                             "Claude Code, Codex and the mostik terminal command. Mostik can’t tell whether its package is installed in Claude Desktop or another MCP client; if you installed it, it reads the same data."),
                  out: leaves.agents, pane: .agents)
             FormDivider()
-            let hint = s.agentContext.hookEnabled
+            let hint = s.agentContext.hookEnabled && !s.sendNothing
             line(L("Ближайшая встреча — агенту", "Your next meeting, to agents"),
-                 hint ? (s.agentContext.includeAttendees
+                 s.sendNothing ? L("На паузе: Mostik ничего им не отдаёт.", "Paused: Mostik gives them nothing.")
+                 : hint ? (s.agentContext.includeAttendees
                          ? L("Название и участники — агенту на старте, он шлёт их в облако.", "Title and attendees go to the agent at start, and on to its cloud.")
                          : L("Название — агенту на старте, он шлёт его в облако.", "The title goes to the agent at start, and on to its cloud."))
                       // По MCP календарь агент читает и без хука; имена участников — по той же настройке.
                       : (s.agentContext.includeAttendees
                          ? L("На старте — нет; подключённый по MCP агент видит календарь с именами участников.", "Not at start; an agent connected over MCP sees the calendar with attendees’ names.")
                          : L("На старте — нет; подключённый по MCP агент видит календарь без имён участников.", "Not at start; an agent connected over MCP sees the calendar without attendees’ names.")),
-                 out: hint || s.agentContext.includeAttendees, pane: .agents)
+                 out: !s.sendNothing && (hint || s.agentContext.includeAttendees), pane: .agents)
             // Необязательные выходы в сеть — только когда включены.
             if !leaves.calendars.isEmpty {
                 FormDivider()
@@ -1147,15 +1168,17 @@ struct MicrophoneRow: View {
 /// Строка из сводки приватности «Что уходит с этого Mac» — с той же точкой состояния, что в «Приватности и данных».
 private struct LedgerLine: View {
     let now: Bool
+    /// Согласие дано, но «Ничего не отправлять» включено.
+    var paused = false
     let what: String
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            StatusDot(color: Palette.doubt, size: 7)
+            StatusDot(color: paused ? Palette.accent : Palette.doubt, size: 7)
             (Text(now ? L("Что уходит с этого Mac: ", "What leaves this Mac: ")
                       : L("В «Что уходит с этого Mac» станет: ", "“What leaves this Mac” will say: "))
                 .foregroundStyle(Palette.inkSecondary)
-             + Text(what).fontWeight(.semibold).foregroundStyle(Palette.ink))
+             + Text(paused ? L("ничего, пауза", "nothing, paused") : what).fontWeight(.semibold).foregroundStyle(Palette.ink))
                 .font(FormType.hint)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -1298,7 +1321,7 @@ private struct MeetingNotesChoice: View {
 
     private var notice: some View {
         HStack(alignment: .center, spacing: DS.Space.xs) {
-            LedgerLine(now: true, what: MeetingConsentText.ledger)
+            LedgerLine(now: true, paused: model.settings.sendNothing, what: MeetingConsentText.ledger)
             Spacer(minLength: DS.Space.s)
             Button(L("Отозвать согласие", "Revoke consent")) {
                 var s = model.settings

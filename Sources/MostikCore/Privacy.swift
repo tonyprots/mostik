@@ -20,6 +20,11 @@ extension PolishBackend {
 public enum MeetingCloudPolicy {
     /// Можно ли сейчас отдать расшифровку в облако.
     public static func cloudAllowed(_ settings: MostikSettings) -> Bool {
+        !settings.sendNothing && consented(settings)
+    }
+
+    /// Согласие дано. Действует ли оно сейчас, решает `cloudAllowed`: «Ничего не отправлять» согласия не отзывает.
+    public static func consented(_ settings: MostikSettings) -> Bool {
         settings.meetingEffectiveBackend.isCloud && settings.meetingAIConsent && settings.meetingAICloudConsent
     }
 
@@ -57,7 +62,7 @@ public enum MeetingCloudPolicy {
 
     /// Состояние переключателя: для облака — только при облачном согласии.
     public static func toggleIsOn(_ settings: MostikSettings) -> Bool {
-        settings.meetingEffectiveBackend.isCloud ? cloudAllowed(settings) : settings.meetingAIConsent
+        settings.meetingEffectiveBackend.isCloud ? consented(settings) : settings.meetingAIConsent
     }
 
     /// Переключатель сам облачного согласия не ставит: при облачном бэкенде он только открывает экран.
@@ -75,9 +80,10 @@ public enum MeetingCloudPolicy {
 
 extension MostikSettings {
     /// Модель, которой на самом деле работают встречи. Своя (`meetingBackend`) не требует согласия
-    /// на причёсывание: для облака у встреч своё согласие (`meetingAICloudConsent`).
+    /// на причёсывание: для облака у встреч своё согласие (`meetingAICloudConsent`). «Ничего не отправлять» выбор
+    /// не меняет (иначе `reconcile` стёр бы согласие): облако закрывает `MeetingCloudPolicy.cloudAllowed`.
     public var meetingEffectiveBackend: PolishBackend {
-        meetingBackend ?? polish.effectiveBackend
+        meetingBackend ?? polish.consentedBackend
     }
 
     /// Согласие с экрана, где сказано, куда уйдёт расшифровка. Для облачного бэкенда ставит
@@ -132,9 +138,9 @@ public struct DataLeaving: Equatable, Sendable {
         voiceIntentsToCloud = s.voiceIntents.enabled && polishToCloud
         meetingsToCloud = MeetingCloudPolicy.cloudAllowed(s)
         questionsToCloud = meetingsToCloud && s.agentContext.askCloud
-        agents = agentAccess
+        agents = agentAccess && !s.sendNothing
         calendars = s.onlineCalendars
-        meetingCommand = s.meetingHook.enabled && !s.meetingHook.command.trimmingCharacters(in: .whitespaces).isEmpty
+        meetingCommand = !s.sendNothing && s.meetingHook.enabled && !s.meetingHook.command.trimmingCharacters(in: .whitespaces).isEmpty
     }
 }
 
@@ -152,7 +158,7 @@ public struct CloudGrants: Equatable, Sendable {
     }
 
     public init(settings: MostikSettings) {
-        dictation = settings.polish.cloudConsent
+        dictation = settings.polish.cloudConsent && !settings.sendNothing
         meetings = MeetingCloudPolicy.cloudAllowed(settings)
     }
 }

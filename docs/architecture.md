@@ -13,6 +13,8 @@ Mostik — это два процесса:
 
 В выпуске движок запускается встроенным Python из `Contents/Resources/python` с кодом из `Contents/Resources/engine` (`docs/packaging.md`). В debug-сборке путь к Python задаёт `MOSTIK_PYTHON`, код берётся из `engine/` репозитория.
 
+Сети у движка нет. `mostik_engine/network_ban.py` при запуске поднимает процесс-курьер и перезапускает движок под `sandbox-exec` с запретом сети; запрет наследуют все дети движка. Курьер (`courier.py`) качает модели и запускает `claude -p` / `codex exec`; движок просит его по паре каналов (`MOSTIK_COURIER`), и команду курьер собирает заново сам. Без песочницы (не macOS, `sandbox-exec` не запустился) движок работает как раньше и отвечает `network_blocked: false`.
+
 ## 2. Цели SwiftPM
 
 ```

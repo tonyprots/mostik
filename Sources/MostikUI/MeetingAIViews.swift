@@ -192,8 +192,8 @@ struct MeetingAISection: View {
                     Label(L("Открыть настройки", "Open Settings"), systemImage: "gearshape")
                 }
                 .buttonStyle(.mostikSecondary)
-            } else if case .sensitiveCloud = gate {
-                Text(MeetingAICopy.sensitiveCloud)
+            } else if gate == .sensitiveCloud || gate == .nothingLeaves {
+                Text(MeetingAICopy.destination(gate))
                     .font(TType.callout)
                     .foregroundStyle(Palette.doubt)
                     .fixedSize(horizontal: false, vertical: true)
@@ -584,6 +584,7 @@ struct MeetingAISection: View {
         case .needsConsent: ai.consentFor = id
         case .noBackend: model.openSettings(.chooseModel)
         case .sensitiveCloud: ai.toast = MeetingAICopy.sensitiveCloud
+        case .nothingLeaves: ai.toast = MeetingAICopy.nothingLeaves
         }
     }
 
@@ -595,6 +596,7 @@ struct MeetingAISection: View {
             ai.consentFor = id
         case .noBackend: model.openSettings(.chooseModel)
         case .sensitiveCloud: ai.toast = MeetingAICopy.sensitiveCloud
+        case .nothingLeaves: ai.toast = MeetingAICopy.nothingLeaves
         }
     }
 }
@@ -775,6 +777,8 @@ enum MeetingAICopy {
             return L("Сама не запустилась: нужно разрешение. Расшифровка уйдёт в Claude/Codex", "Didn’t start on its own: needs your OK. The transcript goes to Claude/Codex")
         case .sensitiveCloud:
             return sensitiveCloud
+        case .nothingLeaves:
+            return nothingLeaves
         default:
             return L("Расшифровка уйдёт в Claude/Codex", "The transcript goes to Claude/Codex")
         }
@@ -784,6 +788,11 @@ enum MeetingAICopy {
     static var sensitiveCloud: String {
         L("Встреча помечена «Только на этом Mac»: в Claude/Codex она не уйдёт. Сводку и название сделает модель на этом Mac, когда она будет скачана.",
           "This meeting is marked “This Mac only”: it won’t go to Claude/Codex. The on-device model writes its summary and title once it’s downloaded.")
+    }
+
+    static var nothingLeaves: String {
+        L("Включено «Ничего не отправлять»: в Claude/Codex встреча не уйдёт. Сводку и название сделает модель на этом Mac, когда она будет скачана.",
+          "“Send nothing” is on: the meeting won’t go to Claude/Codex. The on-device model writes its summary and title once it’s downloaded.")
     }
 
     static func tasks(_ n: Int) -> String { L10n.plural(n, ru: "задача", "задачи", "задач", en: "task", "tasks") }

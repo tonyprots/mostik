@@ -3,6 +3,18 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English summary follows each release.
 
+## Не выпущено
+
+### Безопасность и приватность
+- Распознаванию речи сеть закрывает сама macOS. Диктовка, расшифровка встреч и модель на этом Mac работают в процессе, которому запрещены любые соединения, и Мостик проверяет запрет при каждом запуске. Модели качает и текст в Claude/Codex с вашего согласия передаёт отдельный процесс; звук он не получает.
+- «Ничего не отправлять» в «Настройки → Приватность»: одним выключателем на паузу встают Claude/Codex, агенты, Google и Яндекс Календарь и ваша команда после встречи. Согласия и выбор моделей сохраняются.
+- Срок хранения встреч и отдельно их звука: 30, 90, 180 дней или год. По умолчанию — всегда. Старое уходит в Корзину; перед первым удалением Мостик скажет, сколько встреч уйдёт.
+- Вставленная диктовка больше не попадает в общий буфер Apple на iPhone и другие ваши устройства.
+- Чужая программа больше не может подгрузить свой код в Мостик и работать с его доступом к микрофону: включена защита macOS Hardened Runtime.
+- Настройки подскажут, если на Mac выключено шифрование диска FileVault.
+
+English: macOS itself now blocks network access for speech recognition, checked at every launch; downloads and text you agreed to send go through a separate process that never gets audio. “Send nothing” pauses Claude/Codex, agents, online calendars and your after-meeting command in one move. Meetings and their audio can have a retention period (forever by default; old ones go to the Trash). Pasted dictation no longer reaches your other devices over Universal Clipboard. Hardened Runtime keeps other programs from loading code into Mostik. Settings tell you when FileVault is off.
+
 ## 0.1.19 — 2026-12-31
 
 ### Распознавание

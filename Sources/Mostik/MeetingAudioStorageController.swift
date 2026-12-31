@@ -48,6 +48,9 @@ final class MeetingAudioStorageController {
         }
     }
 
+    /// Папка занята и для того, кто её удаляет: по ней идёт запись, расшифровка, команда или сжатие.
+    func inUse(_ folder: URL) -> Bool { folderInUse(folder) || busy.contains(folder.standardizedFileURL.path) }
+
     /// Папку сейчас нельзя трогать: пишется, стоит в очереди расшифровки или по ней идёт хук.
     private func folderInUse(_ folder: URL) -> Bool {
         recordingFolder()?.standardizedFileURL.path == folder.standardizedFileURL.path

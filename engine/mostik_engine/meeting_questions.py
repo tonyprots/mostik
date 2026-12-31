@@ -42,6 +42,7 @@ from typing import Any, Callable, Iterable, Sequence
 
 from . import crash_report
 from . import languages
+from . import network_ban
 from . import polish as polish_mod
 from .textnorm import question_language
 
@@ -251,10 +252,34 @@ def parse_verdict(output: str) -> bool | None:
     return False
 
 
+def _footprint(pid: int) -> int | None:
+    """Резидентная память своего процесса в байтах — `proc_pid_rusage` (libproc), без внешних программ."""
+    import ctypes
+
+    class Usage(ctypes.Structure):  # rusage_info_v0
+        _fields_ = [("uuid", ctypes.c_uint8 * 16), ("user_time", ctypes.c_uint64), ("system_time", ctypes.c_uint64),
+                    ("pkg_idle_wkups", ctypes.c_uint64), ("interrupt_wkups", ctypes.c_uint64),
+                    ("pageins", ctypes.c_uint64), ("wired_size", ctypes.c_uint64),
+                    ("resident_size", ctypes.c_uint64), ("phys_footprint", ctypes.c_uint64),
+                    ("start_abstime", ctypes.c_uint64), ("exit_abstime", ctypes.c_uint64)]
+
+    usage = Usage()
+    try:
+        if ctypes.CDLL("/usr/lib/libproc.dylib").proc_pid_rusage(pid, 0, ctypes.byref(usage)) != 0:
+            return None
+    except (OSError, AttributeError):
+        return None
+    return int(usage.resident_size)
+
+
 def _rss_kb(pids: Iterable[int]) -> int | None:
     pids = [str(pid) for pid in pids if pid]
     if not pids:
         return None
+    if network_ban.active():
+        # `ps` на macOS — setuid, а такие программы из песочницы не запускаются: спрашиваем ядро сами.
+        sizes = [size for size in map(_footprint, map(int, pids)) if size]
+        return sum(sizes) // 1024 if sizes else None
     try:
         from . import isolation
 

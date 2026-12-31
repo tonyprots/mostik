@@ -709,6 +709,8 @@ runCalendarRematchTests()  // VKS-2: событие календаря посл�
 runLiveTranscriptPolicyTests()  // GAP-5: пауза по питанию, умолчание на 8 ГБ, черновик — PoliciesW5Tests.swift
 runAudioStoragePolicyTests()  // REC-8: хранение звука встреч — PoliciesW5Tests.swift
 runAgentUXTests()  // G3+: «Спросить», лента предложений, тихие подсказки
+runSecurityMeasuresTests()  // «Ничего не отправлять», сроки, FileVault — SecurityMeasuresTests.swift
+runHostOnlyClipboardTests()  // вставка не уходит в общий буфер Apple
 runCalendarCorrectionTests()  // чужое событие календаря: защита, исправление, повтор — CalendarCorrectionTests.swift
 
 print("MostikCoreTests: \(passed) passed, \(failures) failed")

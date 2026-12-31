@@ -11,20 +11,23 @@
 1. Mostik не зовёт бинарник, пока полного набора нет (`models_problem`), — ни встреча, ни голосовая память.
 2. Адрес реестра моделей — закрытый локальный порт (`OFFLINE_ENV`, через `privacy.offline_env`):
    бинарник читает `MODEL_REGISTRY_URL`, проба показала запрос на lo0, а не наружу.
-3. Голосовая память запускает бинарник под `sandbox-exec` без сети (`no_network_prefix`).
+3. Весь движок с детьми работает под запретом сети (`network_ban`). Не включился он — голосовая память
+   запускает бинарник под `sandbox-exec` сама (`no_network_prefix`).
 """
 from __future__ import annotations
 
 import os
 from pathlib import Path
 
+from . import network_ban
+
 MODELS = ("Segmentation", "Embedding", "FBank", "PldaRho")
 FILES = ("config.json", "plda-parameters.json", "xvector-transform.json")
 # Закрытый порт (discard) на этой машине: загрузка, если до неё дойдёт, падает сразу и наружу не идёт.
 CLOSED_REGISTRY = "http://127.0.0.1:9"
 OFFLINE_ENV = {"MODEL_REGISTRY_URL": CLOSED_REGISTRY, "REGISTRY_URL": CLOSED_REGISTRY}
-SANDBOX_EXEC = "/usr/bin/sandbox-exec"
-NO_NETWORK_PROFILE = "(version 1)(allow default)(deny network*)"
+SANDBOX_EXEC = network_ban.SANDBOX_EXEC
+NO_NETWORK_PROFILE = network_ban.PROFILE
 
 
 def models_dir(home: Path | None = None) -> Path:
@@ -43,5 +46,10 @@ def models_problem(home: Path | None = None) -> str | None:
 
 
 def no_network_prefix() -> list[str]:
-    """`sandbox-exec` с запретом сети; нет его — пусто (остаются первые две линии)."""
+    """`sandbox-exec` с запретом сети; нет его — пусто (остаются первые две линии).
+
+    Движок уже под тем же запретом (`network_ban`) — тоже пусто: ребёнок его наследует, а вложить песочницу
+    в песочницу macOS не даёт."""
+    if network_ban.active():
+        return []
     return [SANDBOX_EXEC, "-p", NO_NETWORK_PROFILE] if os.access(SANDBOX_EXEC, os.X_OK) else []

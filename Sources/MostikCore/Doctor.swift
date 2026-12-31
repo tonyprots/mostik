@@ -439,3 +439,12 @@ public struct WarmupPolicy: Sendable {
         return settings.polish.effectiveBackend == .mlx || settings.meetingEffectiveBackend == .mlx ? PolishBackend.mlx.rawValue : nil
     }
 }
+
+/// Ответ `fdesetup status`. Пока диск шифруется, FileVault уже включён; расшифровка — уже выключен.
+public enum FileVault {
+    public static func isOn(status: String) -> Bool? {
+        if status.contains("FileVault is On") { return true }
+        if status.contains("FileVault is Off") { return false }
+        return nil
+    }
+}

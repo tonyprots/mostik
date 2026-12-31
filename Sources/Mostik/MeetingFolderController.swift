@@ -1031,7 +1031,8 @@ final class MeetingFolderController {
         let settings = model.settings.meetingHook
         let sensitive = MeetingFolder.isSensitive(folder)
         let trusted = MeetingHookTrust.isTrusted(settings, store: hookStore)
-        switch MeetingHook.decide(settings, event: event, sensitive: sensitive, trusted: trusted) {
+        switch MeetingHook.decide(settings, event: event, sensitive: sensitive, trusted: trusted,
+                                   nothingLeaves: model.settings.sendNothing) {
         case .skip("untrusted"):
             // П10 С3: команду меняли не в Mostik — хук выключаем и спрашиваем, не запуская.
             var s = model.settings
@@ -1040,10 +1041,10 @@ final class MeetingFolderController {
             appendHookLog("[\(MeetingFolder.iso(Date()))] \(folder.lastPathComponent) \(event.rawValue) — skipped: untrusted\n")
             confirmHook(command: settings.command)
         case .skip(let reason):
-            // Выключенный хук молчит; пропуск чувствительной встречи — виден в манифесте и логе.
-            guard reason == "sensitive" else { return }
+            // Выключенный хук молчит; пропуск чувствительной встречи и «Ничего не отправлять» видны в манифесте и логе.
+            guard reason == "sensitive" || reason == "send_nothing" else { return }
             MeetingFolder.update(folder, MeetingHook.manifestPatch(date: Date(), exitCode: nil, timedOut: false, skipped: reason))
-            appendHookLog("[\(MeetingFolder.iso(Date()))] \(folder.lastPathComponent) \(event.rawValue) — skipped: sensitive\n")
+            appendHookLog("[\(MeetingFolder.iso(Date()))] \(folder.lastPathComponent) \(event.rawValue) — skipped: \(reason)\n")
         case .run:
             let started = Date()
             let result = await MeetingHookRunner.run(command: settings.command, folder: folder, event: event,
@@ -1099,6 +1100,11 @@ final class MeetingFolderController {
         let hasTranscript = FileManager.default.fileExists(atPath: folder.appendingPathComponent("transcript.json").path)
         guard AudioRetention.shouldTrash(enabled: model.settings.trashAudioAfterSummary, summaryStatus: summaryStatus,
                                          hasTranscript: hasTranscript, audioKept: summary?.audioKept ?? true) else { return }
+        trashAudio(id, folder: folder)
+    }
+
+    /// Звук встречи — в Корзину, с пометкой в манифесте; расшифровка остаётся.
+    func trashAudio(_ id: String, folder: URL) {
         var trashed: [String] = []
         for name in MeetingFolder.audioFiles(folder) {
             do {

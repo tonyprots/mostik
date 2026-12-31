@@ -34,6 +34,7 @@ from typing import Any, Callable
 
 from . import agent_api as api
 from . import languages
+from . import privacy
 from . import proposals
 from . import response_budget as budget
 from .cli import envelope_error, envelope_ok
@@ -736,6 +737,10 @@ def _invalid(request_id: Any, message: str) -> dict[str, Any]:
     return _response(request_id, error={"code": -32602, "message": f"Invalid params: {message}"})
 
 
+# Методы, которые отдают данные пользователя; списки инструментов и подсказок их не содержат.
+GIVES_DATA = frozenset({"tools/call", "resources/list", "resources/read", "prompts/get"})
+
+
 def handle(message: Any, *, read_only: bool = False, allow_proposals: bool = False,
            session: Session | None = None) -> dict[str, Any] | None:
     """Одно сообщение JSON-RPC → ответ; на уведомление — None."""
@@ -764,6 +769,11 @@ def handle(message: Any, *, read_only: bool = False, allow_proposals: bool = Fal
         })
     if method == "ping":
         return _response(request_id, {})
+    if method in GIVES_DATA and privacy.nothing_leaves():
+        if method == "tools/call":  # отказ инструмента модель прочтёт и передаст человеку, ошибку протокола — нет
+            return _response(request_id, {"isError": True, "content": [
+                {"type": "text", "text": f"{privacy.AGENTS_PAUSED}. {privacy.AGENTS_PAUSED_FIX}"}]})
+        return _response(request_id, error={"code": -32603, "message": privacy.AGENTS_PAUSED})
     if method == "tools/list":
         return _response(request_id, {"tools": tools_for(session.version, read_only, allow_proposals)})
     if method == "tools/call":
