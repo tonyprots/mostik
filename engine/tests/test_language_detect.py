@@ -76,13 +76,50 @@ def test_session_timeout_falls_back_to_default(monkeypatch):
     assert result["language_detect"]["fallback"] is True
 
 
+def _say(session, seconds):
+    session.append(pcm16(np.concatenate([tone(seconds), silence(0.6)])))
+    session.step()
+
+
+def test_short_first_phrase_does_not_choose_the_language():
+    """Фраза в секунду: Whisper принимает русский за английский, и вся диктовка выходила переводом."""
+    session, verifier, changed = _session({"ru": 0.06, "en": 0.94})
+    _say(session, 1.0)
+    assert verifier.detects == [] and session.language == "ru", "по одной секунде язык не спрашиваем"
+    verifier.probs = {"ru": 0.99, "en": 0.01}  # речи больше — ответ верный
+    _say(session, 3.0)
+    result = session.finish()
+    assert len(verifier.detects) == 1 and result["language"] == "ru" and changed == []
+
+
+def test_language_found_later_redoes_the_short_first_phrase():
+    session, _, changed = _session({"ru": 0.02, "en": 0.98})
+    _say(session, 1.0)
+    assert session.language == "ru" and len(session.windows) == 1
+    _say(session, 3.0)
+    result = session.finish()
+    assert result["language"] == "en" and changed == ["en"]
+    assert result["language_detect"]["redone"] == 1, "первая фраза распознана заново на верном языке"
+
+
+def test_short_dictation_leaves_the_default_only_when_sure():
+    for share, expected in ((0.94, "ru"), (0.995, "en")):
+        for early in (False, True):  # окно готово на `stop` или ещё во время записи
+            session, verifier, _ = _session({"ru": 1 - share, "en": share})
+            session.append(pcm16(np.concatenate([tone(1.0), silence(0.6)])))
+            if early:
+                session.step()
+            result = session.finish()
+            assert result["language"] == expected and len(verifier.detects) == 1
+
+
 def test_engine_detects_only_with_two_languages(tmp_path):
     sink = Sink()
     verifier = DetectingVerifier({"ru": 0.05, "en": 0.95})
     eng = Engine(sink, pool=FakePool(), verifier=verifier,
                  personal=PersonalGlossary(tmp_path / "g.yaml", import_transcriber=False))
     verifier.sink = eng._on_verifier
-    pcm = pcm16(np.concatenate([tone(1.5), silence(0.6)]))
+    pcm = pcm16(np.concatenate([tone(3.5), silence(0.6)]))
     frame = int(0.1 * SR) * 2
     for number, languages in ((1, ["ru-RU", "en-US"]), (2, ["ru-RU"])):
         session = f"s{number}"

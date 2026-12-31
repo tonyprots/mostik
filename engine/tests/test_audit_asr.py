@@ -556,7 +556,7 @@ def test_15_late_answer_switches_language_and_redoes_windows(monkeypatch):
 
 def test_15_late_answer_with_the_same_language_changes_nothing(monkeypatch):
     session, pool, _, changed = _bilingual(monkeypatch)
-    session.append(pcm16(np.concatenate([tone(2), silence(0.6)])))
+    session.append(pcm16(np.concatenate([tone(3.5), silence(0.6)])))
     session.step()
     session.on_verifier({"window_id": "s:detect", "probs": {"ru": 0.98, "en": 0.01}})
     result = session.finish()
@@ -571,7 +571,7 @@ def test_15_stop_waits_for_loading_whisper(monkeypatch):
     state = {"status": ("loading", None)}
     # Срок ответа с запасом: на загруженной машине 20 мс потока растягиваются, и узкий срок давал ложный отказ.
     session, pool, _, changed = _bilingual(monkeypatch, status=lambda: state["status"], timeout=0.5)
-    session.append(pcm16(np.concatenate([tone(1.5), silence(0.4)])))
+    session.append(pcm16(np.concatenate([tone(3.5), silence(0.4)])))
 
     def load_then_answer():
         time.sleep(1.2)  # заметно дольше срока ответа: без отсчёта от готовности был бы отказ
