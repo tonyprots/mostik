@@ -47,7 +47,7 @@ final class MeetingAIController {
                                             sensitive: self.isSensitive(id))
                 if route != .searchOnly { fields.merge(AskPolicy.fields(route)) { _, new in new } }
             case .archive:
-                // ⌘K «Найти реплику» — поиск фразы, всегда на этом Mac; ответ модели — только по «Спросить».
+                // «Найти фразу» — поиск точного совпадения, всегда на этом Mac; ответ модели — только по «Спросить».
                 guard ask else { break }
                 fields["answer"] = .bool(true)
                 let route = AskPolicy.route(self.model.settings, localModel: self.model.localLLMInstalled)

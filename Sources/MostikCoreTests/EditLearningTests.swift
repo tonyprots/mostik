@@ -8,6 +8,18 @@ func runEditLearningTests() {
     check(!LearnPromptPolicy.showsSpellingChip(doubts: 0, corrections: 0), "нечего запоминать")
     check(LearnPromptPolicy.showsSpellingChip(doubts: 0, corrections: 1), "правки словаря без сомнений — «поправить слово» в плашке")
 
+    // Карточка — о слове, поправленном сейчас, а не о старом предложении без ответа.
+    do {
+        let old = GlossarySuggestion(heard: "гигам", canonical: "GigaAM", count: 2)
+        let new = GlossarySuggestion(heard: "клод", canonical: "Claude", count: 2)
+        equal(LearnPromptPolicy.card(before: [old], after: [old], shown: []), nil, "правка другого слова — молчим")
+        equal(LearnPromptPolicy.card(before: [old], after: [new, old], shown: []), new, "вторая такая же правка")
+        equal(LearnPromptPolicy.card(before: [], after: [new], shown: [new.id]), nil, "уже показывали")
+        var again = old
+        again.count = 3
+        equal(LearnPromptPolicy.card(before: [old], after: [again], shown: []), again, "поправили ещё раз")
+    }
+
     // MARK: L1 — поиск вставки
     do {
         let value = "Привет. спроси клод про тесты. Пока"

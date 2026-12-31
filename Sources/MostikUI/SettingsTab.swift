@@ -708,8 +708,8 @@ struct SettingsTab: View {
         FormDivider()
         FormToggle(title: L("Учиться на правках", "Learn from edits"),
                    hint: L("Предложит запомнить слово, которое вы поправили дважды.", "Offers to remember a word you fixed twice."),
-                   details: L("Минуту после вставки Mostik сверяет поле с тем, что вставил. Если одно слово поправлено дважды за неделю, Mostik предложит запомнить написание. В словарь попадает только то, что вы подтвердили. Поля паролей не читаются.",
-                              "For a minute after inserting, Mostik compares the field with what it inserted. If you fix the same word twice in a week, it offers to remember the spelling. Only what you confirm goes into the glossary. Password fields are never read."),
+                   details: L("Минуту после вставки Mostik сверяет поле с тем, что вставил. Если вы второй раз поправите слово так же, Mostik предложит запомнить написание. До вашего ответа такие пары слов хранятся на этом Mac, не больше 200. В словарь попадает только то, что вы подтвердили. Поля паролей не читаются.",
+                              "For a minute after inserting, Mostik compares the field with what it inserted. The second time you fix a word the same way, it offers to remember the spelling. Until you answer, these word pairs stay on this Mac, 200 at most. Only what you confirm goes into the glossary. Password fields are never read."),
                    isOn: bind(\.learnFromEdits))
         FormDivider()
         FormToggle(title: L("Термины из кода", "Terms from code"),

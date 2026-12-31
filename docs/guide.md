@@ -41,7 +41,7 @@ field. ⌃⌘Z undoes the last paste, ⌃⌘R swaps in the raw transcript. Nothi
   takes the open repository's identifiers, README headings and dependencies, so `parakeet_tdt` comes out spelled as
   in the code.
 - **It learns from your edits.** For a minute after pasting, Mostik compares the field with what it typed (password
-  fields are never read). Correct the same word twice in a week, and it offers to remember it. Only what you confirm
+  fields are never read). Correct a word the same way a second time, and it offers to remember it. Only what you confirm
   goes into the glossary, and learning can be turned off.
 - **Import** your words from Handy, Wispr Flow, a CSV file or the clipboard, with a preview of what is new.
 
