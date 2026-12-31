@@ -1354,7 +1354,7 @@ class Engine:
                    suggestions=suggestions)
 
     def cmd_learn_suggestions(self, command: dict) -> None:
-        self.reply(command.get("id"), suggestions=self._learning_store().suggestions())
+        self.reply(command.get("id"), suggestions=self._learning_store().suggestions(known=self._known_pairs()))
 
     def cmd_learn_decide(self, command: dict) -> None:
         """Пользователь ответил на предложение: «Запомнить» кладёт пару в словарь, «Нет» — отказ на 7 дней."""
@@ -1365,7 +1365,7 @@ class Engine:
         accept = bool(command.get("accept"))
         if accept:
             self.personal.remember(heard, canonical, command.get("language") or None)
-        suggestions = self._learning_store().decide(heard, canonical, accept)
+        suggestions = self._learning_store().decide(heard, canonical, accept, known=self._known_pairs())
         self.reply(command.get("id"), suggestions=suggestions)
 
     def cmd_doubt_reject(self, command: dict) -> None:

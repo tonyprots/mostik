@@ -252,4 +252,13 @@ public enum LearnPromptPolicy {
     public static func showsSpellingChip(doubts: Int, corrections: Int) -> Bool {
         doubts == 0 && corrections > 0
     }
+
+    /// Карточка «Вы дважды поправили» — только о слове, которое поправили сейчас: у него вырос счёт.
+    /// Предложения без ответа живут без срока, и всплывать после чужой правки им незачем: они в «Словаре».
+    public static func card(before: [GlossarySuggestion], after: [GlossarySuggestion],
+                            shown: Set<String>) -> GlossarySuggestion? {
+        after.first { new in
+            !shown.contains(new.id) && new.count > (before.first { $0.id == new.id }?.count ?? 0)
+        }
+    }
 }
