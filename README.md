@@ -86,7 +86,7 @@ Want it stricter? Download a second model: it rechecks English or Russian speech
 | Audio of dictations and meetings | Nowhere, it stays on your Mac |
 | Text | Nowhere, until you turn on Claude or Codex and give consent |
 | Connected agents and calendars | If you connect them: an agent reads transcripts and sends them to its own service; your calendar service provides the list of meetings |
-| Update check | Once a day, to GitHub |
+| Update check | Once an hour, to GitHub |
 | Models | Downloaded from Hugging Face when you click |
 
 Mostik never types into password fields. [PRIVACY.md](PRIVACY.md) (in Russian) has the full list of what is stored where and what leaves the Mac.

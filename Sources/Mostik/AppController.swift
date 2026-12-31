@@ -361,7 +361,7 @@ final class AppController {
         Task { @MainActor in AppMover.offerIfNeeded() }
         // Обновления проверяются, скачиваются и ставятся сами (решение автора); перезапуск ждёт тихого момента.
         updater = SparkleUpdater(isBusy: { [weak self] in self?.updateMustWait ?? false },
-                                 mayInstall: { [weak self] requested in self?.mayInstallUpdate(requested: requested) ?? false },
+                                 obstacle: { [weak self] requested in self.map { $0.updateObstacle(requested: requested) } ?? .work },
                                  onNotice: { [weak self] notice in self?.model.updateNotice = notice })
         updater?.onWillInstall = { [weak self] in
             guard let self, self.windows.isMainVisible else { return }
@@ -533,14 +533,16 @@ final class AppController {
         return model.meetingAI.working || !model.meetingSpeakers.busy.isEmpty
     }
 
-    private func mayInstallUpdate(requested: Bool) -> Bool {
-        if updateMustWait { return false }
-        if requested { return true }
-        guard let any = CGEventType(rawValue: ~0) else { return false }  // kCGAnyInputEventType
-        return QuietInstall.allowed(
+    private func updateObstacle(requested: Bool) -> QuietInstall.Obstacle? {
+        if updateMustWait { return .work }
+        if requested { return nil }
+        guard let any = CGEventType(rawValue: ~0) else { return .person }  // kCGAnyInputEventType
+        let locked = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
+        return QuietInstall.obstacle(
             requested: false, busy: false,
             windowOpen: windows.isMainVisible || windows.isOnboardingVisible || model.meetingConsentPending,
             onCall: meetingDetector?.currentCallBundleID != nil || meetingDetector?.currentMeetingApp() != nil,
+            away: locked || CGDisplayIsAsleep(CGMainDisplayID()) != 0,
             idle: CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any))
     }
 

@@ -13,7 +13,12 @@ English summary follows each release.
 - Чужая программа больше не может подгрузить свой код в Мостик и работать с его доступом к микрофону: включена защита macOS Hardened Runtime.
 - Настройки подскажут, если на Mac выключено шифрование диска FileVault.
 
-English: macOS itself now blocks network access for speech recognition, checked at every launch; downloads and text you agreed to send go through a separate process that never gets audio. “Send nothing” pauses Claude/Codex, agents, online calendars and your after-meeting command in one move. Meetings and their audio can have a retention period (forever by default; old ones go to the Trash). Pasted dictation no longer reaches your other devices over Universal Clipboard. Hardened Runtime keeps other programs from loading code into Mostik. Settings tell you when FileVault is off.
+### Обновление
+- Мостик проверяет новую версию раз в час, а не раз в сутки. Раньше проверка, сорванная без сети (например, сразу после пробуждения Mac), откладывала следующую ещё на сутки.
+- Скачанная версия ставится и тогда, когда экран заблокирован или погашен: ждать пяти минут без клавиатуры и мыши больше не нужно. Диктовку, встречу и звонок обновление по-прежнему не обрывает.
+- В журнале видно, когда была проверка, чем она кончилась и чего ждёт скачанная версия.
+
+English: macOS itself now blocks network access for speech recognition, checked at every launch; downloads and text you agreed to send go through a separate process that never gets audio. “Send nothing” pauses Claude/Codex, agents, online calendars and your after-meeting command in one move. Meetings and their audio can have a retention period (forever by default; old ones go to the Trash). Pasted dictation no longer reaches your other devices over Universal Clipboard. Hardened Runtime keeps other programs from loading code into Mostik. Settings tell you when FileVault is off. Mostik now checks for a new version once an hour instead of once a day. A check that failed offline, for example right after the Mac woke up, used to put off the next one by another day. A downloaded version also installs while the screen is locked or off, without waiting for five idle minutes; it still never interrupts dictation, a meeting or a call. The log now shows each check, its result and what a downloaded version is waiting for.
 
 ## 0.1.19 — 2026-12-31
 

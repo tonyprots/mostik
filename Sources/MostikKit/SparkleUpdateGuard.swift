@@ -28,12 +28,16 @@ public class SparkleUpdateGuard: NSObject {
         case blocked(version: String, title: String, body: String, download: URL?)
         /// Проверка закончилась или прервалась: скачанного обновления больше нет.
         case finished
+        /// Только для журнала: проверка прошла, сорвалась или назначена. Без этого не понять, почему Mostik не обновился.
+        case note(String)
     }
 
     public static let errorDomain = "app.mostik.update"
     /// `SUSparkleErrorDomain` / `SUInstallationCanceledError` из `SUErrors.h`: отмена без окна ошибки.
     static let sparkleErrorDomain = "SUSparkleErrorDomain"
     static let sparkleCanceledCode = 4007
+    /// `SUNoUpdateError`: новой версии нет, это не сбой.
+    static let sparkleNoUpdateCode = 1001
 
     private let hostBundleURL: URL
     private let russian: Bool
@@ -76,6 +80,7 @@ public class SparkleUpdateGuard: NSObject {
                                                        canDownload: download != nil)
             ?? (title: "Mostik", body: "")
         NSLog("Mostik: обновление \(version) не ставится — \(verdict)")
+        onEvent?(.note("blocked \(version): other signing requirement"))
         if background, let onEvent {
             onEvent(.blocked(version: version, title: message.title, body: message.body, download: download))
         } else {
@@ -107,7 +112,23 @@ public class SparkleUpdateGuard: NSObject {
     @objc(updater:didAbortWithError:)
     public func updater(_ updater: NSObject, didAbortWithError error: NSError) {
         NSLog("Mostik: обновление прервано: \(error.domain) \(error.code) \(error.localizedDescription)")
+        if error.domain == Self.sparkleErrorDomain, error.code == Self.sparkleNoUpdateCode {
+            onEvent?(.note("check: no new version"))
+        } else {
+            let cause = (error.userInfo[NSUnderlyingErrorKey] as? NSError).map { ", \($0.domain) \($0.code)" } ?? ""
+            onEvent?(.note("check failed: \(error.domain) \(error.code)\(cause)"))
+        }
         onEvent?(.finished)
+    }
+
+    @objc(updater:didFindValidUpdate:)
+    public func updater(_ updater: NSObject, didFindValidUpdate item: NSObject) {
+        onEvent?(.note("check: found \(Self.version(item))"))
+    }
+
+    @objc(updater:willScheduleUpdateCheckAfterDelay:)
+    public func updater(_ updater: NSObject, willScheduleUpdateCheckAfterDelay delay: TimeInterval) {
+        onEvent?(.note("next check in \(Int((delay / 60).rounded(.up))) min"))
     }
 
     // MARK: фоновая загрузка

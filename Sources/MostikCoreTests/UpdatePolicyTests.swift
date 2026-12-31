@@ -43,6 +43,7 @@ func runUpdatePolicyTests() {
                                         frameworkPresent: true), .feedNotConfigured, "в репозитории лента — заглушка")
         check(Data(base64Encoded: plist["SUPublicEDKey"] as? String ?? "")?.count == 32, "SUPublicEDKey в Info.plist")
         equal(plist["SUAutomaticallyUpdate"] as? Bool, true, "обновления скачиваются и ставятся сами")
+        equal(plist["SUScheduledCheckInterval"] as? Int, 3600, "проверяем раз в час: неудачная проверка не откладывает новую на сутки")
     } else {
         check(false, "Info.plist не прочитан: \(plistURL.path)")
     }
@@ -87,11 +88,15 @@ func runUpdateChoiceTests() {
 /// Скачанное обновление ставится само только в тихий момент, по кнопке — сразу, но работу не обрывает никогда.
 func runQuietInstallTests() {
     func allowed(requested: Bool = false, busy: Bool = false, windowOpen: Bool = false, onCall: Bool = false,
-                 idle: TimeInterval = QuietInstall.idleSeconds) -> Bool {
-        QuietInstall.allowed(requested: requested, busy: busy, windowOpen: windowOpen, onCall: onCall, idle: idle)
+                 away: Bool = false, idle: TimeInterval = QuietInstall.idleSeconds) -> Bool {
+        QuietInstall.obstacle(requested: requested, busy: busy, windowOpen: windowOpen, onCall: onCall,
+                              away: away, idle: idle) == nil
     }
     check(allowed(), "никто не работает — ставим")
     check(!allowed(idle: QuietInstall.idleSeconds - 1), "человек за Mac — ждём")
+    check(allowed(away: true, idle: 0), "экран заблокирован или погашен — не ждём пяти минут")
+    check(!allowed(busy: true, away: true), "но запись при погашенном экране не обрываем")
+    check(!allowed(onCall: true, away: true), "и звонок тоже")
     check(!allowed(busy: true), "запись или расшифровка — ждём")
     check(!allowed(windowOpen: true), "открыто окно Mostik — ждём кнопки")
     check(!allowed(onCall: true), "идёт звонок без записи — ждём")
