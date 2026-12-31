@@ -235,7 +235,7 @@ public final class AppModel: ObservableObject {
     @Published public var lookupScope: MeetingLookupScope?
     /// Вопрос из видимого поля «Спросить»: лист открывается уже с ним и сразу спрашивает.
     @Published public var lookupDraft: String?
-    /// Запрос из листа: текст, где искать и нужен ли ответ модели (`false` — поиск фразы по архиву, ⌘K).
+    /// Запрос из листа: текст, где искать и нужен ли ответ модели (`false` — поиск точной фразы по архиву).
     public var onLookup: (String, MeetingLookupScope, Bool) async throws -> MeetingLookupReply = { _, _, _ in
         MeetingLookupReply(status: "unavailable")
     }

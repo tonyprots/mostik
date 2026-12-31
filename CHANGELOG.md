@@ -8,6 +8,12 @@ English summary follows each release.
 ### Распознавание
 - Русская диктовка больше не превращается местами в английский перевод. Так бывало при включённом втором языке: Мостик выбирал язык по первой фразе, и если она длилась около секунды, мог принять русский за английский. Теперь он ждёт трёх секунд речи, а в диктовке короче меняет язык, только если почти уверен.
 
+### Встречи
+- Окно вопроса о встречах (значок справа от вкладок или ⌘K) сделано заново: одна крупная строка ввода и ответ с источниками под ней. Закрывается щелчком мимо, по Esc и повторным ⌘K.
+- Окно сразу открывается на вопросе. Поиск точной фразы — рядом, переключателем «Найти фразу».
+
+English: The window for asking about your meetings (the icon right of the tabs, or ⌘K) is redesigned: one large input line with the answer and its sources below. Click outside, press Esc or ⌘K again to close it. It opens ready for a question; “Find phrase” switches to exact search. With a second language on, Russian dictation no longer turns into an English translation now and then: Mostik picks the language after three seconds of speech, not from the first short phrase.
+
 ## 0.1.18 — 2026-12-31
 
 ### Распознавание
