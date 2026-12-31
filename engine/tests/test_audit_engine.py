@@ -181,7 +181,7 @@ class PrespawnBackend(P.PolishBackend):
 def test_e13_stream_is_reopened_for_the_detected_language(tmp_path):
     """Старт на en с переводом на en (перевода нет), а человек говорит по-русски: нужен перевод."""
     backend = PrespawnBackend()
-    eng, sink = make_engine(tmp_path, verifier=DetectingVerifier({"ru": 0.95, "en": 0.03}),
+    eng, sink = make_engine(tmp_path, verifier=DetectingVerifier({"ru": 0.99, "en": 0.01}),
                             polishers={"claude": backend})
     dictate(eng, "t", 10, language="en", languages=["ru-RU", "en-US"], consent=True,
             polish={"backend": "claude", "style": "plain", "translate": {"to": "en"}})

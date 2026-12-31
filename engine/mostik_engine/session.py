@@ -20,6 +20,7 @@ from . import crash_report
 from . import languages as languages_mod
 from . import paths  # noqa: F401 — кладёт transcriber в sys.path
 from .doubts import DEFAULT_LIMIT, TermIndex, analyze
+from .language_detect import MIN_SHARE
 from .models import ModelMissing
 from .models import log as _log
 from .replace_rules import apply_rules
@@ -322,6 +323,8 @@ class Session:
         self._detect_default = language
         # Ответ не пришёл в срок: диктовка идёт на языке по умолчанию, но опоздавший ответ применится.
         self._detect_pending = False
+        # Какой доле верить: у записи короче `MIN_SPEECH_S` порог выше (`_maybe_resolve_language`).
+        self._detect_min_share = MIN_SHARE
         # Раскладка хвоста для `final.timings` (шаг 0): ставит сервер в `_prepare`.
         self.prepare_ms: float | None = None
         self.model_load_ms: float | None = None
@@ -384,9 +387,8 @@ class Session:
                 # VAD не нашёл речи во всей диктовке: всё равно даём модели шанс
                 # на тихую фразу — пустой ответ ничего не стоит.
                 planned = [(0, min(len(waveform), int(MAX_WINDOW_S * SAMPLE_RATE)))]
-        if planned and self.languages and self.language_info is None:
-            start, end = planned[0]
-            self._resolve_language(waveform[start:end], patient=final)
+        if (planned or (final and self.windows)) and self.languages and self.language_info is None:
+            self._maybe_resolve_language([waveform[start:end] for start, end in planned], final=final)
         made: list[Window] = []
         for number, (start, end) in enumerate(planned):
             if self.cancelled:
@@ -562,8 +564,27 @@ class Session:
                 text = languages_mod.glue(text, window.text)
         return text.strip()
 
+    def _maybe_resolve_language(self, planned: list[Any], *, final: bool) -> None:
+        """Спросить язык, когда речи набралось `MIN_SPEECH_S` (или запись кончилась).
+
+        Язык выбирается один раз на всю диктовку, а по первой фразе в секунду Whisper путает русский
+        с английским — и дальше переводил русскую речь. До порога окна идут на языке по умолчанию;
+        если язык окажется другим, `_set_language` распознает их заново."""
+        import numpy as np
+
+        from .language_detect import DETECT_SECONDS, MIN_SPEECH_S, SHORT_MIN_SHARE
+
+        spoken = [np.frombuffer(self._pcm(window.start, window.end), dtype="<i2").astype(np.float32) / 32768.0
+                  for window in self.windows]
+        speech = np.concatenate([*spoken, *planned])
+        short = len(speech) < MIN_SPEECH_S * SAMPLE_RATE
+        if short and not final:
+            return
+        self._detect_min_share = SHORT_MIN_SHARE if short else MIN_SHARE
+        self._resolve_language(speech[: int(DETECT_SECONDS * SAMPLE_RATE)], patient=final)
+
     def _resolve_language(self, waveform: Any, *, patient: bool = False) -> None:
-        """L5: язык по первому окну среди `languages`; не вышло — остаётся язык по умолчанию.
+        """L5: язык по первым секундам речи среди `languages`; не вышло — остаётся язык по умолчанию.
 
         Ответ ждём `TIMEOUT_S`. Не пришёл — диктовка идёт на языке по умолчанию, но опоздавший
         ответ ещё применится (`_apply_late_language`): окна распознаются заново на верном языке.
@@ -610,7 +631,7 @@ class Session:
     def _set_language(self, probs: dict | None, missing: str, *, late: bool = False) -> None:
         from .language_detect import pick_language
 
-        language, share = pick_language(probs, self.languages, self._detect_default)
+        language, share = pick_language(probs, self.languages, self._detect_default, self._detect_min_share)
         # Причина отката: `timeout` — Whisper не ответил в срок, `unavailable` — окно не ушло,
         # `empty` — ответ без вероятностей (ошибка в процессе).
         reason = missing if probs is None else (None if probs else "empty")
