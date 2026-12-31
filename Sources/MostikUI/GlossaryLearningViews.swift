@@ -215,8 +215,8 @@ struct LearnSuggestionsSection: View {
                 }
                 .padding(DS.Space.xxs)
                 .background(Palette.accentSoft, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
-                Text(L("Повторили одну правку дважды за неделю. Пока не нажмёте «Запомнить», словарь не меняется.",
-                       "The same edit twice in a week. The glossary changes only when you press Remember."))
+                Text(L("Одну и ту же правку вы сделали дважды. Пока не нажмёте «Запомнить», словарь не меняется.",
+                       "You made the same edit twice. The glossary changes only when you press Remember."))
                     .font(TType.caption)
                     .foregroundStyle(Palette.inkTertiary)
             }

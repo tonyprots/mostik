@@ -12,7 +12,11 @@ English summary follows each release.
 - Окно вопроса о встречах (значок справа от вкладок или ⌘K) сделано заново: одна крупная строка ввода и ответ с источниками под ней. Закрывается щелчком мимо, по Esc и повторным ⌘K.
 - Окно сразу открывается на вопросе. Поиск точной фразы — рядом, переключателем «Найти фразу».
 
-English: The window for asking about your meetings (the icon right of the tabs, or ⌘K) is redesigned: one large input line with the answer and its sources below. Click outside, press Esc or ⌘K again to close it. It opens ready for a question; “Find phrase” switches to exact search. With a second language on, Russian dictation no longer turns into an English translation now and then: Mostik picks the language after three seconds of speech, not from the first short phrase.
+### Словарь
+- Мостик предлагает запомнить слово на второй такой же правке, когда бы она ни случилась. Раньше обе правки должны были уложиться в 7 дней, и редкие слова он не предлагал никогда. Первая правка теперь ждёт на вашем Mac без срока: хранятся только сами слова, не больше 200 пар.
+- Предложение без ответа не пропадает через неделю, а остаётся в «Словаре».
+
+English: The window for asking about your meetings (the icon right of the tabs, or ⌘K) is redesigned: one large input line with the answer and its sources below. Click outside, press Esc or ⌘K again to close it. It opens ready for a question; “Find phrase” switches to exact search. Mostik offers to remember a word the second time you fix it the same way, whenever that happens. Both edits used to have to fall within 7 days, so rare words were never offered. The first edit now waits on your Mac with no time limit: only the words themselves, 200 pairs at most. A suggestion you have not answered stays in the Glossary instead of disappearing after a week. With a second language on, Russian dictation no longer turns into an English translation now and then: Mostik picks the language after three seconds of speech, not from the first short phrase.
 
 ## 0.1.18 — 2026-12-31
 
