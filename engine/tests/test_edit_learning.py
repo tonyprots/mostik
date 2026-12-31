@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from mostik_engine.edit_learning import (
-    MAX_PAIRS, WINDOW_S, EditPair, LearningStore, candidates, diff_pairs, judge,
+    MAX_PAIRS, REJECT_S, EditPair, LearningStore, candidates, diff_pairs, judge,
 )
 
 
@@ -68,7 +68,7 @@ def test_candidates_end_to_end():
         ("телеграм", "Telegram", True), ("Яндексу", "Яндексе", False)]
 
 
-def test_store_two_repeats_within_7_days(mostik_home):
+def test_store_two_repeats_make_a_suggestion(mostik_home):
     store = LearningStore()
     verdict = judge(EditPair("клод", "Claude"))
     assert store.observe([verdict], "ru", now=1000.0) == []
@@ -79,11 +79,24 @@ def test_store_two_repeats_within_7_days(mostik_home):
     assert store2.path.stat().st_mode & 0o777 == 0o600
 
 
-def test_store_repeats_expire_after_7_days(mostik_home):
+def test_second_repeat_counts_whenever_it_happens(mostik_home):
+    store = LearningStore()
+    verdict = judge(EditPair("клод", "Claude"))
+    year = 365 * 86_400
+    assert store.observe([verdict], "ru", now=0.0) == []
+    assert store.observe([verdict], "ru", now=year)[0]["count"] == 2
+    # Предложение без ответа тоже не пропадает.
+    assert store.suggestions(now=3 * year)[0]["canonical"] == "Claude"
+
+
+def test_pair_added_to_glossary_by_hand_leaves_the_store(mostik_home):
     store = LearningStore()
     verdict = judge(EditPair("клод", "Claude"))
     store.observe([verdict], "ru", now=0.0)
-    assert store.observe([verdict], "ru", now=WINDOW_S + 1) == []
+    store.observe([verdict], "ru", now=1.0)
+    assert store.suggestions(now=2.0, known={"клод→Claude"}) == []
+    store.observe([], "ru", now=3.0, known={"клод→Claude"})
+    assert store.stats()["pending"] == 0
 
 
 def test_rejected_is_not_suggested_for_7_days(mostik_home):
@@ -95,8 +108,8 @@ def test_rejected_is_not_suggested_for_7_days(mostik_home):
     store.observe([verdict], "ru", now=3.0)
     assert store.observe([verdict], "ru", now=4.0) == []
     # Через 7 дней отказ истёк — снова копится.
-    store.observe([verdict], "ru", now=WINDOW_S + 10)
-    assert store.observe([verdict], "ru", now=WINDOW_S + 11)[0]["heard"] == "клод"
+    store.observe([verdict], "ru", now=REJECT_S + 10)
+    assert store.observe([verdict], "ru", now=REJECT_S + 11)[0]["heard"] == "клод"
 
 
 def test_known_pairs_and_bad_verdicts_are_not_stored(mostik_home):
@@ -134,8 +147,8 @@ def test_rejected_doubt_is_never_learned_from_edits(mostik_home):
     store.observe([verdict], "ru", now=0.0)
     store.reject_doubt("Клод", "claude", now=1.0)
     assert store.suggestions(now=2.0) == []
-    store.observe([verdict], "ru", now=WINDOW_S * 5)
-    assert store.observe([verdict], "ru", now=WINDOW_S * 5 + 1) == []
+    store.observe([verdict], "ru", now=REJECT_S * 5)
+    assert store.observe([verdict], "ru", now=REJECT_S * 5 + 1) == []
     assert LearningStore().rejected_doubts() == [("Клод", "claude")]
     store.reject_doubt("  ", "x")
     assert len(store.rejected_doubts()) == 1

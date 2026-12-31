@@ -112,8 +112,9 @@ final class GlossaryLearningController {
     }
 
     private func update(_ suggestions: [GlossarySuggestion]) {
+        let fresh = LearnPromptPolicy.card(before: learning.suggestions, after: suggestions, shown: shown)
         learning.suggestions = suggestions
-        guard let fresh = suggestions.first(where: { !shown.contains($0.id) }) else { return }
+        guard let fresh else { return }
         shown.insert(fresh.id)
         showPrompt(fresh)
     }

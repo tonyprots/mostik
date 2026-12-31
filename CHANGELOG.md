@@ -3,6 +3,14 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English summary follows each release.
 
+## Не выпущено
+
+### Словарь
+- Мостик предлагает запомнить слово на второй такой же правке, когда бы она ни случилась. Раньше обе правки должны были уложиться в 7 дней, и редкие слова он не предлагал никогда. Первая правка теперь ждёт на вашем Mac без срока: хранятся только сами слова, не больше 200 пар.
+- Предложение без ответа не пропадает через неделю, а остаётся в «Словаре».
+
+English: Mostik offers to remember a word the second time you fix it the same way, whenever that happens. Both edits used to have to fall within 7 days, so rare words were never offered. The first edit now waits on your Mac with no time limit: only the words themselves, 200 pairs at most. A suggestion you have not answered stays in the Glossary instead of disappearing after a week.
+
 ## 0.1.18 — 2026-12-31
 
 ### Распознавание

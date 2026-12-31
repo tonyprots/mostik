@@ -16,10 +16,12 @@
    правка, в которой появился термин или имя: латиница, цифра, заглавная внутри
    слова или слово с заглавной, которого нет в списке обычных слов.
 
-Кандидат копится в `<home>/learning.json`: предложением он становится после двух
-повторов за 7 дней (одна диктовка — один повтор). Отклонённое не предлагается
-7 дней. Пар в ожидании — не больше 200, старые вытесняются. В словарь пара
-попадает только после подтверждения пользователя (`learn_decide`).
+Кандидат копится в `<home>/learning.json`: предложением он становится со
+второго повтора, когда бы тот ни случился (одна диктовка — один повтор). Срока у пары
+нет: редкое слово, которое поправляют раз в месяц, тоже предложим. От случайных пар
+защищают фильтры выше и подтверждение пользователя (`learn_decide`): без него в словарь
+ничего не попадает. Пар в ожидании — не больше 200, давние вытесняются; пары, которые
+уже есть в словаре, убираются. Отклонённое не предлагается 7 дней.
 
 Отклонённая подсказка к слову под вопросом (`doubt_reject`, «Отклонить» в истории)
 хранится там же, но без срока: эта пара «услышано → вариант» больше не становится
@@ -45,7 +47,7 @@ from .wordlists import is_natural_word
 
 from audio_transcription.phonetic import phonetic_similarity  # noqa: E402
 
-WINDOW_S = 7 * 86_400
+REJECT_S = 7 * 86_400  # сколько не предлагать пару после «Нет»
 REPEATS = 2
 MAX_PAIRS = 200
 MAX_SPAN_WORDS = 3
@@ -249,12 +251,10 @@ class LearningStore:
         os.replace(temp, self.path)
 
     @staticmethod
-    def _prune(data: dict[str, Any], now: float) -> None:
-        data["rejected"] = {k: t for k, t in data["rejected"].items() if now - float(t) < WINDOW_S}
+    def _prune(data: dict[str, Any], now: float, known: set[str] | None = None) -> None:
+        data["rejected"] = {k: t for k, t in data["rejected"].items() if now - float(t) < REJECT_S}
         for key in list(data["pairs"]):
-            item = data["pairs"][key]
-            item["seen"] = [t for t in item.get("seen", []) if now - float(t) < WINDOW_S]
-            if not item["seen"]:
+            if not data["pairs"][key].get("seen") or (known and key in known):
                 del data["pairs"][key]
         if len(data["pairs"]) > MAX_PAIRS:
             ordered = sorted(data["pairs"], key=lambda k: max(data["pairs"][k]["seen"]))
@@ -280,7 +280,7 @@ class LearningStore:
         now = time.time() if now is None else now
         with self._lock:
             data = self._load()
-            self._prune(data, now)
+            self._prune(data, now, known)
             seen_now: set[str] = set()
             for verdict in verdicts:
                 if not verdict.ok:
@@ -297,11 +297,11 @@ class LearningStore:
             self._save(data)
             return self._ready(data)
 
-    def suggestions(self, now: float | None = None) -> list[dict[str, Any]]:
+    def suggestions(self, now: float | None = None, known: set[str] | None = None) -> list[dict[str, Any]]:
         now = time.time() if now is None else now
         with self._lock:
             data = self._load()
-            self._prune(data, now)
+            self._prune(data, now, known)
             return self._ready(data)
 
     def decide(self, heard: str, canonical: str, accept: bool, now: float | None = None) -> list[dict[str, Any]]:
