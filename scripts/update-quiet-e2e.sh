@@ -8,7 +8,9 @@
 #   3. выход отменили в последний миг — версия остаётся скачанной и встаёт позже;
 #   4. вышли из приложения — новая версия поставлена, само приложение не открывается;
 #   5. другое требование подписи — плашка «вручную», ничего не скачано, окна нет;
-#   6. человек снял галочку Sparkle — только плашка, ничего не скачано.
+#   6. человек снял галочку Sparkle — только плашка, ничего не скачано;
+#   7. экран заблокирован — ставится сразу, пяти минут не ждёт;
+#   8. лента не ответила — следующая проверка через час, а не через сутки.
 #
 # Mostik, его настройки и связка ключей не трогаются. Нужны vendor/sparkle/current (или MOSTIK_SPARKLE) и OpenSSL 3.
 # Подпись цепочки выпуска проверяет scripts/update-e2e.sh.   ~3 минуты.
@@ -56,6 +58,7 @@ make_app() {  # make_app <папка> <версия> <номер сборки>
   ditto "$SPARKLE/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
   # Ключи обновления — как в Mostik: их берёт из его Info.plist, чтобы проба проверяла именно их.
   local auto; auto="$(/usr/libexec/PlistBuddy -c 'Print :SUAutomaticallyUpdate' "$ROOT/Resources/Info.plist")"
+  local every; every="$(/usr/libexec/PlistBuddy -c 'Print :SUScheduledCheckInterval' "$ROOT/Resources/Info.plist")"
   cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -74,6 +77,7 @@ make_app() {  # make_app <папка> <версия> <номер сборки>
   <key>SUPublicEDKey</key><string>$ED_PUB</string>
   <key>SUEnableAutomaticChecks</key><true/>
   <key>SUAutomaticallyUpdate</key><$auto/>
+  <key>SUScheduledCheckInterval</key><integer>$every</integer>
   <key>SURequireSignedFeed</key><true/>
   <key>SUVerifyUpdateBeforeExtraction</key><true/>
 </dict></plist>
@@ -165,6 +169,16 @@ step "6. Галочка Sparkle снята"
 OPT_OUT=1 launch quiet
 logged 60 'notice available("2.0")' && sleep 5 && no_windows && ! downloaded && [ "$(version)" = 1.0 ] \
   && pass "только плашка, ничего не скачано" || bad "снятая галочка, версия $(version)"
+
+step "7. Экран заблокирован"
+launch away
+logged 90 'start 2.0' && [ "$(version)" = 2.0 ] && no_windows && pass "встала сразу, без пяти минут" || bad "не встала, версия $(version)"
+
+step "8. Лента не отвечает"
+kill "$SERVER_PID"; wait "$SERVER_PID" 2>/dev/null || true; SERVER_PID=
+launch quiet
+logged 60 'update: check failed' && logged 10 'update: next check in 60 min' && no_windows \
+  && pass "сбой записан, проверка повторится через час" || bad "после сбоя нет новой проверки через час"
 
 step "Итог"
 [ "$fail" = 0 ] && echo "Все проверки пройдены" || echo "Есть провалы — см. выше"

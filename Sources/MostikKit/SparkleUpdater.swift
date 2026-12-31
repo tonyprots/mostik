@@ -27,7 +27,9 @@ public final class SparkleUpdater {
     /// Прямо перед перезапуском: запомнить, что вернуть после него.
     public var onWillInstall: () -> Void = {}
     private let onNotice: (UpdateNotice) -> Void
-    private let mayInstall: (_ requested: Bool) -> Bool
+    private let obstacle: (_ requested: Bool) -> QuietInstall.Obstacle?
+    /// Чего ждёт скачанное обновление: в журнал — только при смене.
+    private var waitingFor: QuietInstall.Obstacle?
     /// Скачанное обновление ждёт: версия и блок Sparkle «поставить и перезапустить».
     private var pending: (version: String, install: () -> Void)?
     private var requested = false
@@ -40,11 +42,11 @@ public final class SparkleUpdater {
     private static let installTimeout: TimeInterval = 60
 
     /// `isBusy` — идёт запись, расшифровка или другая работа: перезапуск ждёт её конца.
-    /// `mayInstall` — можно ли перезапуститься сейчас (`QuietInstall.allowed`); `requested` — нажали «Обновить».
+    /// `obstacle` — что мешает перезапуститься сейчас (`QuietInstall.obstacle`), `nil` — ничего; `requested` — нажали «Обновить».
     public init(bundle: Bundle = .main, isBusy: @escaping () -> Bool = { false },
-                mayInstall: @escaping (_ requested: Bool) -> Bool = { _ in false },
+                obstacle: @escaping (_ requested: Bool) -> QuietInstall.Obstacle? = { _ in .work },
                 onNotice: @escaping (UpdateNotice) -> Void = { _ in }) {
-        self.mayInstall = mayInstall
+        self.obstacle = obstacle
         self.onNotice = onNotice
         let framework = bundle.privateFrameworksURL?.appendingPathComponent("Sparkle.framework")
         let present = framework.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
@@ -69,6 +71,9 @@ public final class SparkleUpdater {
         if let updater = controller?.value(forKey: "updater") as? NSObject,
            UpdatePolicy.checksAutomatically(availability) {
             updater.setValue(true, forKey: "automaticallyChecksForUpdates")
+            let silent = updater.value(forKey: "automaticallyDownloadsUpdates") as? Bool ?? false
+            let last = (updater.value(forKey: "lastUpdateCheckDate") as? Date)?.ISO8601Format() ?? "never"
+            AppLog.shared.event("update", "on, download by itself=\(silent), last check \(last)")
         }
     }
 
@@ -121,10 +126,13 @@ public final class SparkleUpdater {
             return
         }
         if !requested, Date() < quietRetryAfter { return }
-        guard mayInstall(requested) else {
+        if let wait = obstacle(requested) {
+            if wait != waitingFor { AppLog.shared.event("update", "\(pending.version) waits: \(wait.rawValue)") }
+            waitingFor = wait
             if requested { notice = .afterWork(pending.version) }
             return
         }
+        waitingFor = nil
         AppLog.shared.event("update", "installing \(pending.version), requested=\(requested)")
         installStarted = Date()
         notice = .installing(pending.version)
@@ -134,6 +142,8 @@ public final class SparkleUpdater {
 
     private func handle(_ event: SparkleUpdateGuard.Event) {
         switch event {
+        case let .note(text):
+            AppLog.shared.event("update", text)
         case let .downloading(version):
             notice = .downloading(version)
         case let .downloaded(version, install):
@@ -158,6 +168,7 @@ public final class SparkleUpdater {
             installTimer?.invalidate()
             installTimer = nil
             pending = nil
+            waitingFor = nil
             requested = false
             installStarted = nil
             switch notice {

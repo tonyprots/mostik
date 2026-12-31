@@ -113,12 +113,22 @@ public enum QuietInstall {
     /// Перезапуск не состоялся — сам Mostik пробует снова не раньше.
     public static let retrySeconds: TimeInterval = 60 * 60
 
+    /// Почему скачанное обновление ещё ждёт. Значение идёт в журнал.
+    public enum Obstacle: String, Sendable {
+        case work, window, call, person
+    }
+
+    /// Что мешает поставить обновление сейчас; `nil` — можно.
     /// `requested` — нажали «Обновить»: ждать отхода от Mac не нужно, ждать конца работы — нужно всегда.
-    public static func allowed(requested: Bool, busy: Bool, windowOpen: Bool, onCall: Bool,
-                               idle: TimeInterval) -> Bool {
-        if busy { return false }
-        if requested { return true }
-        return !windowOpen && !onCall && idle >= idleSeconds
+    /// `away` — экран заблокирован или погашен: человека за Mac точно нет, пять минут не ждём. Иначе ноутбук,
+    /// который засыпает раньше, не обновился бы никогда.
+    public static func obstacle(requested: Bool, busy: Bool, windowOpen: Bool, onCall: Bool,
+                                away: Bool, idle: TimeInterval) -> Obstacle? {
+        if busy { return .work }
+        if requested { return nil }
+        if windowOpen { return .window }
+        if onCall { return .call }
+        return away || idle >= idleSeconds ? nil : .person
     }
 }
 

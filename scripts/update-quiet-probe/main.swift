@@ -1,6 +1,6 @@
 // Проба тихого обновления для scripts/update-quiet-e2e.sh: приложение-пустышка с настоящими Sparkle,
 // SparkleUpdater и SparkleUpdateGuard обновляет само себя. Чем управлять — файлы в папке `ProbeDir` из Info.plist:
-//   busy — идёт «запись»; quiet — никто не работает; click — нажать «Обновить»; hold — отменить выход; quit — выйти.
+//   busy — идёт «запись»; quiet — никто не работает; away — экран заблокирован; click — нажать «Обновить»; hold — отменить выход; quit — выйти.
 // Каждый шаг — строка в log.
 import AppKit
 
@@ -36,9 +36,9 @@ final class ProbeApp: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Probe.log("start \(Probe.info["CFBundleShortVersionString"] as? String ?? "?")")
-        updater = SparkleUpdater(isBusy: { Probe.has("busy") }, mayInstall: { requested in
-            QuietInstall.allowed(requested: requested, busy: Probe.has("busy"), windowOpen: false, onCall: false,
-                                 idle: Probe.has("quiet") ? QuietInstall.idleSeconds : 0)
+        updater = SparkleUpdater(isBusy: { Probe.has("busy") }, obstacle: { requested in
+            QuietInstall.obstacle(requested: requested, busy: Probe.has("busy"), windowOpen: false, onCall: false,
+                                 away: Probe.has("away"), idle: Probe.has("quiet") ? QuietInstall.idleSeconds : 0)
         }, onNotice: { Probe.log("notice \($0) windows=\(NSApp.windows.filter(\.isVisible).count)") })
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
