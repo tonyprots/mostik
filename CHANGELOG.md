@@ -8,6 +8,9 @@ English summary follows each release.
 ### Распознавание
 - Русская диктовка больше не превращается местами в английский перевод. Так бывало при включённом втором языке: Мостик выбирал язык по первой фразе, и если она длилась около секунды, мог принять русский за английский. Теперь он ждёт трёх секунд речи, а в диктовке короче меняет язык, только если почти уверен.
 
+### Настройки
+- «Основной язык диктовки» и «Второй язык» открывают список с поиском: язык можно набрать на нём самом, по-русски или по-английски. Группа «Язык» теперь выше, её не нужно искать прокруткой.
+
 ### Встречи
 - Окно вопроса о встречах (значок справа от вкладок или ⌘K) сделано заново: одна крупная строка ввода и ответ с источниками под ней. Закрывается щелчком мимо, по Esc и повторным ⌘K.
 - Окно сразу открывается на вопросе. Поиск точной фразы — рядом, переключателем «Найти фразу».
@@ -16,7 +19,7 @@ English summary follows each release.
 - Мостик предлагает запомнить слово на второй такой же правке, когда бы она ни случилась. Раньше обе правки должны были уложиться в 7 дней, и редкие слова он не предлагал никогда. Первая правка теперь ждёт на вашем Mac без срока: хранятся только сами слова, не больше 200 пар.
 - Предложение без ответа не пропадает через неделю, а остаётся в «Словаре».
 
-English: The window for asking about your meetings (the icon right of the tabs, or ⌘K) is redesigned: one large input line with the answer and its sources below. Click outside, press Esc or ⌘K again to close it. It opens ready for a question; “Find phrase” switches to exact search. Mostik offers to remember a word the second time you fix it the same way, whenever that happens. Both edits used to have to fall within 7 days, so rare words were never offered. The first edit now waits on your Mac with no time limit: only the words themselves, 200 pairs at most. A suggestion you have not answered stays in the Glossary instead of disappearing after a week. With a second language on, Russian dictation no longer turns into an English translation now and then: Mostik picks the language after three seconds of speech, not from the first short phrase.
+English: The window for asking about your meetings (the icon right of the tabs, or ⌘K) is redesigned: one large input line with the answer and its sources below. Click outside, press Esc or ⌘K again to close it. It opens ready for a question; “Find phrase” switches to exact search. Mostik offers to remember a word the second time you fix it the same way, whenever that happens. Both edits used to have to fall within 7 days, so rare words were never offered. The first edit now waits on your Mac with no time limit: only the words themselves, 200 pairs at most. A suggestion you have not answered stays in the Glossary instead of disappearing after a week. With a second language on, Russian dictation no longer turns into an English translation now and then: Mostik picks the language after three seconds of speech, not from the first short phrase. “Main dictation language” and “Second language” in Settings now open a searchable list: type the language in its own name, in Russian or in English. The Language group has moved up, so you no longer scroll to find it.
 
 ## 0.1.18 — 2026-12-31
 

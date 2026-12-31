@@ -31,8 +31,8 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
     /// Одна строка под заголовком раздела: о чём он.
     var subtitle: String {
         switch self {
-        case .general: L("Клавиша, микрофон и язык — всё для первой диктовки.",
-                         "Key, microphone and language: all you need for a first dictation.")
+        case .general: L("Язык, клавиша и микрофон — всё для первой диктовки.",
+                         "Language, key and microphone: all you need for a first dictation.")
         case .text: L("Как сказанное становится текстом: причёсывание, правила, приложения.",
                       "How speech becomes text: polishing, rules and per-app settings.")
         case .meetings: L("Запись встреч, заметки и память голосов.",

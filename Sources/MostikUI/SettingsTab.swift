@@ -89,6 +89,11 @@ struct SettingsTab: View {
             }
         }
 
+        // Выше клавиши: внизу раздела, за прокруткой, язык не находили.
+        FormGroup(title: L("Язык", "Language")) {
+            LanguageRows(model: model)
+        }
+
         FormGroup(title: L("Клавиша записи", "Record key")) {
             // Один контрол: клавиши сами и есть выбор, а не плитка рядом с сегментами (R3b).
             // ⇧-защёлка — умолчание без переключателя (решение автора): о ней говорит «i».
@@ -127,10 +132,6 @@ struct SettingsTab: View {
             FormToggle(title: L("Приглушать звук во время записи", "Mute sound while recording"),
                        hint: L("Музыка и видео молчат, пока вы диктуете.", "Music and video go quiet while you dictate."),
                        isOn: bind(\.muteWhileRecording))
-        }
-
-        FormGroup(title: L("Язык", "Language")) {
-            LanguageRows(model: model)
         }
 
         FormGroup(title: L("Запуск", "Startup")) {
