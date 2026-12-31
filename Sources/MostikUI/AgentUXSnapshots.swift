@@ -25,6 +25,45 @@ extension Snapshots {
         .background(Palette.canvas), "settings-agent-ux", dir, width: 688)
     }
 
+    /// Окно вопроса поверх главного: пустое, с ответом, поиск фразы, вопрос по одной встрече.
+    @MainActor
+    static func renderLookup(to dir: URL) {
+        let title = L("Планирование спринта", "Sprint planning")
+        func row(_ n: Int, _ at: Double, _ text: String) -> JSONValue {
+            .object(["n": .number(Double(n)), "meeting": .string("m3"), "at": .number(at), "turn": .number(Double(n)),
+                     "title": .string(title), "snippet": .string(text)])
+        }
+        let rows: [JSONValue] = [
+            row(1, 312, L("Тогда смету переносим на январь, раньше не успеем согласовать.",
+                          "Then the estimate moves to January, we can’t get it approved sooner.")),
+            row(2, 498, L("Мониторы заказываем до пятницы, это отдельная строка.",
+                          "We order the monitors by Friday, that’s a separate line.")),
+        ]
+        let answer = MeetingLookupReply(payload: [
+            "status": .string("done"), "citations": .array(rows), "used": .array([.number(1), .number(2)]),
+            "note": .string("demo"),
+            "answer": .string(L("Смету перенесли на январь [1]. Мониторы заказываете отдельно, до пятницы [2].",
+                                "The estimate moved to January [1]. You order the monitors separately, by Friday [2].")),
+        ])
+        let found = MeetingLookupReply(payload: ["status": .string("found"), "citations": .array(rows)])
+        let question = L("Что решили по смете?", "What did we decide on the estimate?")
+        let shots: [(String, AppModel.Tab, MeetingLookupScope, (query: String, asking: Bool, reply: MeetingLookupReply?))] = [
+            ("lookup-empty", .settings, .archive, ("", true, nil)),
+            ("lookup-answer", .settings, .archive, (question, true, answer)),
+            ("lookup-find", .dictation, .archive, (L("смету", "estimate"), false, found)),
+            ("lookup-meeting", .meetings, .meeting("m3"), (question, true, answer)),
+        ]
+        for (name, tab, scope, demo) in shots {
+            let model = demoModel()
+            model.models.rows = demoModelRows()  // локальная модель есть: подпись «отвечает на этом Mac»
+            model.selectedTab = tab
+            for dark in [false, true] {
+                write(MainWindowView(model: model, entry: "d1").overlay { MeetingLookupOverlay(model: model, scope: scope, demo: demo) },
+                      name + (dark ? "-dark" : ""), dir, width: 1000, height: 640, dark: dark)
+            }
+        }
+    }
+
     @MainActor
     static func demoProposals(meeting: String) -> [AgentProposal] {
         [
