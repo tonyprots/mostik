@@ -21,55 +21,173 @@ extension AppModel {
     }
 }
 
-/// Выбор языка диктовки: сверху языки Mac и уже выбранные, ниже остальные, у каждого — своё название.
+/// Выбор языка: кнопка с текущим языком открывает свой список с поиском. Не системное меню: в нём
+/// полсотни языков прятались за краем экрана и искать было нечем. Сверху — выбранный язык и языки Mac.
 struct LanguagePicker: View {
     let label: String
     /// Подпись варианта «без языка» (nil); без неё язык обязателен.
     var none: String? = nil
-    /// Языки, которых в этом меню быть не должно.
+    /// Языки, которых в этом списке быть не должно.
     var hidden: [String] = []
     var preferred: [String] = Locale.preferredLanguages
     @Binding var selection: String?
+    @State private var shown = false
     @Environment(\.mostikSnapshot) private var snapshot
 
     var body: some View {
-        if snapshot {
-            FormMenu(options: [(selection, current)], selection: $selection, label: label)
-        } else {
-            Picker(label, selection: $selection) {
-                if let none {
-                    Text(none).tag(String?.none)
-                    Divider()
-                }
-                ForEach(first, id: \.self) { item($0) }
-                Divider()
-                ForEach(rest, id: \.self) { item($0) }
+        Button { shown.toggle() } label: {
+            HStack(spacing: 6) {
+                Text(current).font(TType.body).foregroundStyle(Palette.ink).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(Palette.inkSecondary)
+                    .accessibilityHidden(true)
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .fixedSize()
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous).strokeBorder(Palette.edgeStrong))
             .frame(minHeight: DS.hit)
+            .contentShape(Rectangle())
         }
-    }
-
-    private func item(_ code: String) -> some View {
-        Text(DictationLanguages.name(code)).tag(String?.some(code))
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel(label)
+        .accessibilityValue(current)
+        .popover(isPresented: Binding(get: { shown && !snapshot }, set: { shown = $0 }), arrowEdge: .bottom) {
+            LanguageList(none: none, hidden: hidden, preferred: preferred, selection: selection) { code in
+                shown = false
+                if code != selection { selection = code }
+            }
+        }
     }
 
     private var current: String {
         guard let selection else { return none ?? "—" }
         return DictationLanguages.name(selection)
     }
+}
+
+/// Содержимое списка языков: поиск, свои языки, остальные.
+struct LanguageList: View {
+    let none: String?
+    let hidden: [String]
+    let preferred: [String]
+    let selection: String?
+    let pick: (String?) -> Void
+    @State private var query = ""
+    @FocusState private var searching: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            MostikTextField(placeholder: L("Найти язык", "Find a language"), text: $query, leadingSymbol: "magnifyingglass")
+                .focused($searching)
+                .accessibilityLabel(L("Найти язык", "Find a language"))
+                .onSubmit { if let code = (first + rest).first, !typed.isEmpty { pick(code) } }
+                .padding(DS.Space.s)
+            Rectangle().fill(Palette.edge).frame(height: 1)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if let none, typed.isEmpty { row(nil, none, "") }
+                    if !first.isEmpty { heading(L("Ваши языки", "Your languages")) }
+                    ForEach(first, id: \.self) { row($0, DictationLanguages.name($0), translated($0)) }
+                    if !rest.isEmpty { heading(L("Все языки", "All languages")) }
+                    ForEach(rest, id: \.self) { row($0, DictationLanguages.name($0), translated($0)) }
+                    if first.isEmpty, rest.isEmpty {
+                        Text(L("Такого языка в Mostik нет.", "Mostik doesn’t have this language."))
+                            .font(TType.callout).foregroundStyle(Palette.inkSecondary)
+                            .padding(DS.Space.s)
+                    }
+                }
+                .padding(6)
+            }
+        }
+        .frame(width: 300, height: 380)
+        // Окно списка само клавиатуру не берёт: без этого набранное уходило в поиск настроек слева.
+        .background(KeyWindowOnAppear { searching = true })
+    }
+
+    private func heading(_ text: String) -> some View {
+        Text(text).font(TType.captionStrong).foregroundStyle(Palette.inkSecondary)
+            .padding(.horizontal, DS.Space.s)
+            .padding(.top, DS.Space.xs)
+            .padding(.bottom, 2)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func row(_ code: String?, _ name: String, _ note: String) -> some View {
+        LanguageRow(name: name, note: note.lowercased() == name.lowercased() ? "" : note, chosen: code == selection) { pick(code) }
+    }
+
+    private func translated(_ code: String) -> String { DictationLanguages.translated(code, russian: L10n.isRussian) }
+
+    private var typed: String { query.trimmingCharacters(in: .whitespaces) }
 
     private var suggested: [String] {
         DictationLanguages.suggested(chosen: [selection].compactMap { $0 }, preferred: preferred)
     }
 
-    private var first: [String] { suggested.filter { !hidden.contains($0) } }
-    private var rest: [String] { DictationLanguages.others(except: suggested + hidden) }
+    private var first: [String] { DictationLanguages.matching(query, in: suggested.filter { !hidden.contains($0) }) }
+    private var rest: [String] { DictationLanguages.matching(query, in: DictationLanguages.others(except: suggested + hidden)) }
 }
 
-/// Основной язык диктовки — одним меню: в Настройках и на первом запуске.
+/// Делает окно, в котором показан, ключевым и после этого зовёт `then`.
+private struct KeyWindowOnAppear: NSViewRepresentable {
+    let then: () -> Void
+
+    final class Probe: NSView {
+        var then: (() -> Void)?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.window?.makeKey()
+                self?.then?()
+                self?.then = nil
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe {
+        let view = Probe()
+        view.then = then
+        return view
+    }
+
+    func updateNSView(_ view: Probe, context: Context) {}
+}
+
+private struct LanguageRow: View {
+    let name: String
+    let note: String
+    let chosen: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: DS.Space.xs) {
+                Text(name).font(TType.body).foregroundStyle(Palette.ink)
+                Text(note).font(TType.callout).foregroundStyle(Palette.inkSecondary)
+                Spacer(minLength: 0)
+                if chosen {
+                    Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Palette.accent)
+                        .accessibilityHidden(true)
+                }
+            }
+            .lineLimit(1)
+            .padding(.horizontal, DS.Space.s)
+            .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+            .background(hovering ? Palette.edge : .clear, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+}
+
+/// Основной язык диктовки — одним списком: в Настройках и на первом запуске.
 struct MainLanguagePicker: View {
     @ObservedObject var model: AppModel
     var preferred: [String] = Locale.preferredLanguages

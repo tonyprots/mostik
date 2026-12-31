@@ -101,4 +101,24 @@ public enum DictationLanguages {
         let rest = all.filter { !shown.contains($0.code) }
         return rest.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.map { $0.code }
     }
+
+    /// Название на языке интерфейса — вторая строка в списке: «Deutsch», ниже «немецкий».
+    public static func translated(_ code: String, russian: Bool) -> String {
+        Locale(identifier: russian ? "ru_RU" : "en_US").localizedString(forLanguageCode: code) ?? ""
+    }
+
+    /// Поиск по списку: «нем», «germ», «deu» и «de» находят немецкий; пустой запрос — весь список.
+    public static func matching(_ query: String, in codes: [String]) -> [String] {
+        let wanted = folded(query.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !wanted.isEmpty else { return codes }
+        return codes.filter { code in
+            code == wanted || [name(code), translated(code, russian: true), translated(code, russian: false)]
+                .flatMap { [folded($0)] + folded($0).split(separator: " ").map(String.init) }
+                .contains { $0.hasPrefix(wanted) }
+        }
+    }
+
+    private static func folded(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US"))
+    }
 }

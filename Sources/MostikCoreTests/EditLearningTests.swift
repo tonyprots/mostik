@@ -100,6 +100,12 @@ func runEditLearningTests() {
         equal(DictationLanguages.suggested(chosen: ["de"], preferred: ["de-DE", "tr-TR"]), ["de", "tr", "en"])
         check(!DictationLanguages.others(except: ["de"]).contains("de"), "язык не повторяется в меню")
         equal(DictationLanguages.name("de"), "Deutsch")
+        for query in ["нем", "Germ", "deu", "DE", " немецкий "] {
+            check(DictationLanguages.matching(query, in: DictationLanguages.codes).contains("de"), "поиск языка: \(query)")
+        }
+        equal(DictationLanguages.matching("espanol", in: DictationLanguages.codes), ["es"], "без диакритики")
+        equal(DictationLanguages.matching(" ", in: DictationLanguages.codes), DictationLanguages.codes, "пустой запрос — все языки")
+        equal(DictationLanguages.matching("йцукен", in: DictationLanguages.codes), [])
 
         let decoded = try? JSONDecoder().decode(MostikSettings.self, from: Data("{}".utf8))
         equal(decoded?.learnFromEdits, true, "обучение на правках включено по умолчанию")
