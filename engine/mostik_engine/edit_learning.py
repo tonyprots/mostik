@@ -301,10 +301,14 @@ class LearningStore:
         now = time.time() if now is None else now
         with self._lock:
             data = self._load()
+            before = json.dumps(data, sort_keys=True)
             self._prune(data, now, known)
+            if json.dumps(data, sort_keys=True) != before:
+                self._save(data)
             return self._ready(data)
 
-    def decide(self, heard: str, canonical: str, accept: bool, now: float | None = None) -> list[dict[str, Any]]:
+    def decide(self, heard: str, canonical: str, accept: bool, now: float | None = None,
+               known: set[str] | None = None) -> list[dict[str, Any]]:
         """Принято — пара уходит из ожидания (в словарь её кладёт сервер); отклонено — на 7 дней в отказ."""
         now = time.time() if now is None else now
         key = _key(heard, canonical)
@@ -313,7 +317,7 @@ class LearningStore:
             data["pairs"].pop(key, None)
             if not accept:
                 data["rejected"][key] = now
-            self._prune(data, now)
+            self._prune(data, now, known)
             self._save(data)
             return self._ready(data)
 

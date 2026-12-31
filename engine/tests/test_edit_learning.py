@@ -95,8 +95,15 @@ def test_pair_added_to_glossary_by_hand_leaves_the_store(mostik_home):
     store.observe([verdict], "ru", now=0.0)
     store.observe([verdict], "ru", now=1.0)
     assert store.suggestions(now=2.0, known={"клод→Claude"}) == []
-    store.observe([], "ru", now=3.0, known={"клод→Claude"})
-    assert store.stats()["pending"] == 0
+    assert store.stats()["pending"] == 0, "убрана и с диска"
+
+
+def test_answer_to_one_suggestion_does_not_bring_back_a_known_pair(mostik_home):
+    store = LearningStore()
+    pair, other = judge(EditPair("клод", "Claude")), judge(EditPair("гигам", "GigaAM"))
+    store.observe([pair, other], "ru", now=0.0)
+    store.observe([pair, other], "ru", now=1.0)
+    assert store.decide("гигам", "GigaAM", accept=False, now=2.0, known={"клод→Claude"}) == []
 
 
 def test_rejected_is_not_suggested_for_7_days(mostik_home):

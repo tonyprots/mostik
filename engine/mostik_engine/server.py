@@ -1365,7 +1365,7 @@ class Engine:
         accept = bool(command.get("accept"))
         if accept:
             self.personal.remember(heard, canonical, command.get("language") or None)
-        suggestions = self._learning_store().decide(heard, canonical, accept)
+        suggestions = self._learning_store().decide(heard, canonical, accept, known=self._known_pairs())
         self.reply(command.get("id"), suggestions=suggestions)
 
     def cmd_doubt_reject(self, command: dict) -> None:
