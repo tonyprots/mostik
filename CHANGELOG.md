@@ -3,6 +3,14 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English summary follows each release.
 
+## Не выпущено
+
+### Встречи
+- Окно вопроса о встречах (значок справа от вкладок или ⌘K) сделано заново: одна крупная строка ввода и ответ с источниками под ней. Закрывается щелчком мимо, по Esc и повторным ⌘K.
+- Окно сразу открывается на вопросе. Поиск точной фразы — рядом, переключателем «Найти фразу».
+
+English: The window for asking about your meetings (the icon right of the tabs, or ⌘K) is redesigned: one large input line with the answer and its sources below. Click outside, press Esc or ⌘K again to close it. It opens ready for a question; “Find phrase” switches to exact search.
+
 ## 0.1.18 — 2026-12-31
 
 ### Распознавание

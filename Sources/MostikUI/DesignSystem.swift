@@ -88,6 +88,9 @@ public enum Palette {
     public static let edge = Color.dynamic(0x1A1D1C, 0xFFFFFF, alpha: 0.08, darkAlpha: 0.07)
     public static let edgeStrong = Color.dynamic(0x1A1D1C, 0xFFFFFF, alpha: 0.14, darkAlpha: 0.12)
 
+    /// Затемнение под окном поверх окна: тон чернил, в тёмной теме — чёрный (светлые чернила осветляли бы фон).
+    public static let scrim = Color.dynamic(0x1A1D1C, 0x000000, alpha: 0.18, darkAlpha: 0.45)
+
     /// Единственный акцент — чернильный тил, тональный, не кислотный.
     public static let accent = Color.dynamic(0x2B6B61, 0x7FC6B8)
     public static let accentSoft = Color.dynamic(0x2B6B61, 0x7FC6B8, alpha: 0.10, darkAlpha: 0.16)

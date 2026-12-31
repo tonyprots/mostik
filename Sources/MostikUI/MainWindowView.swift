@@ -41,11 +41,20 @@ public struct MainWindowView: View {
         .frame(minWidth: 900, minHeight: 600)
         .background(Palette.canvas)
         .foregroundStyle(Palette.ink)
+        .accessibilityHidden(model.lookupScope != nil)
+        .overlay {
+            if let scope = model.lookupScope {
+                MeetingLookupOverlay(model: model, scope: scope)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.quick, value: model.lookupScope)
+        // ⌘1…⌘3 и ⌘, работают и при открытом вопросе: окно вопроса уступает вкладке.
+        .onChange(of: model.selectedTab) { _, _ in model.lookupScope = nil }
         .overlay {
             if model.meetingConsentPending {
                 ZStack {
-                    // Затемнение тоном чернил, не чёрным: окно остаётся в своей палитре.
-                    Palette.ink.opacity(0.18)
+                    Palette.scrim
                         .contentShape(Rectangle())
                         .onTapGesture {}
                     MeetingConsentSheet(model: model)
@@ -55,9 +64,6 @@ public struct MainWindowView: View {
         }
         .animation(Motion.spring, value: model.meetingConsentPending)
         .background { keyboardShortcuts }
-        .sheet(item: $model.lookupScope) { scope in
-            MeetingLookupSheet(model: model, scope: scope)
-        }
     }
 
     /// Приложение меню-бара живёт без строки меню, поэтому привычные сочетания окна
@@ -71,7 +77,9 @@ public struct MainWindowView: View {
                 Button("") { model.selectedTab = tab }  // вкладка — сразу, подложка едет сама (шаг 3, п. 14)
                     .keyboardShortcut(key, modifiers: .command)
             }
-            Button("") { NSApp.keyWindow?.performClose(nil) }
+            Button("") {
+                if model.lookupScope != nil { model.lookupScope = nil } else { NSApp.keyWindow?.performClose(nil) }
+            }
                 .keyboardShortcut("w", modifiers: .command)
         }
         .buttonStyle(.plain)
@@ -89,7 +97,7 @@ public struct MainWindowView: View {
         ], selection: $model.selectedTab)
         .frame(maxWidth: .infinity)
         .overlay(alignment: .trailing) {
-            Button { model.lookupScope = .archive } label: {
+            Button { model.lookupScope = model.lookupScope == nil ? .archive : nil } label: {
                 Image(systemName: "text.bubble")
             }
             .buttonStyle(.mostik(.secondary, compact: true))

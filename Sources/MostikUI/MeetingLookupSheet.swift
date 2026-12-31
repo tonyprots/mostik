@@ -54,6 +54,32 @@ public struct MeetingLookupReply: Sendable {
     }
 }
 
+/// Окно вопроса поверх главного: затемнение и карточка у верхнего края, как строка поиска macOS.
+/// Не `.sheet`: системный лист не закрывается щелчком мимо и рисует свои кнопки и отступы.
+/// Закрывают щелчок мимо, Esc, крестик и повторное ⌘K.
+struct MeetingLookupOverlay: View {
+    @ObservedObject var model: AppModel
+    let scope: MeetingLookupScope
+    // Готовое состояние — только для снимков.
+    var demo: (query: String, asking: Bool, reply: MeetingLookupReply?)?
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Palette.scrim
+                .contentShape(Rectangle())
+                .onTapGesture { model.lookupScope = nil }
+                .accessibilityHidden(true)
+            MeetingLookupSheet(model: model, scope: scope, demo: demo)
+                .id(scope.id)
+                .padding(.top, 64)
+                .padding(.bottom, DS.Space.xl)
+                .padding(.horizontal, DS.Space.l)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+    }
+}
+
 struct MeetingLookupSheet: View {
     @ObservedObject var model: AppModel
     let scope: MeetingLookupScope
@@ -64,21 +90,29 @@ struct MeetingLookupSheet: View {
     @State private var saving: UUID?
     @State private var saved: UUID?
     @State private var saveFailed: UUID?
-    /// По архиву: `true` — вопрос с ответом модели («Спросить»), `false` — поиск фразы (⌘K, «Найти»).
+    /// По архиву: `true` — вопрос с ответом модели, `false` — поиск точной фразы на этом Mac.
     /// У встречи всегда вопрос.
     @State private var asking: Bool
     @FocusState private var focused: Bool
+    @Environment(\.mostikSnapshot) private var snapshot
 
     private var archive: Bool { scope == .archive }
 
-    init(model: AppModel, scope: MeetingLookupScope) {
+    init(model: AppModel, scope: MeetingLookupScope,
+         demo: (query: String, asking: Bool, reply: MeetingLookupReply?)? = nil) {
         self.model = model
         self.scope = scope
+        // Открывается вопросом: так подписаны и значок, и поле «Спросить». До Return ничего не уходит.
+        _asking = State(initialValue: demo?.asking ?? true)
+        if let demo {
+            _query = State(initialValue: demo.query)
+            _submitted = State(initialValue: demo.query.isEmpty ? nil : demo.query)
+            _reply = State(initialValue: demo.reply)
+            return
+        }
         // Вопрос из поля «Спросить» — сразу в работу: `.task(id:)` стартует с первым показом.
-        let draft = model.lookupDraft?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let fromAskField = draft.map { !$0.isEmpty && $0.count <= 2000 } ?? false
-        _asking = State(initialValue: scope != .archive || fromAskField)
-        if let draft, fromAskField {
+        if let draft = model.lookupDraft?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !draft.isEmpty, draft.count <= 2000 {
             _query = State(initialValue: draft)
             _submitted = State(initialValue: draft)
             _requestID = State(initialValue: 1)
@@ -86,91 +120,239 @@ struct MeetingLookupSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.Space.m) {
-            HStack {
-                Text(!archive ? L("Вопрос об этой встрече", "Ask about this meeting")
-                     : asking ? L("Вопрос по всем встречам", "Ask about all meetings")
-                              : L("Найти реплику", "Find a transcript passage")).font(.headline)
-                Spacer()
-                Button(L("Закрыть", "Close")) { model.lookupScope = nil }.keyboardShortcut(.cancelAction)
+        VStack(alignment: .leading, spacing: 0) {
+            queryRow
+            Hairline()
+            contextRow
+            if submitted != nil {
+                Hairline()
+                results
             }
-            if case .meeting(let id) = scope, let meeting = model.meetings.first(where: { $0.id == id }) {
-                Text(meeting.title).foregroundStyle(.secondary)
-                Text(AskPolicy.caption(AskPolicy.route(model.settings, localModel: model.localLLMInstalled,
-                                                       sensitive: model.meetingExtras.sensitive.contains(id))))
-                    .font(.caption).foregroundStyle(.secondary)
-            } else if archive {
-                Text(asking ? AskPolicy.caption(AskPolicy.route(model.settings, localModel: model.localLLMInstalled))
-                            : L("Точная фраза по всем встречам, до 25 совпадений. Ищет на этом Mac.",
-                                "The exact phrase across all meetings, up to 25 matches. Searches on this Mac."))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            HStack {
-                TextField(!archive ? L("Что решили о сроке?", "What did we decide about the deadline?")
-                          : asking ? L("Что решили о сроке релиза?", "What did we decide about the release date?")
-                                   : L("Фраза из разговора", "Phrase from a conversation"), text: $query)
-                    .focused($focused)
-                    .onSubmit { submit(asking: asking) }
-                if archive {
-                    Button(L("Найти", "Find")) { submit(asking: false) }
-                        .disabled(!canSubmit)
-                }
-                Button(L("Спросить", "Ask")) { submit(asking: true) }
-                    .disabled(!canSubmit)
-            }
-            if let reply {
-                if let answer = reply.answer { Text(answer).textSelection(.enabled) }
-                if case .meeting(let id) = scope, let note = reply.note,
-                   !model.meetingExtras.sensitive.contains(id) {
-                    HStack {
-                        Button(saved == reply.operation ? L("Сохранено в заметках", "Saved to notes")
-                                                        : L("В заметки", "Add to notes")) {
-                            save(note, meeting: id, operation: reply.operation)
-                        }
-                        .disabled(saving != nil || saved == reply.operation)
-                        if saveFailed == reply.operation {
-                            Text(L("Не удалось сохранить заметку.", "Couldn't save the note."))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                if let message = statusText(reply.status) {
-                    Text(message).foregroundStyle(.secondary)
-                }
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: DS.Space.s) {
-                        ForEach(reply.hits) { hit in
-                            Button { open(hit) } label: {
-                                VStack(alignment: .leading, spacing: DS.Space.xs) {
-                                    Text("[\(hit.number)]  \(Fmt.clock(hit.at))  ·  \(hit.title)").font(.headline)
-                                    Text(hit.text).lineLimit(4)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .help(L("Перейти к реплике и прослушать", "Open and play this passage"))
-                            .keyboardShortcut(hit.number == reply.hits.first?.number ? KeyboardShortcut(.return, modifiers: .command) : nil)
-                        }
-                    }
-                }
-            } else if submitted != nil {
-                ProgressView().controlSize(.small)
-            }
-            Spacer(minLength: 0)
         }
-        .padding(DS.Space.l)
-        .frame(width: 580, height: 410)
-        .onAppear { focused = true; model.lookupDraft = nil }
+        .frame(maxWidth: 640)
+        .background(
+            RoundedRectangle(cornerRadius: DS.Radius.card + 4, style: .continuous)
+                .fill(Palette.surface)
+                .shadow(color: .black.opacity(0.18), radius: 18, y: 10)
+        )
+        .overlay(RoundedRectangle(cornerRadius: DS.Radius.card + 4, style: .continuous).strokeBorder(Palette.edgeStrong))
+        .onExitCommand { model.lookupScope = nil }
+        .onAppear {
+            model.lookupDraft = nil
+            // Следующим тактом: в момент появления поле ещё не в окне и фокус не принимает.
+            Task { @MainActor in focused = true }
+        }
         .onChange(of: query) { _, _ in submitted = nil; reply = nil; requestID += 1 }
         .task(id: requestID) {
-            guard let submitted else { return }
+            guard let submitted, reply == nil, !snapshot else { return }
             let result: MeetingLookupReply
             do { result = try await model.onLookup(submitted, scope, asking) }
             catch { result = MeetingLookupReply(status: "failed") }
             if !Task.isCancelled { reply = result }
         }
     }
+
+    // MARK: Строка вопроса
+
+    private var placeholder: String {
+        if !archive { return L("Спросите об этой встрече", "Ask about this meeting") }
+        return asking ? L("Спросите о своих встречах", "Ask about your meetings")
+                      : L("Фраза из разговора", "Phrase from a conversation")
+    }
+
+    private var queryRow: some View {
+        HStack(spacing: DS.Space.s) {
+            Image(systemName: asking ? "text.bubble" : "magnifyingglass")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Palette.inkTertiary)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            Group {
+                if snapshot {
+                    Text(query.isEmpty ? placeholder : query)
+                        .foregroundStyle(query.isEmpty ? Palette.inkTertiary : Palette.ink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    TextField(placeholder, text: $query)
+                        .textFieldStyle(.plain)
+                        .foregroundStyle(Palette.ink)
+                        .focused($focused)
+                        .onSubmit(submit)
+                        .accessibilityLabel(placeholder)
+                }
+            }
+            .font(.system(size: 17))
+            .lineLimit(1)
+            if !trimmed.isEmpty {
+                Button(action: submit) {
+                    Text(asking ? L("Спросить", "Ask") : L("Найти", "Find"))
+                }
+                .buttonStyle(.mostik(.primary, compact: true))
+                .disabled(!canSubmit)
+            }
+            Button { model.lookupScope = nil } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Palette.inkSecondary)
+                    .frame(width: DS.hit, height: DS.hit)
+            }
+            .buttonStyle(RowButtonStyle(radius: DS.Radius.control))
+            .keyboardShortcut(.cancelAction)
+            .iconHelp(L("Закрыть (Esc)", "Close (Esc)"))
+        }
+        .padding(.leading, DS.Space.m)
+        .padding(.trailing, DS.Space.s)
+        .frame(height: 56)
+    }
+
+    // MARK: Где ищем и кто отвечает
+
+    private var contextRow: some View {
+        HStack(spacing: DS.Space.s) {
+            if archive {
+                Segmented(options: [(true, L("Спросить", "Ask")), (false, L("Найти фразу", "Find phrase"))],
+                          selection: Binding(get: { asking }, set: { switchMode($0) }))
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                if case .meeting(let id) = scope, let meeting = model.meetings.first(where: { $0.id == id }) {
+                    Text(meeting.title).font(TType.bodyStrong).foregroundStyle(Palette.ink).lineLimit(1)
+                }
+                Text(caption)
+                    .font(TType.caption)
+                    .foregroundStyle(Palette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, DS.Space.m)
+        .padding(.vertical, 10)
+    }
+
+    private var route: AskRoute {
+        if case .meeting(let id) = scope {
+            return AskPolicy.route(model.settings, localModel: model.localLLMInstalled,
+                                   sensitive: model.meetingExtras.sensitive.contains(id))
+        }
+        return AskPolicy.route(model.settings, localModel: model.localLLMInstalled)
+    }
+
+    private var caption: String {
+        asking ? AskPolicy.caption(route)
+               : L("Точное совпадение во всех встречах, до 25 реплик. Ищет на этом Mac.",
+                   "Exact match across all meetings, up to 25 passages. Searches on this Mac.")
+    }
+
+    // MARK: Ответ и реплики
+
+    @ViewBuilder private var results: some View {
+        if let reply {
+            if snapshot {
+                resultsContent(reply)
+            } else {
+                // Короткий ответ — карточка по содержимому, длинный — прокрутка до низа окна.
+                ViewThatFits(in: .vertical) {
+                    resultsContent(reply)
+                    ScrollView { resultsContent(reply) }
+                }
+            }
+        } else {
+            HStack(spacing: DS.Space.xs) {
+                ProgressView().controlSize(.small)
+                Text(asking ? L("Ищу ответ во встречах…", "Looking through your meetings…") : L("Ищу фразу…", "Searching…"))
+                    .font(TType.body)
+                    .foregroundStyle(Palette.inkSecondary)
+            }
+            .padding(DS.Space.m)
+        }
+    }
+
+    private func resultsContent(_ reply: MeetingLookupReply) -> some View {
+        VStack(alignment: .leading, spacing: DS.Space.m) {
+            if reply.answer != nil || statusText(reply.status) != nil { answerBlock(reply) }
+            if !reply.hits.isEmpty {
+                VStack(alignment: .leading, spacing: DS.Space.xxs) {
+                    GroupLabel(text: reply.answer != nil ? L("Источники", "Sources") : L("Реплики", "Passages"),
+                               trailing: "\(reply.hits.count)")
+                        .padding(.horizontal, DS.Space.xs)
+                    ForEach(reply.hits) { hit in
+                        hitRow(hit, first: hit.number == reply.hits.first?.number)
+                    }
+                }
+                .padding(.horizontal, DS.Space.xs)
+            }
+        }
+        .padding(.vertical, DS.Space.m)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func answerBlock(_ reply: MeetingLookupReply) -> some View {
+        VStack(alignment: .leading, spacing: DS.Space.s) {
+            if let answer = reply.answer {
+                Text(answer)
+                    .font(TType.reading)
+                    .lineSpacing(3)
+                    .foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .selectableText(!snapshot)
+            }
+            if case .meeting(let id) = scope, let note = reply.note,
+               !model.meetingExtras.sensitive.contains(id) {
+                HStack(spacing: DS.Space.s) {
+                    Button(saved == reply.operation ? L("Сохранено в заметках", "Saved to notes")
+                                                    : L("В заметки", "Add to notes")) {
+                        save(note, meeting: id, operation: reply.operation)
+                    }
+                    .buttonStyle(.mostik(.secondary, compact: true))
+                    .disabled(saving != nil || saved == reply.operation)
+                    if saveFailed == reply.operation {
+                        Text(L("Не удалось сохранить заметку.", "Couldn't save the note."))
+                            .font(TType.callout)
+                            .foregroundStyle(Palette.record)
+                    }
+                }
+            }
+            if let message = statusText(reply.status) {
+                Text(message)
+                    .font(TType.body)
+                    .foregroundStyle(Palette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, DS.Space.m)
+    }
+
+    private func hitRow(_ hit: MeetingLookupHit, first: Bool) -> some View {
+        Button { open(hit) } label: {
+            HStack(alignment: .firstTextBaseline, spacing: DS.Space.xs) {
+                Text("\(hit.number)")
+                    .font(TType.figure(11))
+                    .foregroundStyle(Palette.accent)
+                    .frame(minWidth: 20, minHeight: 18)
+                    .background(Palette.accentSoft, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(hit.title).font(TType.bodyStrong).foregroundStyle(Palette.ink).lineLimit(1)
+                        Text(Fmt.clock(hit.at)).font(TType.figure(11, .regular)).foregroundStyle(Palette.inkSecondary)
+                        Spacer(minLength: 0)
+                        if first { Text("⌘↩").font(TType.caption).foregroundStyle(Palette.inkTertiary) }
+                    }
+                    Text(hit.text)
+                        .font(TType.callout)
+                        .foregroundStyle(Palette.inkSecondary)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(DS.Space.xs)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(RowButtonStyle())
+        .help(L("Перейти к реплике и прослушать", "Open and play this passage"))
+        .keyboardShortcut(first ? KeyboardShortcut(.return, modifiers: .command) : nil)
+    }
+
+    // MARK: Действия
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -191,11 +373,22 @@ struct MeetingLookupSheet: View {
 
     private var canSubmit: Bool { !trimmed.isEmpty && trimmed.count <= 2000 && (submitted == nil || reply != nil) }
 
-    private func submit(asking ask: Bool) {
+    private func submit() {
         guard canSubmit else { return }
-        asking = ask || !archive
         reply = nil
         submitted = trimmed
+        requestID += 1
+    }
+
+    /// Смена режима повторяет уже заданный вопрос. Исключение — ответ облака: сначала человек видит
+    /// под полем, что уйдёт, и сам нажимает Return.
+    private func switchMode(_ ask: Bool) {
+        guard ask != asking else { return }
+        asking = ask
+        focused = true
+        guard submitted != nil else { return }
+        reply = nil
+        if ask, case .cloud = route { submitted = nil }
         requestID += 1
     }
 
