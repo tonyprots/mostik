@@ -78,11 +78,13 @@ struct SettingsIndex {
             Item(id: "agentHint", pane: .agents, title: L("Ближайшая встреча — агенту на старте", "Your next meeting, to the agent at start"), keywords: "hook calendar календарь рабочие часы выходные участники attendees", reveal: "more"),
             Item(id: "mostikCommand", pane: .agents, title: L("Команда mostik в терминале", "The mostik command in a terminal"), keywords: "cli json spec", reveal: "more"),
             // Приватность и данные
+            Item(id: "sendNothing", pane: .privacy, title: L("Ничего не отправлять", "Send nothing"), keywords: "privacy offline cloud облако офлайн приватность агенты пауза"),
             Item(id: "privacyLedger", pane: .privacy, title: L("Что уходит с этого Mac", "What leaves this Mac"), keywords: "privacy cloud облако приватность"),
             Item(id: "retentionDays", pane: .privacy, title: L("Хранить историю", "Keep history"), keywords: "history история дни"),
             Item(id: "keepAudio", pane: .privacy, title: L("Сохранять звук диктовок", "Keep dictation audio"), keywords: "audio звук запись"),
             Item(id: "meetingAudio", pane: .privacy, title: L("Звук встреч", "Meeting audio"), keywords: "trash корзина audio только текст text only"),
             Item(id: "meetingAudioStorage", pane: .privacy, title: L("Формат звука встреч", "Meeting audio format"), keywords: "хранение storage flac opus wav сжать compress место disk space архив"),
+            Item(id: "meetingDays", pane: .privacy, title: L("Срок хранения встреч", "Keep meetings for"), keywords: "retention delete удалять корзина trash звук audio дни"),
             Item(id: "permissions", pane: .privacy, title: L("Доступ: микрофон, универсальный доступ, звук собеседников, запись экрана", "Access: microphone, accessibility, other side’s audio, screen recording"), keywords: "permissions разрешения tcc"),
             Item(id: "updateFeed", pane: .privacy, title: L("Проверка обновлений", "Update checks"), keywords: "updates sparkle обновления проверять github"),
             Item(id: "verify", pane: .privacy, title: L("Второе распознавание терминов", "Second pass for terms"), keywords: "verify double-check перепроверка проверка второй движок", reveal: adv),

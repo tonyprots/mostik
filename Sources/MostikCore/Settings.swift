@@ -75,7 +75,16 @@ public struct MostikSettings: Codable, Equatable, Sendable {
     /// Двойное нажатие клавиши диктовки — запись без удержания (D1).
     public var handsFreeDoubleTap: Bool = true
     /// Причёсывание текста (D3, D4, G7): бэкенд, стиль, согласие на облако, политика по приложениям.
-    public var polish: PolishSettings = PolishSettings()
+    public var polish: PolishSettings = PolishSettings() {
+        didSet { if polish.sealed != sendNothing { polish.sealed = sendNothing } }
+    }
+    /// «Ничего не отправлять»: закрывает облако, агентов, онлайн-календари и команду после встречи разом.
+    /// Согласия и выбор моделей не трогает — выключили, и всё работает как раньше. Движок, курьер, `mostik` и
+    /// MCP читают это же поле из `settings.json` (`privacy.nothing_leaves`).
+    public var sendNothing: Bool = false { didSet { polish.sealed = sendNothing } }
+    /// Сколько дней хранить звук встречи и встречу целиком (`MeetingRetention`); nil — всегда.
+    public var meetingAudioDays: Int? = nil
+    public var meetingDays: Int? = nil
     /// Голосовая правка выделенного (D5): зажать правый ⌘ и сказать команду. Нужен бэкенд LLM.
     public var voiceEdit: Bool = false
     /// Согласие отдавать расшифровки встреч и источники бэкенду LLM (M5–M8). Для облачного
@@ -197,6 +206,10 @@ public struct MostikSettings: Codable, Equatable, Sendable {
         meetingAutoStop = (try? c.decodeIfPresent(Bool.self, forKey: .meetingAutoStop)) ?? d.meetingAutoStop
         meetingReminder = (try? c.decodeIfPresent(Bool.self, forKey: .meetingReminder)) ?? d.meetingReminder
         meetingReminderMinutes = min(max((try? c.decodeIfPresent(Int.self, forKey: .meetingReminderMinutes)) ?? d.meetingReminderMinutes, 1), 30)
+        sendNothing = (try? c.decodeIfPresent(Bool.self, forKey: .sendNothing)) ?? d.sendNothing
+        polish.sealed = sendNothing
+        meetingAudioDays = MeetingRetention.period(try? c.decodeIfPresent(Int.self, forKey: .meetingAudioDays))
+        meetingDays = MeetingRetention.period(try? c.decodeIfPresent(Int.self, forKey: .meetingDays))
         trashAudioAfterSummary = (try? c.decodeIfPresent(Bool.self, forKey: .trashAudioAfterSummary)) ?? d.trashAudioAfterSummary
         meetingAudioStorage = MeetingAudioFormat.setting(try? c.decodeIfPresent(String.self, forKey: .meetingAudioStorage)).rawValue
         meetingNotes = (try? c.decodeIfPresent(MeetingNotesSettings.self, forKey: .meetingNotes)) ?? d.meetingNotes

@@ -19,6 +19,7 @@ import sys
 from typing import Any, Sequence
 
 from . import agent_api as api
+from . import privacy
 
 
 class UsageError(Exception):
@@ -204,7 +205,7 @@ def hook_session_start(stdin: Any, stdout: Any) -> int:
     except (OSError, ValueError):
         payload = {}
     payload = payload if isinstance(payload, dict) else {}
-    if payload.get("source") not in (None, "startup"):
+    if payload.get("source") not in (None, "startup") or privacy.nothing_leaves():
         return 0
     try:
         context = api.session_context(payload.get("cwd"))
@@ -238,6 +239,9 @@ def main(argv: Sequence[str] | None = None, stdin: Any = None, stdout: Any = Non
     name = " ".join(filter(None, [args.command, getattr(args, "action", None)]))
     code = 0
     try:
+        # Кто читает вывод `mostik`, отсюда не видно: агент или человек. Поэтому на паузе всё, кроме справки.
+        if args.command != "spec" and privacy.nothing_leaves():
+            raise api.store.MeetingError("nothing_leaves", privacy.AGENTS_PAUSED, privacy.AGENTS_PAUSED_FIX)
         out = envelope_ok(name, dispatch(args, stdin))
     except UsageError as error:
         out, code = envelope_error(name, "bad_request", str(error), "mostik spec"), 2

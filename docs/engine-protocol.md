@@ -45,7 +45,7 @@
 
    Движок применяет снимок в потоке stdin, то есть раньше любой следующей строки, и сразу отвечает `{"id": 1, "ok": true, "version": "…", "protocol": 1}` — без опроса бэкендов причёсывания. Следом идут команды, придержанные, пока процесса не было (например, `meeting` из очереди после перезапуска): они уже видят голосовую память и скрытые термины.
 
-2. Приложение шлёт обычный `hello` (`protocol`, `polish_cli`) и ждёт полный ответ: `version`, `protocol`, `python`, `models` (какие модели есть в кэше), `verifier_enabled`, `polish` (состояние бэкендов), `home`, `diarization`. Этот ответ движок собирает в своём потоке: опрос `claude auth status` стоит секунды.
+2. Приложение шлёт обычный `hello` (`protocol`, `polish_cli`) и ждёт полный ответ: `version`, `protocol`, `python`, `models` (какие модели есть в кэше), `verifier_enabled`, `polish` (состояние бэкендов), `home`, `diarization`, `network_blocked` (macOS закрыла движку сеть, и движок это проверил: `network_ban.active()`). Этот ответ движок собирает в своём потоке: опрос `claude auth status` стоит секунды.
 
 3. Дальше — `warmup`, `power`, словари, календарь, `hidden_terms`, источники, `meetings_migrate`, `voices_config` (`AppController.handshake`).
 

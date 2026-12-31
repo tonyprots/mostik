@@ -251,4 +251,4 @@ transcriber и сам репозиторий; `env -i HOME=<пустая пап�
   действуют, как прежде.
 - Подпись вложенного кода — ad-hoc. Для нотаризации `release.sh` переподписывает бандл
   Developer ID с hardened runtime; для Python может понадобиться entitlement
-  `com.apple.security.cs.disable-library-validation`. Ещё не проверено: нет сертификата.
+  `com.apple.security.cs.disable-library-validation`. С самоподписанным сертификатом hardened runtime включён с этим entitlement (`scripts/sign-app.sh`); с Developer ID ещё не проверено: нет сертификата.

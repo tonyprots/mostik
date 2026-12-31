@@ -5,8 +5,10 @@
 #   SIGN_MODE=self-signed SIGN_IDENTITY=<SHA-1 сертификата> [SIGN_KEYCHAIN=<связка>] scripts/sign-app.sh <Mostik.app>
 # self-signed — стабильный самоподписанный сертификат (docs/release.md): требование подписи
 # `identifier "app.mostik.mac" and certificate leaf = H"<SHA-1>"` не меняется между сборками, и разрешения
-# macOS переживают обновление. Без hardened runtime: проверка библиотек сравнивает Team ID, а его у
-# самоподписанного сертификата нет — Sparkle.framework и Python не загрузились бы. Без метки времени.
+# macOS переживают обновление. С hardened runtime: `DYLD_INSERT_LIBRARIES`, отладчик и запись в исполняемую
+# память чужим процессам закрыты. Одна его проверка самоподписанной сборке не подходит: проверка библиотек
+# сравнивает Team ID, а его у такого сертификата нет, и Sparkle.framework не загрузился бы. Поэтому только в
+# этом режиме приложению добавляется `disable-library-validation`; с Developer ID его нет. Без метки времени.
 # Порядок: отдельные Mach-O (встроенный Python, .so, .dylib, Autoupdate Sparkle) → вложенные бандлы
 # от самых глубоких (XPC Sparkle, Updater.app, Sparkle.framework) → само приложение с entitlements.
 set -euo pipefail
@@ -22,7 +24,12 @@ case "$MODE" in
   self-signed)
     IDENTITY="${SIGN_IDENTITY:?SIGN_IDENTITY (SHA-1 сертификата) не задан}"
     [[ "$IDENTITY" =~ ^[0-9A-F]{40}$ ]] || { echo "sign-app: SIGN_IDENTITY — 40 шестнадцатеричных знаков SHA-1 в верхнем регистре" >&2; exit 1; }
-    SIGN_OPTS=(--timestamp=none)
+    SIGN_OPTS=(--options runtime --timestamp=none)
+    SELF_ENT="$(mktemp /tmp/mostik-entitlements.XXXXXX)"
+    trap 'rm -f "$SELF_ENT"' EXIT
+    cp "$APP_ENT" "$SELF_ENT"
+    /usr/libexec/PlistBuddy -c "Add :com.apple.security.cs.disable-library-validation bool true" "$SELF_ENT"
+    APP_ENT="$SELF_ENT"
     [ -z "${SIGN_KEYCHAIN:-}" ] || SIGN_OPTS+=(--keychain "$SIGN_KEYCHAIN") ;;
   adhoc)
     IDENTITY="-"

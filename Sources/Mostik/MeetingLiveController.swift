@@ -55,6 +55,8 @@ final class MeetingLiveController {
         return storage
     }()
 
+    func folderInUse(_ folder: URL) -> Bool { audioStorage.inUse(folder) }
+
     private lazy var hotkey = MeetingHotkey { [weak self] in self?.hotkeyPressed() }
     private let player = MeetingSnippetPlayer()
     /// Проигрыватель встречи целиком (п. 1 разбора GZ Whisper); с прослушиванием реплики не звучит одновременно.

@@ -39,10 +39,11 @@ import threading
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Any, Callable, Iterable
 
 from . import crash_report
 from . import languages
+from . import network_ban
 from . import speech_rules
 
 BACKENDS = ("off", "claude", "mlx")
@@ -959,7 +960,8 @@ def api_reachable(env: dict, codex: bool = False, timeout: float = PROBE_TIMEOUT
         at, up = cached
         if now - at < (PROBE_TTL_UP_S if up else PROBE_TTL_DOWN_S):
             return up
-    up = _connects(*endpoint, timeout)
+    courier = network_ban.courier()
+    up = courier.reachable(codex, timeout) if courier else _connects(*endpoint, timeout)
     with _PROBES_LOCK:
         _PROBES[endpoint] = (time.monotonic(), up)
     return up
@@ -1033,15 +1035,28 @@ def kill_all() -> None:
         _kill_group(pid)
 
 
+def _start(command: list[str], cwd: str, env: dict | None) -> Any:
+    """Процесс `claude`/`codex` в своей группе. Движку сеть закрыта (`network_ban`) — его поднимает курьер,
+    в своём пустом cwd и со своим окружением (тем же, `ClaudeCliBackend.environment`)."""
+    courier = network_ban.courier()
+    if courier:
+        return courier.popen(command)
+    return subprocess.Popen(command, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, start_new_session=True)
+
+
+def _release(process: Any) -> None:
+    """Процесс у курьера: вернуть ему место. Обычному `Popen` не нужно."""
+    if hasattr(process, "close"):
+        process.close()
+
+
 def run_isolated(command: list[str], stdin_text: str, timeout: float, env: dict | None = None) -> str:
     """Процесс в своей группе и в пустом временном cwd; по таймауту — SIGKILL всей группе."""
     with tempfile.TemporaryDirectory(prefix="mostik-polish-") as cwd:
         try:
-            process = subprocess.Popen(
-                command, cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, start_new_session=True,
-            )
-        except OSError as error:
+            process = _start(command, cwd, env)
+        except (OSError, subprocess.TimeoutExpired) as error:
             raise PolishUnavailable(f"не запускается {command[0]}: {error}") from error
         with _ACTIVE_LOCK:
             _ACTIVE.add(process.pid)
@@ -1060,6 +1075,7 @@ def run_isolated(command: list[str], stdin_text: str, timeout: float, env: dict 
         finally:
             # Внуки (если были) не должны пережить вызов и в обычном случае.
             _kill_group(process.pid)
+            _release(process)
             with _ACTIVE_LOCK:
                 _ACTIVE.discard(process.pid)
             if token is not None:
@@ -1175,9 +1191,18 @@ class ClaudeCliBackend(PolishBackend):
     def logged_in(self, path: str) -> bool | None:
         """`claude auth status` → `loggedIn`; None — не удалось узнать (старый CLI, таймаут): не мешаем."""
         try:
-            done = subprocess.run([path, "auth", "status"], capture_output=True, timeout=10,
-                                  env=self.environment(), stdin=subprocess.DEVNULL)
-            value = json.loads(done.stdout.decode("utf-8", "replace") or "{}").get("loggedIn")
+            command = [path, "auth", "status"]
+            courier = network_ban.courier()
+            if courier:
+                process = courier.popen(command)
+                try:
+                    out, _ = process.communicate(timeout=10)
+                finally:
+                    process.close()
+            else:
+                out = subprocess.run(command, capture_output=True, timeout=10,
+                                     env=self.environment(), stdin=subprocess.DEVNULL).stdout
+            value = json.loads(out.decode("utf-8", "replace") or "{}").get("loggedIn")
         except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
             return None
         return value if isinstance(value, bool) else None
@@ -1300,11 +1325,8 @@ class ClaudeStream(PolishStream):
         try:
             cwd = tempfile.TemporaryDirectory(prefix="mostik-polish-")
             try:
-                process = subprocess.Popen(
-                    self._command, cwd=cwd.name, env=self.backend.environment(), stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
-                )
-            except OSError:
+                process = _start(self._command, cwd.name, self.backend.environment())
+            except (OSError, subprocess.TimeoutExpired):
                 cwd.cleanup()
                 return
             with _ACTIVE_LOCK:

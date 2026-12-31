@@ -231,6 +231,7 @@ public struct MenuBarContentView: View {
     }
 
     private func polishNote(_ backend: PolishBackend, on: Bool) -> String {
+        if on, backend.isCloud, model.settings.sendNothing { return L("не отправляется", "paused") }
         if polishNeedsAttention(backend, on: on) { return L("нет входа", "signed out") }
         switch backend {
         case .claude: return model.polishCLIUsing == "codex" ? "Codex" : "Claude"
@@ -240,7 +241,7 @@ public struct MenuBarContentView: View {
     }
 
     private func polishNeedsAttention(_ backend: PolishBackend, on: Bool) -> Bool {
-        on && backend == .claude && model.polishReasons["claude"] == "login"
+        on && backend == .claude && !model.settings.sendNothing && model.polishReasons["claude"] == "login"
     }
 
     // MARK: Встреча

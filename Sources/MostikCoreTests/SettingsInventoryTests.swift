@@ -107,6 +107,9 @@ enum SettingsInventory {
         e("Команда mostik", "agents", "cliRow", "AgentToolsModel.swift", via: "AgentToolsSection(model: model, part: .more)"),
         // Приватность и данные
         e("Что уходит с этого Mac", "privacy", "PrivacyLedger"),
+        e("Ничего не отправлять", "privacy", "s.sendNothing = on", "PrivacySettingsViews.swift", via: "SendNothingSection"),
+        e("Срок хранения звука встреч", "privacy", "menu(.audio", "PrivacySettingsViews.swift", via: "MeetingKeepRows"),
+        e("Срок хранения встреч", "privacy", "menu(.meeting", "PrivacySettingsViews.swift", via: "MeetingKeepRows"),
         e("Хранить историю", "privacy", "retentionDays"),
         e("Хранить звук диктовок", "privacy", "keepAudio"),
         e("Звук встреч: в Корзину", "privacy", "s.trashAudioAfterSummary =", "MeetingSettingsSection.swift", via: "MeetingAudioRow"),

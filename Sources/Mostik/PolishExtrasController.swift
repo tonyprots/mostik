@@ -101,7 +101,7 @@ final class PolishExtrasController {
                     ?? Self.styleName(next.style)
                 notice(ru ? "Стиль: \(name)" : "Style: \(name)",
                        model.settings.polish.effectiveBackend == .off
-                        ? (ru ? "Причёсывание выключено в Настройках" : "Polishing is off in Settings")
+                        ? (paused ?? (ru ? "Причёсывание выключено в Настройках" : "Polishing is off in Settings"))
                         : (ru ? "⌃⌘Y — следующий" : "⌃⌘Y — next"))
             }
         case .translateNext, .taskNext:
@@ -111,7 +111,7 @@ final class PolishExtrasController {
             guard model.settings.polish.effectiveBackend != .off else {
                 extras.pendingMode = nil
                 notice(ru ? "Причёсывание выключено" : "Polishing is off",
-                       ru ? "Включите его в Настройках → Текст: перевод и задачу делает модель" : "Turn it on in Settings → Text — the model does this")
+                       paused ?? (ru ? "Включите его в Настройках → Текст: перевод и задачу делает модель" : "Turn it on in Settings → Text — the model does this"))
                 return
             }
             switch extras.pendingMode {
@@ -122,6 +122,13 @@ final class PolishExtrasController {
         default:
             break
         }
+    }
+
+    /// Облако выбрано, но стоит на паузе: причина не в причёсывании, а в «Ничего не отправлять».
+    private var paused: String? {
+        let polish = model.settings.polish
+        guard polish.sealed, polish.effectiveBackend != polish.consentedBackend else { return nil }
+        return UIText.pick("Включено «Ничего не отправлять»", "“Send nothing” is on")
     }
 
     static func styleName(_ style: PolishStyle) -> String {

@@ -42,7 +42,8 @@ final class CalendarAccountsController {
     }
 
     func settingsChanged(old: MostikSettings, new: MostikSettings) {
-        guard old.calendarAccounts != new.calendarAccounts || old.calendarEnabled != new.calendarEnabled else { return }
+        guard old.calendarAccounts != new.calendarAccounts || old.calendarEnabled != new.calendarEnabled
+            || old.sendNothing != new.sendNothing else { return }
         apply(new)
     }
 

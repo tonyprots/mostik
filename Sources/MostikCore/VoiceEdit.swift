@@ -12,6 +12,8 @@ public enum VoiceEditBlocker: String, Equatable, Sendable {
     case noBackend
     /// Выбран `claude`, но согласия на облако нет.
     case noConsent
+    /// Включено «Ничего не отправлять», а выбрано облако.
+    case nothingLeaves
 }
 
 public enum VoiceEditAvailability: Equatable, Sendable {
@@ -31,7 +33,9 @@ extension MostikSettings {
         guard voiceEdit else { return .blocked(.disabled) }
         switch polish.backend {
         case .off: return .blocked(.noBackend)
-        case .claude: return polish.cloudConsent ? .ready(.claude) : .blocked(.noConsent)
+        case .claude:
+            guard polish.cloudConsent else { return .blocked(.noConsent) }
+            return sendNothing ? .blocked(.nothingLeaves) : .ready(.claude)
         case .mlx: return .ready(.mlx)
         }
     }

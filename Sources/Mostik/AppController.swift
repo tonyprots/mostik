@@ -195,6 +195,9 @@ final class AppController {
     private var meetingImport: MeetingImportController!
     /// Вопросы, подсказки и кадры окна звонка по ходу встречи (M19, M9, W26) — `MeetingAssistController.swift`.
     private var meetingAssist: MeetingAssistController!
+    private var meetingRetention: MeetingRetentionController!
+    /// Сроки встреч проверяются при первом списке после запуска, дальше — раз в час.
+    private var retentionSwept = false
     /// Лента предложений и тихие подсказки (G3+).
     private var proposals: ProposalsController!
     /// Голосовые команды-намерения: ⌃⌘K, карточка, черновики (D6) — `VoiceIntentController.swift`.
@@ -310,6 +313,18 @@ final class AppController {
         meetingLive.hooksFinished = { [weak self] folder in await self?.meetingFolders.hooksFinished(folder) }
         meetingLive.recordingClock = { [weak self] in self?.meetingClock?.elapsed(at: Date().timeIntervalSince1970) ?? 0 }
         meetingLive.showMainWindow = { [weak self] in self?.windows.showMain() }
+        meetingRetention = MeetingRetentionController(model: model)
+        meetingRetention.inUse = { [weak self] item in
+            guard let self else { return true }
+            switch item.state {
+            case .done, .failed: break
+            default: return true
+            }
+            return item.id == self.recordingMeeting?.id || self.meetingPipeline.contains(item.id)
+                || self.meetingLive.folderInUse(item.folder)
+        }
+        meetingRetention.trashAudio = { [weak self] in self?.meetingFolders.trashAudio($0.id, folder: $0.folder) }
+        meetingRetention.trashMeetings = { [weak self] in self?.trashMeetings($0) }
         meetingAssist = MeetingAssistController(model: model, engine: { [unowned self] in self.engine })
         proposals = ProposalsController(model: model, paths: paths, engine: { [unowned self] in self.engine })
         proposals.notice = { [weak self] title, detail in self?.delivery.notice(title, detail) }
@@ -414,7 +429,10 @@ final class AppController {
         startEngine()
 
         pruneTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.prune() }
+            MainActor.assumeIsolated {
+                self?.prune()
+                self?.meetingRetention.sweep()
+            }
         }
         // Календарь движку — раз в час (S1); на старте он уходит после рукопожатия.
         calendarTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
@@ -645,6 +663,7 @@ final class AppController {
                 missing = models.filter { $0.value.boolValue == false }.map(\.key).sorted()
                 upkeep.missingModels = missing
             }
+            model.engineNetworkBlocked = hello["network_blocked"]?.boolValue
             if case .object(let diarization)? = hello["diarization"] {
                 upkeep.diarizationAvailable = diarization["available"]?.boolValue
             }
@@ -2011,6 +2030,11 @@ final class AppController {
         model.settings = new
         // Шаг 2, п. 10: JSON — один раз после паузы в 400 мс, а не на каждую клавишу.
         scheduleSettingsSave(new)
+        if new.sendNothing != old.sendNothing {
+            // Курьер движка, `mostik` и MCP читают это поле из файла: пишем сразу, без паузы на набор.
+            flushSettingsSave()
+            AppLog.shared.event("privacy", "send nothing: \(new.sendNothing ? "on" : "off")")
+        }
         hotkeys.holdKey = new.holdKey
         hotkeys.toggleEnabled = new.toggleShortcutEnabled
         machine.doubleTapEnabled = new.handsFreeDoubleTap
@@ -2110,6 +2134,13 @@ final class AppController {
     private func refreshInputDevices() {
         model.inputDevices = AudioInputs.list().map { InputDevice(id: $0.id, uid: $0.uid, name: $0.name) }
         model.inputDeviceID = AudioInputs.systemDefaultID()
+    }
+
+    private func refreshFileVault() {
+        Task {
+            let on = await Task.detached(priority: .utility) { DoctorProbe.fileVaultOn() }.value
+            if model.fileVaultOn != on { model.fileVaultOn = on }
+        }
     }
 
     private func refreshPermissions() {
@@ -2846,17 +2877,25 @@ final class AppController {
     /// Удаление встречи: папка целиком в Корзину — вернуть можно оттуда; идущую запись не трогаем.
     private func deleteMeeting(_ meeting: AppModel.MeetingItem) {
         guard meeting.state != .recording, meeting.id != recordingMeeting?.id else { return }
-        do {
-            try FileManager.default.trashItem(at: meeting.folder, resultingItemURL: nil)
-            model.meetings.removeAll { $0.id == meeting.id }
-            transcriptReads[meeting.id] = nil
-            model.meetingTranscripts[meeting.id] = nil
-            // Скан, который уже увидел папку в каталоге, не должен возвращать её после удаления.
-            loadMeetings()
-            AppLog.shared.event("meeting", "moved to Trash")
-        } catch {
-            AppLog.shared.event("meeting", "delete failed: \(error.localizedDescription)")
+        trashMeetings([meeting])
+    }
+
+    private func trashMeetings(_ meetings: [AppModel.MeetingItem]) {
+        var moved = 0
+        for meeting in meetings {
+            do {
+                try FileManager.default.trashItem(at: meeting.folder, resultingItemURL: nil)
+                model.meetings.removeAll { $0.id == meeting.id }
+                transcriptReads[meeting.id] = nil
+                model.meetingTranscripts[meeting.id] = nil
+                moved += 1
+                AppLog.shared.event("meeting", "moved to Trash")
+            } catch {
+                AppLog.shared.event("meeting", "delete failed: \(error.localizedDescription)")
+            }
         }
+        // Скан, который уже увидел папку в каталоге, не должен возвращать её после удаления.
+        if moved > 0 { loadMeetings() }
     }
 
     /// Список встреч с диска: папка = встреча, `transcript.md` = готово.
@@ -2877,6 +2916,10 @@ final class AppController {
                 self.model.meetings = MeetingListMerge.merge(scanned: items, current: self.model.meetings, id: \.id) {
                     $0.id == recording || queued.contains($0.id) || states[$0.id] != $0.state
                 }.sorted { $0.startedAt > $1.startedAt }
+                if !self.retentionSwept {
+                    self.retentionSwept = true
+                    self.meetingRetention.sweep()
+                }
             }
         }
     }
@@ -3080,7 +3123,7 @@ final class AppController {
         model.onStopMeeting = { [weak self] in MenuBarPanel.dismiss(); self?.stopMeeting() }
         model.onRetranscribe = { [weak self] entry in MenuBarPanel.dismiss(); self?.retranscribe(entry) }
         model.onDeleteEntry = { [weak self] entry in self?.deleteEntry(entry) }
-        model.onCopy = { [weak self] text in self?.paster.write(text) }
+        model.onCopy = { [weak self] text in self?.paster.write(text, everywhere: true) }
         model.onCopyCancelled = { [weak self] id in self?.copyCancelled(id) }
         // «Вставить» — в поле, где работали до Mostik; «Восстановить в историю» — у отменённой (решение 6).
         model.onPasteEntry = { [weak self] entry in Task { await self?.delivery.pasteEntry(entry) } }
@@ -3176,7 +3219,9 @@ final class AppController {
             self?.refreshInputDevices()
             self?.windows.showMain()
         }
+        model.onOpenFileVault = { DoctorProbe.openFileVaultSettings() }
         model.onSettingsShown = { [weak self] in
+            self?.refreshFileVault()
             self?.refreshPermissions()
             self?.refreshInputDevices()
         }

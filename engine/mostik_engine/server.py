@@ -32,11 +32,13 @@ from typing import Any, Callable, TextIO
 from . import crash_report
 from . import __version__
 from . import calendar_terms
+from . import courier as courier_process
 from . import engine_protocol
 from . import languages
 from . import meeting_cancel
 from . import memory_policy
 from . import model_store
+from . import network_ban
 from . import polish as polish_mod
 from . import privacy
 from . import sources as sources_mod
@@ -642,6 +644,7 @@ class Engine:
                 polish={name: backend.status() for name, backend in self.polishers.items()},
                 home=str(self.personal.path.parent),
                 diarization=diarization_status(),
+                network_blocked=network_ban.active(),
             )
 
         threading.Thread(target=crash_report.answered(self, command_id, job), name="mostik-hello", daemon=True).start()
@@ -746,7 +749,9 @@ class Engine:
         if base_url is not None and not (isinstance(base_url, str) and base_url.startswith(("https://", "http://"))):
             self.error("internal", f"base_url {base_url!r}: ожидается http(s)-адрес", command_id=command_id)
             return
-        downloader = model_store.Downloader(base_url=base_url)
+        courier = network_ban.courier()  # движку сеть закрыта — качает курьер, теми же правилами
+        downloader = (courier_process.RemoteDownloader(courier, base_url) if courier
+                      else model_store.Downloader(base_url=base_url))
         self._downloader = downloader
 
         def progress(event: dict) -> None:

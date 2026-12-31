@@ -184,7 +184,7 @@ struct OnboardingModelStep: View {
             VStack(alignment: .leading, spacing: DS.Space.s) {
                 row(L("Диктовка", "Dictation")) {
                     Segmented(options: [(PolishBackend.off, L("Выкл", "Off")), (.mlx, L("На этом Mac", "On this Mac")), (.claude, "Claude/Codex")],
-                              selection: Binding(get: { model.settings.polish.effectiveBackend }, set: { setDictation($0) }))
+                              selection: Binding(get: { model.settings.polish.consentedBackend }, set: { setDictation($0) }))
                 }
                 row(L("Встречи", "Meetings")) {
                     Segmented(options: [(PolishBackend.off, L("Выкл", "Off")), (.mlx, L("На этом Mac", "On this Mac")), (.claude, "Claude/Codex")],
@@ -244,14 +244,14 @@ struct OnboardingModelStep: View {
         let meetings = s.meetingEffectiveBackend
         s.polish.backend = backend
         if backend == .claude { s.polish.cloudConsent = true }
-        s.meetingBackend = meetings == s.polish.effectiveBackend ? nil : meetings
+        s.meetingBackend = meetings == s.polish.consentedBackend ? nil : meetings
         model.onUpdateSettings(s)
         if backend == .mlx { downloadIfNeeded() }
     }
 
     private func setMeetings(_ backend: PolishBackend) {
         var s = model.settings
-        s.meetingBackend = backend == s.polish.effectiveBackend ? nil : backend
+        s.meetingBackend = backend == s.polish.consentedBackend ? nil : backend
         if backend != .off { s.grantMeetingAI() }
         model.onUpdateSettings(s)
         if backend == .mlx { downloadIfNeeded() }
@@ -269,7 +269,7 @@ enum OnboardingModelChoice: Equatable {
 
     init(_ s: MostikSettings) {
         guard s.meetingBackend == nil else { self = .custom; return }
-        switch s.polish.effectiveBackend {
+        switch s.polish.consentedBackend {
         case .mlx: self = .local
         case .claude: self = .claude
         case .off: self = .none

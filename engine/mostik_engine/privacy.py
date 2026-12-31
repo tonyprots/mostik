@@ -116,6 +116,27 @@ def offline_env(base: dict[str, str] | None = None) -> dict[str, str]:
     return env
 
 
+NOTHING_LEAVES = "включено «Ничего не отправлять»: в облако и агентам Mostik ничего не отдаёт"
+
+
+def nothing_leaves() -> bool:
+    """«Ничего не отправлять» из настроек приложения (`sendNothing`). Читается каждый раз: движок, курьер,
+    `mostik` и MCP — разные процессы, и выключатель действует на все сразу."""
+    import json
+
+    from . import paths
+
+    try:
+        raw = json.loads((paths.mostik_home() / "settings.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(raw, dict) and raw.get("sendNothing") is True
+
+
+AGENTS_PAUSED = "«Ничего не отправлять» включено в Mostik: агентам ничего не отдаётся (“Send nothing” is on in Mostik)"
+AGENTS_PAUSED_FIX = "Mostik → Настройки → Приватность (Settings → Privacy)"
+
+
 def is_cloud(name: Any) -> bool:
     return isinstance(name, str) and name in CLOUD_BACKENDS
 
@@ -136,6 +157,8 @@ def refusal(command: dict) -> str | None:
     name = cloud_backend(command)
     if name is None:
         return None
+    if nothing_leaves():
+        return NOTHING_LEAVES
     if command.get("consent") is True:
         return None
     return CONSENT_MESSAGE.format(name=name, cmd=command.get("cmd"))

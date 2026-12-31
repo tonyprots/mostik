@@ -386,6 +386,8 @@ public enum MeetingAIPolicy {
         case noBackend
         /// Встреча помечена «никуда, кроме этого Mac», а выбран облачный бэкенд.
         case sensitiveCloud
+        /// То же, но из-за «Ничего не отправлять».
+        case nothingLeaves
     }
 
     /// `localModel` — локальная LLM скачана: встреча «Только на этом Mac» при облачном выборе
@@ -396,8 +398,9 @@ public enum MeetingAIPolicy {
         let backend = settings.meetingEffectiveBackend
         guard backend != .off else { return .noBackend }
         if backend.isCloud {
-            if sensitive {
-                guard localModel else { return .sensitiveCloud }
+            // «Ничего не отправлять» — каждая встреча как «Только на этом Mac».
+            if sensitive || settings.sendNothing {
+                guard localModel else { return sensitive ? .sensitiveCloud : .nothingLeaves }
                 // Выключенный переключатель сводок действует и на встречи «Только на этом Mac».
                 return settings.meetingAIConsent ? .ready(.mlx) : .needsConsent(.mlx)
             }

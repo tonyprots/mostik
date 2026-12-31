@@ -382,6 +382,11 @@ public final class AppModel: ObservableObject {
         menuIcon.setMeeting(meetingMenuState, elapsed: clock.meetingElapsed)
     }
 
+    /// Движок подтвердил, что macOS закрыла ему сеть (`hello.network_blocked`); nil — ещё не ответил.
+    @Published public var engineNetworkBlocked: Bool?
+    /// Шифрование диска FileVault; nil — узнать не удалось, и тогда о нём молчим.
+    @Published public var fileVaultOn: Bool?
+
     public init() {}
 
     // Намерения — controller подставляет реализацию.
@@ -417,6 +422,10 @@ public final class AppModel: ObservableObject {
     public var onChooseProject: (URL?) -> Void = { _ in }
     public var onUpdateSettings: (MostikSettings) -> Void = { _ in }
     public var onRequestPermission: (PermissionKind) -> Void = { _ in }
+    /// Срок хранения встреч: звука или встречи целиком; nil — всегда. Есть что убрать сразу — контроллер спросит.
+    public enum MeetingKeep: Equatable, Sendable { case audio, meeting }
+    public var onChooseMeetingKeep: (MeetingKeep, Int?) -> Void = { _, _ in }
+    public var onOpenFileVault: () -> Void = {}
     public var onOpenTranscript: (MeetingItem) -> Void = { _ in }
     public var onShowMeetingDetails: (MeetingItem) -> Void = { _ in }
     public var onRevealInFinder: (URL) -> Void = { _ in }

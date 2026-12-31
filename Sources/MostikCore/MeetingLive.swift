@@ -402,7 +402,7 @@ public enum ConsentWarning {
 
     /// Уходят ли расшифровки облачной модели: облачная сводка с согласием или подключённый агент.
     public static func sharedWithAI(_ settings: MostikSettings, agentConnected: Bool) -> Bool {
-        agentConnected || MeetingCloudPolicy.cloudAllowed(settings)
+        (agentConnected && !settings.sendNothing) || MeetingCloudPolicy.cloudAllowed(settings)
     }
 
     /// Черновик письма участникам события: `mailto:` открывает новое письмо и ничего не отправляет.

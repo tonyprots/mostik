@@ -266,7 +266,8 @@ struct AssistantSettingsSection: View {
         FormDivider()
         let cloudReady = MeetingCloudPolicy.cloudAllowed(model.settings)
         FormToggle(title: L("Облачный ИИ для вопросов", "Cloud AI for questions"),
-                   hint: !cloudReady ? L("Нужно облачное согласие для встреч — выберите облачный ИИ выше.",
+                   hint: model.settings.sendNothing ? L("На паузе: включено «Ничего не отправлять».", "Paused: “Send nothing” is on.")
+                         : !cloudReady ? L("Нужно облачное согласие для встреч — выберите облачный ИИ выше.",
                                          "Needs the cloud meeting consent — choose a cloud AI above.")
                          : s.askCloud ? L("Вопрос и найденные реплики уйдут облачному ИИ встреч.",
                                           "Your question and matching passages go to your cloud meeting AI.")

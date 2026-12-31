@@ -94,6 +94,14 @@ public struct PolishSettings: Codable, Equatable, Sendable {
     public var pausedBackend: PolishBackend? = nil
     /// Claude Code, Codex или «сам» для пункта «Claude/Codex».
     public var cli: PolishCLI = .auto
+    /// Включено «Ничего не отправлять» (`MostikSettings.sendNothing`): облако закрыто, выбор и согласие целы.
+    /// В файл не пишется, ставят только общие настройки.
+    public internal(set) var sealed = false
+
+    private enum CodingKeys: String, CodingKey {
+        case backend, style, cloudConsent, cloudConsentFor, forcedOn, forcedOff, rules, context, scenarios, pack
+        case streamInsert, translateTo, translateTone, pausedBackend, cli
+    }
 
     public init(backend: PolishBackend = .off, style: PolishStyle = .plain, cloudConsent: Bool = false,
                 forcedOn: Set<String> = [], forcedOff: Set<String> = []) {
@@ -146,10 +154,15 @@ public struct PolishSettings: Codable, Equatable, Sendable {
         }
     }
 
-    /// Бэкенд, которым действительно можно пользоваться: `claude` без согласия — всё равно что выключено.
+    /// Выбор пользователя с учётом согласия: `claude` без него — всё равно что выключено. «Ничего не отправлять»
+    /// здесь не видно: этим показывают выбор и сравнивают настройки, а работают по `effectiveBackend`.
+    public var consentedBackend: PolishBackend {
+        backend == .claude && !cloudConsent ? .off : backend
+    }
+
+    /// Бэкенд, которым действительно можно пользоваться сейчас.
     public var effectiveBackend: PolishBackend {
-        if backend == .claude && !cloudConsent { return .off }
-        return backend
+        sealed && consentedBackend.isCloud ? .off : consentedBackend
     }
 
     /// Полировать ли диктовку в этом приложении. nil — не полировать (в `start` уходит без `polish`).

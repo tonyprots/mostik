@@ -81,14 +81,15 @@ public final class Paster {
     /// Счётчик изменений буфера: по нему видно, что после щелчка скопировали что-то другое.
     public var changeCount: Int { pasteboard.changeCount }
 
-    /// Положить текст в буфер; возвращает changeCount после записи.
+    /// Положить текст в буфер; возвращает changeCount после записи. `everywhere` — человек сам нажал «Скопировать»:
+    /// тогда текст, как любая копия, виден и на его iPhone. Всё, что Mostik кладёт в буфер сам, остаётся на этом Mac.
     @discardableResult
-    public func write(_ text: String) -> Int {
+    public func write(_ text: String, everywhere: Bool = false) -> Int {
         // П10: запасная запись для ⌘V руками — с TransientType, менеджеры буфера её не сохраняют.
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)
         for marker in ClipboardPrivacy.fallbackMarkers { item.setData(Data(), forType: NSPasteboard.PasteboardType(marker)) }
-        pasteboard.clearContents()
+        if everywhere { pasteboard.clearContents() } else { pasteboard.prepareForNewContents(with: .currentHostOnly) }
         pasteboard.writeObjects([item])
         return pasteboard.changeCount
     }
@@ -173,14 +174,14 @@ public final class Paster {
     public func redo() -> Bool { postCommand(key: CGKeyCode(kVK_ANSI_Z), shift: true) }
 
     /// Временная запись для ⌘V: nspasteboard.org Transient + Concealed — Maccy, Paste, Raycast
-    /// и прочие менеджеры буфера её не сохраняют.
+    /// и прочие менеджеры буфера её не сохраняют. В общий буфер Apple (Universal Clipboard) она тоже не попадает.
     @discardableResult
     public func writeTransient(_ text: String) -> Int {
         let item = NSPasteboardItem()
         item.setString(text, forType: .string)
         item.setData(Data(), forType: Self.transientType)
         item.setData(Data(), forType: Self.concealedType)
-        pasteboard.clearContents()
+        pasteboard.prepareForNewContents(with: .currentHostOnly)
         pasteboard.writeObjects([item])
         return pasteboard.changeCount
     }
