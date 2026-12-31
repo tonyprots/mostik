@@ -136,7 +136,12 @@ class Server:
         return entry[0]
 
     def talk(self, _number: int, request: dict) -> dict:
+        from . import privacy
+
         process = self._process(request)
+        # Процесс поднимают до конца фразы: выключатель могли включить уже после `spawn`, а текст уходит здесь.
+        if request.get("input") and privacy.nothing_leaves():
+            raise PermissionError(privacy.NOTHING_LEAVES)
         out, err = process.communicate(base64.b64decode(request.get("input") or ""))
         return {"out": _b64(out), "err": _b64(err), "code": process.returncode}
 

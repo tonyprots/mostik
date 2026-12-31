@@ -1038,6 +1038,10 @@ def kill_all() -> None:
 def _start(command: list[str], cwd: str, env: dict | None) -> Any:
     """Процесс `claude`/`codex` в своей группе. Движку сеть закрыта (`network_ban`) — его поднимает курьер,
     в своём пустом cwd и со своим окружением (тем же, `ClaudeCliBackend.environment`)."""
+    from . import privacy
+
+    if privacy.nothing_leaves():
+        raise PermissionError(privacy.NOTHING_LEAVES)
     courier = network_ban.courier()
     if courier:
         return courier.popen(command)
@@ -1369,6 +1373,8 @@ class ClaudeStream(PolishStream):
     def finish(self, text: str | None = None, timeout: float = DEFAULT_TIMEOUT_S) -> PolishOutcome:
         full = text if text is not None else " ".join(self.chunks)
         request = self.request
+        from . import privacy
+
         process, cwd = self._take()
         backend, path = self.backend, self._path
         # Процесс несёт системный промпт стартового запроса. Запрос с тех пор сменил язык или
@@ -1387,6 +1393,8 @@ class ClaudeStream(PolishStream):
                     # Не поднялся или умер, пока человек говорил, либо поднят под другой запрос
                     # (язык определился иначе — другой промпт): обычный вызов с полным промптом.
                     return backend.complete(system_for(request), user, timeout)
+                if privacy.nothing_leaves():  # включили, пока человек говорил
+                    raise PolishUnavailable(privacy.NOTHING_LEAVES)
                 backend.require_network(path)
                 # Предзапущенный процесс тоже под «Вставить сразу»: без этого кнопка его не обрывала.
                 token = CancelToken.current()

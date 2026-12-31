@@ -44,6 +44,7 @@ final class CalendarAccountsController {
     func settingsChanged(old: MostikSettings, new: MostikSettings) {
         guard old.calendarAccounts != new.calendarAccounts || old.calendarEnabled != new.calendarEnabled
             || old.sendNothing != new.sendNothing else { return }
+        if new.sendNothing { cancelSignIn() }  // начатый вход тоже ходит в сеть
         apply(new)
     }
 
@@ -124,7 +125,16 @@ final class CalendarAccountsController {
 
     // MARK: действия
 
+    /// «Ничего не отправлять»: вход и список календарей — тоже запросы к Google и Яндексу. Говорим, почему не идём.
+    private func paused(_ kind: CalendarAccounts.Kind) -> Bool {
+        guard model.settings.sendNothing, kind != .mac else { return false }
+        model.calendarSourceStatus[kind] = CalendarSourceStatus(
+            L10n.isRussian ? "На паузе: включено «Ничего не отправлять»" : "Paused: “Send nothing” is on", warning: true)
+        return true
+    }
+
     private func connect(_ kind: CalendarAccounts.Kind) {
+        guard !paused(kind) else { return }
         switch kind {
         case .google: signInGoogle()
         case .yandex: model.yandexSignIn = YandexSignInState(login: model.settings.calendarAccounts.yandex?.login ?? "")
@@ -154,6 +164,7 @@ final class CalendarAccountsController {
 
     /// Список календарей с сервера и окно выбора. Отмеченные остаются отмеченными.
     private func pick(_ kind: CalendarAccounts.Kind) {
+        guard !paused(kind) else { return }
         let selected = Set(model.settings.calendarAccounts.selected(kind).map(\.id))
         switch kind {
         case .mac:
@@ -250,7 +261,7 @@ final class CalendarAccountsController {
     // MARK: Яндекс
 
     private func signInYandex(login: String, password: String) {
-        guard yandexTask == nil, !login.isEmpty, !password.isEmpty else { return }
+        guard !paused(.yandex), yandexTask == nil, !login.isEmpty, !password.isEmpty else { return }
         model.yandexSignIn?.busy = true
         model.yandexSignIn?.error = nil
         let dav = CalDAVAccount(server: CalDAVAccount.yandexServer, username: login, password: password)

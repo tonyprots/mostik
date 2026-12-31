@@ -128,6 +128,31 @@ def test_courier_refuses_when_nothing_leaves(claude, client, mostik_home):
     assert privacy.refusal({"cmd": "polish", "backend": "mlx"}) is None
 
 
+@pytest.mark.parametrize("through_courier", [True, False])
+@pytest.mark.parametrize("paused", [False, True])
+def test_switch_turned_on_mid_dictation_stops_the_text(claude, client, mostik_home, monkeypatch, through_courier, paused):
+    """`claude` поднят в начале фразы, «Ничего не отправлять» включили до её конца: текст к нему не попадает."""
+    if not through_courier:
+        monkeypatch.setattr(network_ban, "_courier", None)
+    monkeypatch.setattr(P.ClaudeCliBackend, "require_network", lambda *a: None)
+    got = Path(claude).with_name("got")
+    Path(claude).write_text(f"#!/bin/sh\ncat >> '{got}'\n")
+    stream = P.ClaudeStream(P.ClaudeCliBackend(), P.PolishRequest(text="", language="ru"), claude)
+    assert stream._spawned.wait(5) and stream._process is not None
+    if paused:
+        mostik_home.mkdir(parents=True, exist_ok=True)
+        (mostik_home / "settings.json").write_text(json.dumps({"sendNothing": True}))
+    process = stream._process
+    outcome = stream.finish("завтра созвонимся по проекту", timeout=5)
+    assert not outcome.polished
+    assert ("созвонимся" in (got.read_text() if got.exists() else "")) is not paused
+    if paused:
+        assert "Ничего не отправлять" in (outcome.detail or "")
+        if through_courier:
+            with pytest.raises(OSError):
+                C.RemoteProcess(client, [claude], process.pid).communicate(b"text", timeout=5)
+
+
 def test_courier_gone_is_an_error_not_a_hang(claude, client):
     client._sink.close()
     client.thread.join(5)
