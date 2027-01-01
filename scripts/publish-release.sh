@@ -209,7 +209,7 @@ ok "gh-pages обновлена"
 
 step "4. Лента по адресу"
 for _ in $(seq 1 36); do
-  if curl -sfL "$FEED_URL" | grep -q "<sparkle:shortVersionString>$VERSION<"; then
+  if grep -q "<sparkle:shortVersionString>$VERSION<" <<<"$(curl -sfL "$FEED_URL")"; then
     ok "$FEED_URL отдаёт $VERSION"
     echo; echo "Опубликовано: Mostik $VERSION. Установленные копии увидят его при следующей проверке (раз в час; версии до 0.1.19 — раз в день)."
     exit 0

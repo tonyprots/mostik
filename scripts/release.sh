@@ -145,7 +145,7 @@ if [ "$MODE" = self-signed ]; then
     die "нет сертификата «${CERT_NAME}» в связке ключей${MOSTIK_SIGN_KEYCHAIN:+ $MOSTIK_SIGN_KEYCHAIN}. Создание и резервная копия — docs/release.md, «Сертификат „Mostik Release“»"
   fi
   # Закрытый ключ рядом с сертификатом (без -v: самоподписанному сертификату система не доверяет, это нормально).
-  security find-identity -p codesigning ${KC_ARGS[@]+"${KC_ARGS[@]}"} 2>/dev/null | grep -q "$CERT_SHA1" \
+  grep -q "$CERT_SHA1" <<<"$(security find-identity -p codesigning ${KC_ARGS[@]+"${KC_ARGS[@]}"} 2>/dev/null)" \
     || die "сертификат $CERT_SHA1 есть, а закрытого ключа к нему нет — импортируйте .p12 целиком, а не только сертификат"
   IDENTITY="$CERT_SHA1"
   EXPECTED_DR="designated => identifier \"app.mostik.mac\" and certificate leaf = H\"$CERT_SHA1\""
@@ -160,7 +160,7 @@ elif [ "$MODE" = developer-id ]; then
     exit 2
   fi
   case "$DEVELOPER_ID" in *"($TEAM_ID)"*) ;; *) die "TEAM_ID=$TEAM_ID не совпадает с DEVELOPER_ID=\"$DEVELOPER_ID\"";; esac
-  security find-identity -v -p codesigning | grep -qF "\"$DEVELOPER_ID\"" \
+  grep -qF "\"$DEVELOPER_ID\"" <<<"$(security find-identity -v -p codesigning)" \
     || die "сертификата \"$DEVELOPER_ID\" нет в связке ключей (security find-identity -v -p codesigning)"
   xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null 2>&1 \
     || die "профиля notarytool \"$NOTARY_PROFILE\" нет или он не входит. Создайте: xcrun notarytool store-credentials $NOTARY_PROFILE --apple-id … --team-id $TEAM_ID"
@@ -269,8 +269,7 @@ fi
 # подгрузить чужую библиотеку, и она работала бы с его доступом к микрофону и экрану.
 while IFS= read -r -d '' part; do
   case "$(file -b "$part")" in *Mach-O*executable*) ;; *) continue ;; esac
-  codesign -dv "$part" 2>&1 | grep -qE '^CodeDirectory .*flags=0x[0-9a-f]+\([^)]*runtime' \
-    || die "$part подписан без hardened runtime"
+  python3 -I "$ROOT/scripts/hardened_runtime.py" "$part" || die "проверка hardened runtime не пройдена: $part"
 done < <(find "$APP/Contents" -type f -perm -u+x -print0)
 APP_ENTITLEMENTS="$(codesign -d --entitlements - --xml "$APP" 2>/dev/null || true)"
 for bad in allow-dyld-environment-variables get-task-allow; do
