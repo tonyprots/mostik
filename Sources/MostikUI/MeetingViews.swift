@@ -390,8 +390,8 @@ struct MeetingNoteButton: View {
     var body: some View {
         Button {
             let live = model.meetingLive
-            let position = live.player?.meeting == meeting.id ? live.playerClock.position : 0
-            start = position > 0 ? position : nil
+            // Ноль — это начало записи, а не «места нет»: иначе заметка встала бы в конец встречи.
+            start = live.player?.meeting == meeting.id ? live.playerClock.position : 0
             writing = true
         } label: {
             Label(L("Заметка", "Note"), systemImage: drafted ? "pin.fill" : "pin")

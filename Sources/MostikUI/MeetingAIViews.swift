@@ -49,6 +49,11 @@ struct MeetingAISection: View {
         if ai.hasSummary(id) {
             VStack(alignment: .leading, spacing: DS.Space.l) {
                 if shown == MeetingAIVariant.main { content } else { variantContent }
+                // Слайды и заметки — часть встречи, а не вида сводки: в протоколе, при сборке и после ошибки они на месте.
+                if !showsMainResult {
+                    MeetingSlidesStrip(model: model, meeting: meeting, titled: true)
+                    MeetingNotesBlock(notebooks: model.meetingNotebooks, folder: meeting.folder, count: 0) { EmptyView() }
+                }
                 VStack(alignment: .leading, spacing: DS.Space.xs) {
                     Hairline()
                     MeetingMetricsSlot(extras: model.meetingExtras, meeting: id)
@@ -114,6 +119,12 @@ struct MeetingAISection: View {
             .buttonStyle(.mostik(.quiet, compact: true))
             .help(L("Прежний вариант сохранится в history/", "The previous one is kept in history/"))
         }
+    }
+
+    /// На экране основная сводка: слайды и заметки уже внутри неё (`resultView`).
+    private var showsMainResult: Bool {
+        guard shown == MeetingAIVariant.main, phase == .idle, let result else { return false }
+        return result.status != .failed
     }
 
     private var isWorking: Bool {
