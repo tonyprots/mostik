@@ -239,10 +239,21 @@ struct SpeakerMoreMenu: View {
                     MoreSection(L("Объединить с…", "Merge with…"))
                         .help(L("Это один человек: его реплики разделились на два голоса",
                                 "Same person: their turns were split into two voices"))
-                    ForEach(targets) { target in
-                        MoreItem(target.name, "person") { speakers.onMerge(meeting, speaker.label, target.label) }
+                    // Говорящих бывает и три десятка: длинный список прокручивается, а не уходит за экран.
+                    if targets.count > 8 {
+                        ScrollView { mergeItems(targets) }.frame(height: 8.5 * (DS.hit + 2))
+                    } else {
+                        mergeItems(targets)
                     }
                 }
+            }
+        }
+    }
+
+    private func mergeItems(_ targets: [MeetingSpeakers.Speaker]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(targets) { target in
+                MoreItem(target.name, "person") { speakers.onMerge(meeting, speaker.label, target.label) }
             }
         }
     }
