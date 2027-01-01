@@ -102,7 +102,7 @@ class FakePool:
     def warmup(self, language):
         return ["fake"]
 
-    def sweep(self, now=None):
+    def sweep(self, now=None, *, release_unused=False):
         return []
 
 

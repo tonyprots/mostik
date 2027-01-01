@@ -262,7 +262,7 @@ class Engine:
             if not self.idle():
                 continue
             try:
-                self.pool.sweep()
+                self.pool.sweep(release_unused=memory_policy.release_unused_early(self.ram_bytes))
                 self.verifier.sweep()
                 for backend in self.polishers.values():  # локальная LLM выгружается по простою
                     sweep = getattr(backend, "sweep", None)

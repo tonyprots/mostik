@@ -1,4 +1,4 @@
-"""Память во время расшифровки встречи (ARCH-4, ARCH-5): что выгружать и что разрешать.
+"""Память: что выгружать и что разрешать во время расшифровки встречи (ARCH-4, ARCH-5) и в простое.
 
 Чистые функции от объёма памяти Mac — их проверяют тесты; движок зовёт их из полосы встреч.
 
@@ -16,11 +16,17 @@
 """
 from __future__ import annotations
 
+import ctypes
 import os
+import sys
 
 GIB = 1024 ** 3
 # Граница «маленького» Mac: 8 и 16 ГБ — выгружаем и не держим проверяющую рядом с transcriber.
 SMALL_MAC_BYTES = 16 * GIB
+# Mac, где и одна прогретая модель речи заметна всей системе. То же число — `MemoryProfile.lowLimit` в приложении.
+LOW_MEMORY_BYTES = 8 * GIB
+# Уровни `kern.memorystatus_vm_pressure_level`: 1 — норма, 2 — предупреждение, 4 — критический.
+PRESSURE_WARNING = 2
 # «Простой» для принудительной выгрузки: sweep(now + FAR_FUTURE_S) выгружает всё, что не занято.
 FAR_FUTURE_S = 1e9
 
@@ -40,6 +46,31 @@ def total_ram_bytes() -> int | None:
 def small_mac(ram_bytes: int | None) -> bool:
     """До 16 ГБ включительно. Неизвестный объём — тоже маленький: безопасная сторона."""
     return ram_bytes is None or ram_bytes <= SMALL_MAC_BYTES
+
+
+def memory_pressure_level() -> int | None:
+    """Нехватка памяти по оценке самой macOS: 1, 2 или 4; узнать не удалось или не macOS — None."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        libc = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+        value, size = ctypes.c_int(0), ctypes.c_size_t(ctypes.sizeof(ctypes.c_int))
+        failed = libc.sysctlbyname(b"kern.memorystatus_vm_pressure_level", ctypes.byref(value), ctypes.byref(size),
+                                   None, ctypes.c_size_t(0))
+    except (OSError, AttributeError):
+        return None
+    return None if failed else value.value
+
+
+def release_unused_early(ram_bytes: int | None) -> bool:
+    """Отпускать ли раньше срока модель, прогретую заранее и ни разу не понадобившуюся.
+
+    Только на Mac до 8 ГБ и только пока macOS сообщает о нехватке памяти. Объём или уровень неизвестен —
+    нет: ранняя выгрузка стоит ожидания на следующей диктовке.
+    """
+    if ram_bytes is None or ram_bytes > LOW_MEMORY_BYTES:
+        return False
+    return (memory_pressure_level() or 0) >= PRESSURE_WARNING
 
 
 def unload_dictation_for_meeting(ram_bytes: int | None) -> bool:
