@@ -447,7 +447,8 @@ struct MeetingDetail: View {
 
     private var lines: [AppModel.TranscriptLine] { model.meetingTranscripts[meeting.id] ?? [] }
 
-    /// Разделы есть у готовой встречи с расшифровкой: сводка, задачи, расшифровка (П9-B).
+    /// Готовая встреча с расшифровкой. Со сводкой у неё два раздела, «Итог» и «Расшифровка»;
+    /// без сводки — плашка с причиной и сразу расшифровка.
     private var sectioned: Bool { meeting.state == .done && !lines.isEmpty }
 
     /// Выбранный раздел; ссылка на реплику без выбора открывает расшифровку.
@@ -464,23 +465,19 @@ struct MeetingDetail: View {
                 VStack(alignment: .leading, spacing: DS.Space.l) {
                     header
                     if sectioned {
-                        sectionBar
-                        HStack(spacing: DS.Space.s) {
-                            if section.wrappedValue != .transcript, let result = ai.result(for: meeting.id),
-                               result.status != .failed, !model.meetingExtras.sensitive.contains(meeting.id) {
-                                Button { ai.onOpenNextSteps(meeting.id) } label: {
-                                    Label(L("Черновик письма", "Draft follow-up"), systemImage: "envelope")
-                                }
-                                .buttonStyle(.mostik(.secondary, compact: true))
-                            }
-                            AskField(model: model, scope: .meeting(meeting.id))
+                        // «Продолжить запись», если встреча не закончилась (W16).
+                        MeetingLiveSlot(model: model, meeting: meeting)
+                        if ai.hasSummary(meeting.id) {
+                            sectionBar
+                            sectionContent
+                        } else {
+                            MeetingAISection(model: model, meeting: meeting)
+                            MeetingNotesBlock(notebooks: model.meetingNotebooks, folder: meeting.folder, count: 0) { EmptyView() }
+                            MeetingAssistSlot(model: model, meeting: meeting)
+                            askRow { MeetingBlockTitle(L("Расшифровка", "Transcript")) }
+                            transcriptSection
+                            MeetingMetricsSlot(extras: model.meetingExtras, meeting: meeting.id)
                         }
-                        MeetingProposals(model: model, meeting: meeting.id)
-                        if section.wrappedValue != .tasks { slidesStrip }
-                        if section.wrappedValue == .summary {
-                            MeetingMarkField(model: model, meeting: meeting)
-                        }
-                        sectionContent
                     } else {
                         stateBlock
                         if meeting.state == .recording {
@@ -503,7 +500,10 @@ struct MeetingDetail: View {
             }
             // Ссылка из заметки или сводки (M5): открыть «Расшифровку» и прокрутить к реплике.
             .background(MeetingAIScrollDriver(ai: model.meetingAI, meeting: meeting.id, lines: lines, proxy: proxy))
-            .task(id: meeting.id) { model.onShowMeetingDetails(meeting) }
+            .task(id: meeting.id) {
+                model.onShowMeetingDetails(meeting)
+                if !snapshot { model.meetingNotebooks.open(meeting.folder) }
+            }
             // Запись закончилась, а встреча уже открыта — слайды появляются без повторного выбора.
             .task(id: meeting.id + (meeting.state == .recording ? "-recording" : "")) {
                 if meeting.state != .recording { model.meetingAssist.onLoadSlides(meeting.id) }
@@ -518,7 +518,8 @@ struct MeetingDetail: View {
         // Проигрыватель встречи: звук целиком, связанный с текстом.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if meeting.state == .done && !snapshot {
-                MeetingPlayerBar(live: model.meetingLive, meeting: meeting.id)
+                MeetingPlayerBar(live: model.meetingLive, meeting: meeting.id,
+                                 note: sectioned ? MeetingNoteButton(model: model, meeting: meeting) : nil)
             }
         }
         .onAppear { preparePlayer() }
@@ -537,34 +538,54 @@ struct MeetingDetail: View {
         model.meetingLive.onPlayerPrepare(meeting.id)
     }
 
-    // MARK: Шапка: время, название, сведения; справа расшифровка и «…»
+    // MARK: Шапка: название, время и участники; справа «Отправить» и «…»
 
     private var header: some View {
         HStack(alignment: .top, spacing: DS.Space.s) {
             VStack(alignment: .leading, spacing: DS.Space.xxs) {
-                Text(Fmt.dayAndTime(meeting.startedAt) + "  ·  " + Fmt.duration(meeting.duration))
-                    .font(TType.figure(12, .regular))
-                    .foregroundStyle(Palette.inkSecondary)
                 // Переименовать на месте и вопрос «Это …?» по событию календаря — MeetingTitleViews.swift.
                 MeetingTitleEditor(extras: model.meetingExtras, meeting: meeting)
+                FlowLayout(spacing: DS.Space.s) {
+                    Text(when)
+                        .font(TType.figure(12, .regular))
+                        .foregroundStyle(Palette.inkSecondary)
+                    if sectioned { people }
+                }
                 // Ссылка, статус записи, аудио в Корзине и «никуда, кроме этого Mac» (M12, M13, W13).
                 MeetingFacts(extras: model.meetingExtras, meeting: meeting, showToggle: false)
                     .padding(.top, DS.Space.xxs)
             }
             Spacer(minLength: DS.Space.m)
-            if meeting.state == .done {
-                Button { model.onOpenTranscript(meeting) } label: {
-                    // Не путать с разделом «Расшифровка»: кнопка открывает файл в редакторе.
-                    Label(L("Открыть файлом", "Open as file"), systemImage: "doc.text")
-                }
-                .buttonStyle(.mostik(.secondary, compact: true))
-                .help(L("Открыть расшифровку в редакторе текста", "Open the transcript in a text editor"))
-            }
-            if meeting.state == .done, let url = meeting.transcriptPath {
-                CopyTranscriptLinkButton(url: url, extras: model.meetingExtras, meeting: meeting.id)
+            if sectioned, ai.hasSummary(meeting.id) {
+                MeetingSendMenu(ai: ai, extras: model.meetingExtras, meeting: meeting.id)
             }
             MeetingMoreMenu(model: model, meeting: meeting)
         }
+    }
+
+    /// Дата не повторяется, если название и есть дата: «Встреча · 12 декабря, 11:00».
+    private var when: String {
+        let named = meeting.title.hasPrefix(L("Встреча · ", "Meeting · "))
+        return (named ? "" : Fmt.dayAndTime(meeting.startedAt) + "  ·  ") + Fmt.duration(meeting.duration)
+    }
+
+    /// Голоса встречи по порядку расшифровки: точки тех же цветов, что у реплик. Больше пяти — «и ещё N».
+    @ViewBuilder private var people: some View {
+        let names = speakerOrder
+        ForEach(Array(names.prefix(5).enumerated()), id: \.element) { index, name in
+            HStack(spacing: 5) {
+                StatusDot(color: Palette.speakers[index % Palette.speakers.count], size: 7)
+                Text(Fmt.speakerName(name)).font(TType.callout).foregroundStyle(Palette.inkSecondary).lineLimit(1)
+            }
+        }
+        if names.count > 5 {
+            Text(L("и ещё \(names.count - 5)", "and \(names.count - 5) more"))
+                .font(TType.callout).foregroundStyle(Palette.inkSecondary)
+        }
+    }
+
+    private var speakerOrder: [String] {
+        Array(NSOrderedSet(array: lines.filter { !$0.isMark }.map(\.speaker))) as? [String] ?? []
     }
 
     /// Слайды, снятые во время звонка: лента по времени записи — MeetingSlidesViews.swift.
@@ -573,54 +594,40 @@ struct MeetingDetail: View {
     // MARK: Разделы
 
     private var sectionBar: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: DS.Space.s) {
-                sectionTabs
-                Spacer(minLength: DS.Space.s)
-                sectionControls
-            }.fixedSize(horizontal: true, vertical: false)
-            VStack(alignment: .leading, spacing: DS.Space.s) {
-                sectionTabs
-                sectionControls
-            }
+        askRow {
+            Segmented(options: [(MeetingSection.summary, L("Итог", "Summary")),
+                                (.transcript, L("Расшифровка", "Transcript"))],
+                      selection: section)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var sectionTabs: some View {
-        Segmented(options: [(MeetingSection.summary, L("Сводка", "Summary")),
-                            (.tasks, L("Задачи", "Tasks")),
-                            (.transcript, L("Расшифровка", "Transcript"))],
-                  selection: section)
-    }
-
-    @ViewBuilder private var sectionControls: some View {
-        switch section.wrappedValue {
-        case .summary: MeetingAISection(model: model, meeting: meeting, part: .controls)
-        case .tasks: MeetingAISection(model: model, meeting: meeting, part: .taskControls)
-        case .transcript: EmptyView()
+    /// Слева раздел или его заголовок, справа вопрос по этой встрече.
+    private func askRow<Leading: View>(@ViewBuilder _ leading: () -> Leading) -> some View {
+        HStack(spacing: DS.Space.s) {
+            leading().fixedSize()
+            Spacer(minLength: DS.Space.s)
+            AskField(model: model, scope: .meeting(meeting.id)).frame(maxWidth: 260)
         }
     }
 
     @ViewBuilder private var sectionContent: some View {
         switch section.wrappedValue {
         case .summary:
-            // «Продолжить запись», если встреча не закончилась (W16).
-            MeetingLiveSlot(model: model, meeting: meeting)
-            // ИИ встреч (M5–M7): сводка и заметки по пометкам — MeetingAIViews.swift.
+            // ИИ встреч (M5–M7): сводка, задачи, слайды и заметки — MeetingAIViews.swift.
             MeetingAISection(model: model, meeting: meeting)
-            // Журнал вопросов (M19) и метрики говорения — только про вас (W11).
+            // Журнал вопросов (M19).
             MeetingAssistSlot(model: model, meeting: meeting)
-            MeetingMetricsSlot(extras: model.meetingExtras, meeting: meeting.id)
-        case .tasks:
-            MeetingAISection(model: model, meeting: meeting, part: .tasks)
         case .transcript:
-            if meeting.diarizationUnavailable || meeting.diarizationFailed { diarizationNote }
-            // Говорящие: имена, подсказки голосовой памяти, метки на проверку (M14, M15).
-            MeetingSpeakersSlot(speakers: model.meetingSpeakers, meeting: meeting.id,
-                                order: Array(NSOrderedSet(array: lines.filter { !$0.isMark }.map(\.speaker))) as? [String] ?? [])
-            transcript
+            transcriptSection
         }
+    }
+
+    @ViewBuilder private var transcriptSection: some View {
+        slidesStrip
+        if meeting.diarizationUnavailable || meeting.diarizationFailed { diarizationNote }
+        // Говорящие: имена, подсказки голосовой памяти, метки на проверку (M14, M15).
+        MeetingSpeakersSlot(speakers: model.meetingSpeakers, meeting: meeting.id, order: speakerOrder)
+        transcript
     }
 
     private var focusLine: Int? { model.meetingFocus?.line(in: lines, meeting: meeting.id) }
@@ -986,41 +993,47 @@ struct IndeterminateBar: View {
     }
 }
 
-/// Значок-ссылка в шапке встречи: копирует `file://`-ссылку на `transcript.md`, чтобы вставить
-/// её агенту, в чат или заметку. Своей схемы ссылок у Mostik нет, поэтому ссылка — на файл.
-/// После клика значок на 1,5 с сменяется галочкой.
-///
-/// У встречи «только на этом Mac» кнопки нет: ссылку вставляют агенту, а он прочёл бы файл мимо
-/// всех шлюзов приватности. Файл по-прежнему открывается кнопкой «Открыть файлом».
-struct CopyTranscriptLinkButton: View {
-    let url: URL
+/// «Отправить ▾»: письмо, задачи и событие по встрече — вкладки листа «Следующие шаги», всё черновиками.
+/// У встречи «только на этом Mac» меню нет: снять замок можно в строке под названием.
+struct MeetingSendMenu: View {
+    @ObservedObject var ai: MeetingAIModel
     @ObservedObject var extras: MeetingExtrasModel
     let meeting: String
-    @State private var copied = false
-
-    private var help: String { L("Скопировать ссылку на расшифровку", "Copy link to transcript") }
 
     var body: some View {
-        if !extras.sensitive.contains(meeting) { button }
+        if !extras.sensitive.contains(meeting) {
+            ActionList(help: L("Отправить: письмо, задачи и событие черновиками, само ничего не уходит",
+                               "Send: email, tasks and an event as drafts, nothing is sent on its own")) {
+                item(L("Письмо с итогами…", "Follow-up email…"), "envelope", .email)
+                item(L("Задачи…", "Tasks…"), "checklist", .tasks)
+                item(L("Событие в календарь…", "Calendar event…"), "calendar.badge.plus", .event)
+            } label: { _ in label }
+                .buttonStyle(.plain)
+                .fixedSize()
+        }
     }
 
-    private var button: some View {
-        Button {
-            copyToPasteboard(url.absoluteString)
-            withAnimation(Motion.quick) { copied = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                withAnimation(Motion.quick) { copied = false }
-            }
-        } label: {
-            Image(systemName: copied ? "checkmark" : "link")
-                .font(.system(size: 14, weight: .regular))
-                .foregroundStyle(copied ? Palette.accent : Palette.inkSecondary)
-                .frame(width: DS.hit, height: DS.hit)
-                .contentShape(Rectangle())
+    private func item(_ title: String, _ symbol: String, _ tab: MeetingAIModel.NextStepsSheet.Tab) -> some View {
+        MoreItem(title, symbol) {
+            ai.onOpenNextSteps(meeting)
+            ai.nextSteps?.tab = tab
         }
-        .buttonStyle(.plain)
-        .help(copied ? L("Скопировано", "Copied") : help)
-        .accessibilityLabel(copied ? L("Скопировано", "Copied") : help)
+    }
+
+    private var label: some View {
+        let shape = RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous)
+        return HStack(spacing: 6) {
+            Image(systemName: "paperplane").font(.system(size: 12, weight: .medium))
+            Text(L("Отправить", "Send")).font(TType.bodyStrong)
+            Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.inkSecondary)
+        }
+        .foregroundStyle(Palette.ink)
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .frame(minHeight: DS.controlHeight)
+        .background(Palette.surface, in: shape)
+        .overlay(shape.strokeBorder(Palette.edgeStrong))
+        .contentShape(Rectangle())
     }
 }
 
@@ -1043,6 +1056,23 @@ struct MeetingMoreMenu: View {
         self.meeting = meeting
     }
 
+    /// Файлы встречи: расшифровка, свои записи и картинки для сводки (W23).
+    @ViewBuilder private var fileItems: some View {
+        MoreItem(L("Открыть расшифровку файлом", "Open transcript as a file"), "doc.text") { model.onOpenTranscript(meeting) }
+        // Своей схемы ссылок у Mostik нет, поэтому ссылка — `file://` на `transcript.md`: её вставляют агенту,
+        // в чат или заметку. У встречи «только на этом Mac» пункта нет: агент прочёл бы файл мимо шлюзов приватности.
+        if let url = meeting.transcriptPath, !extras.sensitive.contains(meeting.id) {
+            MoreItem(L("Скопировать ссылку на расшифровку", "Copy link to transcript"), "link") { copyToPasteboard(url.absoluteString) }
+        }
+        Divider()
+        MoreItem(L("Мои заметки файлом", "My notes as a file"), "note.text") { model.meetingAI.onOpenNotes(meeting.id) }
+        MoreItem(L("Добавить картинку для сводки…", "Add an image for the summary…"), "photo.badge.plus") { model.meetingAI.onAddImages(meeting.id) }
+        let useNotes = model.settings.meetingNotes.useMyNotes
+        MoreItem(L("Учитывать в сводке мои заметки и картинки", "Use my notes and images in the summary"), "text.badge.checkmark", checked: useNotes) {
+            model.meetingAI.onUseNotes(!useNotes)
+        }
+    }
+
     private var failed: Bool {
         if case .failed = meeting.state { return true }
         return false
@@ -1053,6 +1083,7 @@ struct MeetingMoreMenu: View {
             MoreItem(failed ? L("Показать аудио в Finder", "Show audio in Finder") : L("Показать в Finder", "Show in Finder"), "folder") {
                 model.onRevealInFinder(meeting.folder)
             }
+            if meeting.state == .done { fileItems }
             Divider()
             // Смысл приватности: встреча «только на этом Mac» не уходит ни в облако, ни хукам, ни агентам.
             // Закрыть — в один клик, открыть — только через вопрос (заголовок секции

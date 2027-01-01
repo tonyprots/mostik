@@ -263,10 +263,6 @@ public enum ProposalInbox {
         }
     }
 
-    public static func forMeeting(_ items: [AgentProposal], _ meeting: String, now: Date = Date()) -> [AgentProposal] {
-        visible(items, now: now).filter { $0.meeting == meeting }
-    }
-
     /// Текст счётчика на кнопке ленты.
     public static func badge(_ items: [AgentProposal], now: Date = Date(), russian: Bool = UIText.isRussian) -> String? {
         let count = visible(items, now: now).count

@@ -79,7 +79,6 @@ func runAgentUXTests() {
     equal(items.map(\.id), ["a1", "m1", "r1", "d1"], "неизвестный вид отброшен")
     equal(ProposalInbox.visible(items, now: noon).map(\.id), ["r1", "a1", "m1"], "запись первой, решённые скрыты")
     equal(ProposalInbox.badge(items, now: noon), "Предложения: 3")
-    equal(ProposalInbox.forMeeting(items, "2026-12-21-1000", now: noon).map(\.id), ["m1"])
     equal(ProposalInbox.fresh(items, known: ["a1"], now: noon).map(\.id), ["r1", "m1"])
 
     // Срок — на клиенте тоже (ревью): движок отмечает expired только при записи файла, а лента

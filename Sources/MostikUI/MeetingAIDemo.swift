@@ -18,11 +18,8 @@ enum MeetingAIDemo {
             scenes.append(Scene(name: "main-meetings-ai" + (dark ? "-dark" : ""), model: model(), height: 980, dark: dark))  // П9-B: сводка без расшифровки ниже — короче
         }
 
-        // П9-B: разделы готовой встречи — «Задачи» и «Расшифровка».
+        // Второй раздел готовой встречи — «Расшифровка».
         for dark in [false, true] {
-            let tasks = model()
-            tasks.meetingAI.section["m2"] = .tasks
-            scenes.append(Scene(name: "main-meetings-tasks" + (dark ? "-dark" : ""), model: tasks, height: 760, dark: dark))
             let transcript = model()
             transcript.meetingAI.section["m2"] = .transcript
             scenes.append(Scene(name: "main-meetings-transcript" + (dark ? "-dark" : ""), model: transcript, height: 1000, dark: dark))

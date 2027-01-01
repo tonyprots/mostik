@@ -144,41 +144,16 @@ struct ProposalsInboxSheet: View {
     }
 }
 
-/// Предложения одной встречи — в её окне, над сводкой.
-struct MeetingProposals: View {
-    @ObservedObject var model: AppModel
-    @ObservedObject var proposals: ProposalsModel
-    let meeting: String
-
-    init(model: AppModel, meeting: String) {
-        self.model = model
-        self.proposals = model.proposals
-        self.meeting = meeting
-    }
-
-    var body: some View {
-        let items = ProposalInbox.forMeeting(proposals.items, meeting)
-        if !items.isEmpty {
-            VStack(alignment: .leading, spacing: DS.Space.xs) {
-                GroupLabel(text: L("Предложения по встрече", "Suggestions for this meeting"), trailing: "\(items.count)")
-                ForEach(items) { item in ProposalRow(model: model, item: item, compact: true) }
-            }
-        }
-    }
-}
-
 /// Одна запись: что предлагается, откуда, и две кнопки. Текст агента — только текст.
 struct ProposalRow: View {
     @ObservedObject var model: AppModel
     @ObservedObject var proposals: ProposalsModel
     let item: AgentProposal
-    var compact = false
 
-    init(model: AppModel, item: AgentProposal, compact: Bool = false) {
+    init(model: AppModel, item: AgentProposal) {
         self.model = model
         self.proposals = model.proposals
         self.item = item
-        self.compact = compact
     }
 
     var body: some View {
@@ -187,11 +162,11 @@ struct ProposalRow: View {
                 Text(item.origin())
                     .font(TType.captionStrong)
                     .foregroundStyle(item.source == .agent ? Palette.accent : Palette.inkTertiary)
-                Text(item.title()).font(TType.bodyStrong).lineLimit(compact ? 2 : 3)
+                Text(item.title()).font(TType.bodyStrong).lineLimit(3)
             }
             let detail = item.detail()
             if !detail.isEmpty {
-                Text(detail).font(TType.callout).foregroundStyle(Palette.inkSecondary).lineLimit(compact ? 2 : 6)
+                Text(detail).font(TType.callout).foregroundStyle(Palette.inkSecondary).lineLimit(6)
             }
             if let reason = item.reason {
                 // Причина от агента — данные третьих лиц: в кавычках, без ссылок и действий.
@@ -207,7 +182,7 @@ struct ProposalRow: View {
                     .buttonStyle(.mostik(.secondary, compact: true))
                 Button(item.rejectLabel()) { proposals.onDecide(item, false) }
                     .buttonStyle(.mostik(.quiet, compact: true))
-                if item.kind != .brief, !compact, let meeting = item.openMeeting,
+                if item.kind != .brief, let meeting = item.openMeeting,
                    model.meetings.contains(where: { $0.id == meeting }) {
                     Button(L("К встрече", "Go to meeting")) { open(meeting) }
                         .buttonStyle(.mostik(.quiet, compact: true))

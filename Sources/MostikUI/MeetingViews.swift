@@ -289,15 +289,22 @@ struct MeetingMarkField: View {
     @ObservedObject private var live: MeetingLiveModel
     @Environment(\.mostikSnapshot) private var snapshot
 
-    init(model: AppModel, meeting: AppModel.MeetingItem) {
+    /// Список прежних заметок над полем; в окошке «Заметка» у проигрывателя его нет — он на странице.
+    private let listed: Bool
+    /// Место в записи, к которому привязать новую заметку: где стоял проигрыватель.
+    private let start: Double?
+
+    init(model: AppModel, meeting: AppModel.MeetingItem, listed: Bool = true, start: Double? = nil) {
         self.model = model
         self.meeting = meeting
+        self.listed = listed
+        self.start = start
         notebooks = model.meetingNotebooks
         live = model.meetingLive
     }
 
     private var draft: MeetingMarksFile.Note? { notebooks.books[meeting.folder]?.draft }
-    private var at: Double { draft?.at ?? (meeting.state == .recording ? model.clock.meetingElapsed : meeting.duration) }
+    private var at: Double { draft?.at ?? start ?? (meeting.state == .recording ? model.clock.meetingElapsed : meeting.duration) }
 
     private func setAnchor(_ seconds: Double) {
         notebooks.change(.init(at: seconds, text: draft?.text ?? ""), in: meeting.folder)
@@ -305,7 +312,7 @@ struct MeetingMarkField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.xs) {
-            if meeting.state != .recording {
+            if listed && meeting.state != .recording {
                 GroupLabel(text: L("Мои заметки", "My notes"))
                 let notes = notebooks.books[meeting.folder]?.personalNotes ?? []
                 ForEach(notes.indices, id: \.self) { i in MarkLine(at: notes[i].at, text: notes[i].text) }
@@ -323,22 +330,30 @@ struct MeetingMarkField: View {
                 .onSubmit { notebooks.save(meeting, model: model) }
                 .help(L("Enter — сохранить, Option-Enter — новая строка.", "Return saves, Option-Return adds a line."))
                 HStack {
-                    Menu {
-                        Button(meeting.state == .recording ? L("Сейчас", "Now") : L("Конец встречи", "End of meeting")) {
-                            setAnchor(meeting.state == .recording ? model.clock.meetingElapsed : meeting.duration)
-                        }
-                        if meeting.state == .recording {
-                            ForEach(live.transcript.lines.reversed()) { line in
-                                Button(Fmt.clock(line.start) + " · " + String(line.text.prefix(54))) { setAnchor(line.start) }
+                    if listed {
+                        Menu {
+                            Button(meeting.state == .recording ? L("Сейчас", "Now") : L("Конец встречи", "End of meeting")) {
+                                setAnchor(meeting.state == .recording ? model.clock.meetingElapsed : meeting.duration)
                             }
-                        } else {
-                            ForEach((model.meetingTranscripts[meeting.id] ?? []).filter { !$0.isMark }.reversed()) { line in
-                                Button(Fmt.clock(line.start) + " · " + String(line.text.prefix(54))) { setAnchor(line.start) }
+                            if meeting.state == .recording {
+                                ForEach(live.transcript.lines.reversed()) { line in
+                                    Button(Fmt.clock(line.start) + " · " + String(line.text.prefix(54))) { setAnchor(line.start) }
+                                }
+                            } else {
+                                ForEach((model.meetingTranscripts[meeting.id] ?? []).filter { !$0.isMark }.reversed()) { line in
+                                    Button(Fmt.clock(line.start) + " · " + String(line.text.prefix(54))) { setAnchor(line.start) }
+                                }
                             }
-                        }
-                    } label: { Label(Fmt.clock(at), systemImage: "pin") }
-                    .fixedSize()
-                    .accessibilityLabel(L("Привязать к реплике", "Anchor to a turn"))
+                        } label: { Label(Fmt.clock(at), systemImage: "pin") }
+                        .fixedSize()
+                        .accessibilityLabel(L("Привязать к реплике", "Anchor to a turn"))
+                    } else {
+                        // Из проигрывателя заметка встаёт на текущее место записи, выбирать нечего.
+                        Label(Fmt.clock(at), systemImage: "pin")
+                            .font(TType.callout.monospacedDigit())
+                            .foregroundStyle(Palette.inkSecondary)
+                            .accessibilityLabel(L("Место в записи: ", "Point in the recording: ") + Fmt.clock(at))
+                    }
                     Spacer()
                     Button(L("Сохранить", "Save")) { notebooks.save(meeting, model: model) }
                         .buttonStyle(.mostik(.secondary, compact: true))
@@ -350,6 +365,47 @@ struct MeetingMarkField: View {
             }
         }
         .task(id: meeting.folder) { if !snapshot { notebooks.open(meeting.folder) } }
+    }
+}
+
+/// «Заметка» у проигрывателя: окошко с полем, заметка встаёт на то место записи, где стоит проигрыватель.
+/// Недописанная остаётся черновиком: булавка закрашена, пока её не сохранили.
+struct MeetingNoteButton: View {
+    @ObservedObject var model: AppModel
+    let meeting: AppModel.MeetingItem
+    @ObservedObject private var notebooks: MeetingNotebookModel
+    @State private var writing = false
+    @State private var start: Double?
+
+    init(model: AppModel, meeting: AppModel.MeetingItem) {
+        self.model = model
+        self.meeting = meeting
+        notebooks = model.meetingNotebooks
+    }
+
+    private var drafted: Bool {
+        !(notebooks.books[meeting.folder]?.draft?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        Button {
+            let live = model.meetingLive
+            let position = live.player?.meeting == meeting.id ? live.playerClock.position : 0
+            start = position > 0 ? position : nil
+            writing = true
+        } label: {
+            Label(L("Заметка", "Note"), systemImage: drafted ? "pin.fill" : "pin")
+        }
+        .buttonStyle(.mostik(.secondary, compact: true))
+        .help(L("Написать заметку к этому месту записи", "Write a note at this point of the recording"))
+        .popover(isPresented: $writing, arrowEdge: .top) {
+            MeetingMarkField(model: model, meeting: meeting, listed: false, start: start)
+                .padding(DS.Space.m)
+                .frame(width: 340)
+        }
+        .onChange(of: notebooks.books[meeting.folder]?.personalNotes.count) { old, new in
+            if let old, let new, new > old { writing = false }
+        }
     }
 }
 

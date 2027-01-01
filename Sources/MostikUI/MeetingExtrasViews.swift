@@ -434,35 +434,27 @@ struct MeetingFacts: View {
 
 // MARK: - Метрики говорения (W11)
 
-/// Только про вас: доля речи, самый длинный монолог, вопросы. Других участников не оцениваем.
-struct SpeakingMetricsCard: View {
-    let metrics: SpeakingMetrics
+/// Только про вас, одной строкой: доля речи и вопросы, самый длинный монолог — в подсказке.
+/// Других участников не оцениваем.
+struct MeetingMetricsSlot: View {
+    @ObservedObject var extras: MeetingExtrasModel
+    let meeting: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.Space.xs) {
-            // Плашки «видите только вы» нет (D7): всё в Mostik видит только сам пользователь.
-            GroupLabel(text: L("Вы на этой встрече", "You in this meeting"))
-            HStack(spacing: 0) {
-                figure(String(format: "%.0f%%", metrics.share * 100), L("ваша доля речи", "your share of talk"))
-                divider
-                figure(Fmt.clock(metrics.longestMonologue), L("самый длинный монолог", "longest monologue"))
-                divider
-                figure("\(metrics.questions)", L("заданные вами вопросы", "questions you asked"))
-            }
-            .padding(.vertical, DS.Space.xs)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous).strokeBorder(Palette.edge))
+        if let metrics = extras.metrics[meeting] {
+            Text(Self.line(metrics))
+                .font(TType.callout)
+                .foregroundStyle(Palette.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(L("Самый длинный монолог: ", "Longest monologue: ") + Fmt.clock(metrics.longestMonologue))
         }
     }
 
-    private var divider: some View { Rectangle().fill(Palette.edge).frame(width: 1, height: 32) }
-
-    private func figure(_ value: String, _ caption: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value).font(TType.figure(18, .semibold)).foregroundStyle(Palette.ink).monospacedDigit()
-            Text(caption).font(TType.caption).foregroundStyle(Palette.inkSecondary).lineLimit(1)
-        }
-        .frame(maxWidth: .infinity)
+    static func line(_ metrics: SpeakingMetrics) -> String {
+        let share = String(format: "%.0f%%", metrics.share * 100)
+        guard metrics.questions > 0 else { return L("Вы говорили \(share) времени.", "You spoke \(share) of the time.") }
+        let questions = L10n.plural(metrics.questions, ru: "вопрос", "вопроса", "вопросов", en: "question", "questions")
+        return L("Вы говорили \(share) времени и задали \(questions).", "You spoke \(share) of the time and asked \(questions).")
     }
 }
 
@@ -536,15 +528,6 @@ struct UpcomingSlot: View {
                 .padding(.horizontal, DS.Space.m)
                 .padding(.bottom, DS.Space.s)
         }
-    }
-}
-
-struct MeetingMetricsSlot: View {
-    @ObservedObject var extras: MeetingExtrasModel
-    let meeting: String
-
-    var body: some View {
-        if let metrics = extras.metrics[meeting] { SpeakingMetricsCard(metrics: metrics) }
     }
 }
 
