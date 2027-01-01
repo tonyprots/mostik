@@ -37,9 +37,9 @@ extension Snapshots {
                     .background(Palette.canvas),
                   "settings-audio-storage" + suffix, dir, width: 688, dark: dark)
 
-            // Настройки встреч «Ещё»: переключатель расшифровки по ходу встречи.
+            // Настройки встреч: переключатель расшифровки по ходу встречи.
             let more = demoModel()
-            write(MeetingLiveSettingsSection(model: more).padding(DS.Space.l).frame(maxWidth: .infinity, alignment: .topLeading)
+            write(VStack(spacing: 0) { MeetingLiveSettingsSection(model: more, part: .live); MeetingLiveSettingsSection(model: more, part: .more) }.padding(DS.Space.l).frame(maxWidth: .infinity, alignment: .topLeading)
                     .background(Palette.canvas),
                   "settings-meeting-live" + suffix, dir, width: 688, dark: dark)
         }

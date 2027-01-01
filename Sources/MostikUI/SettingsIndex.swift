@@ -15,7 +15,7 @@ struct SettingsIndex {
     }
 
     static var items: [Item] {
-        let adv = SettingsRoute.advanced
+        let dev = SettingsRoute.developer
         return [
             // Основное
             Item(id: "myName", pane: .general, title: L("Имя и фамилия", "Your name"), keywords: "name имя фамилия я me zoom звонок участник"),
@@ -53,19 +53,19 @@ struct SettingsIndex {
             Item(id: "calendarGoogle", pane: .meetings, title: L("Google Календарь", "Google Calendar"), keywords: "google gmail calendar account oauth календарь гугл аккаунт"),
             Item(id: "calendarYandex", pane: .meetings, title: L("Яндекс Календарь", "Yandex Calendar"), keywords: "yandex caldav calendar app password яндекс календарь пароль приложения"),
             Item(id: "calendarMac", pane: .meetings, title: L("Календарь macOS", "macOS Calendar"), keywords: "macos apple icloud exchange calendar eventkit календарь мак айклауд"),
-            Item(id: "calendarCommand", pane: .meetings, title: L("Команда календаря", "Calendar command"), keywords: "calendar command external json exchange календарь команда внешний рабочий", reveal: "more"),
+            Item(id: "calendarCommand", pane: .meetings, title: L("Команда календаря", "Calendar command"), keywords: "calendar command external json exchange календарь команда внешний рабочий"),
             Item(id: "meetingSlides", pane: .meetings, title: L("Снимать слайды звонка", "Capture call slides"), keywords: "slides слайды кадры frames экран screen презентация"),
             Item(id: "meetingAutoStop", pane: .meetings, title: L("Останавливать запись после встречи", "Stop recording after the meeting"), keywords: "stop стоп"),
             Item(id: "meetingAI", pane: .meetings, title: L("Заметки, сводка и задачи", "Notes, summary and tasks"), keywords: "summary сводка claude cloud"),
             Item(id: "voiceMemory", pane: .meetings, title: L("Узнавать собеседников по голосу", "Recognise people by voice"), keywords: "voiceprint голос память speakers"),
             Item(id: "ownerVoiceprint", pane: .meetings, title: L("Узнавать мой голос по диктовкам", "Recognise my voice from dictation"), keywords: "voiceprint мой голос я me room комната"),
-            Item(id: "archiveBrief", pane: .meetings, title: L("Справка перед встречей", "Pre-meeting brief"), keywords: "brief бриф архив", reveal: "more"),
-            Item(id: "weeklyDigest", pane: .meetings, title: L("Итоги недели", "Weekly recap"), keywords: "digest неделя сводка", reveal: "more"),
-            Item(id: "meetingHints", pane: .meetings, title: L("Подсказки во время встречи", "Hints during meetings"), keywords: "hints подсказки", reveal: "more"),
-            Item(id: "meetingLiveDraft", pane: .meetings, title: L("Расшифровка по ходу встречи", "Live draft during meetings"), keywords: "live черновик по ходу нагрев батарея battery thermal 8 гб", reveal: "more"),
-            Item(id: "meetingHotkey", pane: .meetings, title: L("Начать или остановить запись встречи", "Start or stop meeting recording"), keywords: "⌃⌘M hotkey shortcut сочетание", reveal: "more"),
-            Item(id: "meetingVoiceProcessing", pane: .meetings, title: L("Шумо- и эхоподавление встречи", "Meeting noise and echo suppression"), keywords: "echo эхо", reveal: "more"),
-            Item(id: "meetingHook", pane: .meetings, title: L("Своя команда после встречи", "Your command after a meeting"), keywords: "hook script shell команда obsidian", reveal: "more"),
+            Item(id: "archiveBrief", pane: .meetings, title: L("Справка перед встречей", "Pre-meeting brief"), keywords: "brief бриф архив"),
+            Item(id: "weeklyDigest", pane: .meetings, title: L("Итоги недели", "Weekly recap"), keywords: "digest неделя сводка"),
+            Item(id: "meetingHints", pane: .meetings, title: L("Подсказки во время встречи", "Hints during meetings"), keywords: "hints подсказки"),
+            Item(id: "meetingLiveDraft", pane: .meetings, title: L("Расшифровка по ходу встречи", "Live draft during meetings"), keywords: "live черновик по ходу нагрев батарея battery thermal 8 гб"),
+            Item(id: "meetingHotkey", pane: .meetings, title: L("Начать или остановить запись встречи", "Start or stop meeting recording"), keywords: "⌃⌘M hotkey shortcut сочетание"),
+            Item(id: "meetingVoiceProcessing", pane: .meetings, title: L("Шумо- и эхоподавление встречи", "Meeting noise and echo suppression"), keywords: "echo эхо"),
+            Item(id: "meetingHook", pane: .meetings, title: L("Своя команда после встречи", "Your command after a meeting"), keywords: "hook script shell команда obsidian", reveal: SettingsRoute.meetingModel),
             // Агенты
             Item(id: "claudeCode", pane: .agents, title: L("Подключение к Claude Code", "Claude Code connection"), keywords: "mcp skill hook скилл"),
             Item(id: "codex", pane: .agents, title: L("Подключение к Codex", "Codex connection"), keywords: "mcp skill config.toml"),
@@ -77,7 +77,9 @@ struct SettingsIndex {
             Item(id: "agentApps", pane: .agents, title: L("Приложения агентов", "Agent apps"), keywords: "bundle id cursor zed редактор", reveal: "more"),
             Item(id: "agentHint", pane: .agents, title: L("Ближайшая встреча — агенту на старте", "Your next meeting, to the agent at start"), keywords: "hook calendar календарь рабочие часы выходные участники attendees", reveal: "more"),
             Item(id: "mostikCommand", pane: .agents, title: L("Команда mostik в терминале", "The mostik command in a terminal"), keywords: "cli json spec", reveal: "more"),
-            // Приватность и данные
+            Item(id: "meetingSuggestions", pane: .meetings, title: L("Предложения после встречи", "Suggestions after a meeting"), keywords: "задачи термины имена предложения tasks proposals"),
+            Item(id: "askCloud", pane: .meetings, title: L("Облачный ИИ для вопросов", "Cloud AI for questions"), keywords: "спросить ask cloud claude codex вопрос", reveal: SettingsRoute.meetingModel),
+            // Приватность
             Item(id: "sendNothing", pane: .privacy, title: L("Ничего не отправлять", "Send nothing"), keywords: "privacy offline cloud облако офлайн приватность агенты пауза"),
             Item(id: "privacyLedger", pane: .privacy, title: L("Что уходит с этого Mac", "What leaves this Mac"), keywords: "privacy cloud облако приватность"),
             Item(id: "retentionDays", pane: .privacy, title: L("Хранить историю", "Keep history"), keywords: "history история дни"),
@@ -87,18 +89,19 @@ struct SettingsIndex {
             Item(id: "meetingDays", pane: .privacy, title: L("Срок хранения встреч", "Keep meetings for"), keywords: "retention delete удалять корзина trash звук audio дни"),
             Item(id: "permissions", pane: .privacy, title: L("Доступ: микрофон, универсальный доступ, звук собеседников, запись экрана", "Access: microphone, accessibility, other side’s audio, screen recording"), keywords: "permissions разрешения tcc"),
             Item(id: "updateFeed", pane: .privacy, title: L("Проверка обновлений", "Update checks"), keywords: "updates sparkle обновления проверять github"),
-            Item(id: "verify", pane: .privacy, title: L("Второе распознавание терминов", "Second pass for terms"), keywords: "verify double-check перепроверка проверка второй движок", reveal: adv),
-            Item(id: "developerTerms", pane: .privacy, title: L("IT-термины в русской речи", "Tech terms in Russian speech"), keywords: "gigaam dev docker developer разработчик термины латиница программист", reveal: adv),
-            Item(id: "warmMicrophone", pane: .privacy, title: L("Держать микрофон наготове", "Keep the microphone ready"), keywords: "microphone микрофон тёплый", reveal: adv),
-            Item(id: "learnFromEdits", pane: .privacy, title: L("Учиться на правках", "Learn from edits"), keywords: "learn правки словарь", reveal: adv),
-            Item(id: "codeTerms", pane: .privacy, title: L("Термины из кода", "Terms from code"), keywords: "code developer разработчик код репозиторий repository проект project", reveal: adv),
-            Item(id: "autoProject", pane: .privacy, title: L("Определять проект сам", "Detect the project"), keywords: "project git проект", reveal: adv),
-            Item(id: "projectPath", pane: .privacy, title: L("Папка проекта", "Project folder"), keywords: "folder папка словарь glossary", reveal: adv),
-            Item(id: "contextClipboard", pane: .privacy, title: L("Буфер обмена как подсказка модели", "Clipboard as a hint for the model"), keywords: "clipboard буфер", reveal: adv),
-            Item(id: "streamInsert", pane: .privacy, title: L("Вставлять по ходу причёсывания", "Insert while polishing"), keywords: "stream потоковая", reveal: adv),
-            Item(id: "engine", pane: .privacy, title: L("Движок распознавания", "Recognition engine"), keywords: "engine python движок", reveal: adv),
-            Item(id: "models", pane: .privacy, title: L("Модели", "Models"), keywords: "models download скачать модель parakeet whisper gemma", reveal: adv),
-            Item(id: "doctor", pane: .privacy, title: L("Диагностика", "Diagnostics"), keywords: "doctor diagnostics логи logs проверка", reveal: adv),
+            // Распознавание
+            Item(id: "verify", pane: .recognition, title: L("Второе распознавание терминов", "Second pass for terms"), keywords: "verify double-check перепроверка проверка второй движок"),
+            Item(id: "developerTerms", pane: .recognition, title: L("IT-термины в русской речи", "Tech terms in Russian speech"), keywords: "gigaam dev docker developer разработчик термины латиница программист"),
+            Item(id: "warmMicrophone", pane: .recognition, title: L("Держать микрофон наготове", "Keep the microphone ready"), keywords: "microphone микрофон тёплый"),
+            Item(id: "learnFromEdits", pane: .recognition, title: L("Учиться на правках", "Learn from edits"), keywords: "learn правки словарь"),
+            Item(id: "codeTerms", pane: .recognition, title: L("Термины из кода", "Terms from code"), keywords: "code developer разработчик код репозиторий repository проект project", reveal: dev),
+            Item(id: "autoProject", pane: .recognition, title: L("Определять проект сам", "Detect the project"), keywords: "project git проект", reveal: dev),
+            Item(id: "projectPath", pane: .recognition, title: L("Папка проекта", "Project folder"), keywords: "folder папка словарь glossary", reveal: dev),
+            Item(id: "contextClipboard", pane: .recognition, title: L("Буфер обмена как подсказка модели", "Clipboard as a hint for the model"), keywords: "clipboard буфер", reveal: dev),
+            Item(id: "streamInsert", pane: .recognition, title: L("Вставлять по ходу причёсывания", "Insert while polishing"), keywords: "stream потоковая", reveal: dev),
+            Item(id: "engine", pane: .recognition, title: L("Движок распознавания", "Recognition engine"), keywords: "engine python движок", reveal: dev),
+            Item(id: "models", pane: .recognition, title: L("Модели", "Models"), keywords: "models download скачать модель parakeet whisper gemma", reveal: SettingsRoute.models),
+            Item(id: "doctor", pane: .recognition, title: L("Диагностика", "Diagnostics"), keywords: "doctor diagnostics логи logs проверка", reveal: SettingsRoute.doctor),
         ]
     }
 

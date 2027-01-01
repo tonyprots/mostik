@@ -12,9 +12,9 @@ import MostikCore
 
 /// Разделы Настроек в порядке боковой панели (решение автора: 9 разделов → 5).
 /// «Агенты» видны, только если агент найден (`AppModel.visibleSettingsPanes`);
-/// «Дополнительно» — раскрывающийся блок внутри «Приватности и данных».
+/// Модели, настройки для разработчиков и диагностика — в «Распознавании».
 public enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
-    case general, text, meetings, agents, privacy
+    case general, text, meetings, agents, recognition, privacy
 
     public var id: String { rawValue }
 
@@ -24,21 +24,23 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
         case .text: L("Текст", "Text")
         case .meetings: L("Встречи", "Meetings")
         case .agents: L("Агенты", "Agents")
+        case .recognition: L("Распознавание", "Recognition")
         case .privacy: L("Приватность и данные", "Privacy & Data")
         }
     }
 
     /// Одна строка под заголовком раздела: о чём он.
-    var subtitle: String {
+    var subtitle: String? {
         switch self {
         case .general: L("Язык, клавиша и микрофон — всё для первой диктовки.",
                          "Language, key and microphone: all you need for a first dictation.")
         case .text: L("Как сказанное становится текстом: причёсывание, правила, приложения.",
                       "How speech becomes text: polishing, rules and per-app settings.")
-        case .meetings: L("Запись встреч, заметки и память голосов.",
-                          "Meeting recording, notes and voice memory.")
+        case .meetings: nil  // группы сами говорят, о чём они
         case .agents: L("Диктовка в Claude Code, Codex, Cursor и терминал.",
                         "Dictating into Claude Code, Codex, Cursor and the terminal.")
+        case .recognition: L("Чем Mostik слышит речь и что проверить, если он ошибается.",
+                             "What Mostik hears speech with, and what to check when it gets words wrong.")
         case .privacy: L("Что остаётся на этом Mac, что и когда может уйти в сеть.",
                          "What stays on this Mac, and what may leave it and when.")
         }
@@ -51,6 +53,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
         case .text: "text.cursor"
         case .meetings: "person.2"
         case .agents: "terminal"
+        case .recognition: "waveform"
         case .privacy: "hand.raised"
         }
     }
@@ -114,16 +117,19 @@ struct FormDisclosure<Content: View>: View {
     let contents: String
     /// Состояние сейчас: «5 моделей установлено», «всё выключено».
     let state: String
+    /// Внутри что-то мешает работе: состояние охрой, чтобы беда не пряталась за свёрнутым блоком.
+    let warning: Bool
     @State private var open: Bool
     /// `false` — внутри уже свои группы (`FormGroup`): раскрытое идёт ими, без карточки вокруг карточек.
     let grouped: Bool
     @ViewBuilder var content: Content
 
-    init(title: String, contents: String, state: String, open: Bool = false, grouped: Bool = true,
+    init(title: String, contents: String, state: String, warning: Bool = false, open: Bool = false, grouped: Bool = true,
          @ViewBuilder content: () -> Content) {
         self.title = title
         self.contents = contents
         self.state = state
+        self.warning = warning
         self.grouped = grouped
         _open = State(initialValue: open)
         self.content = content()
@@ -144,7 +150,7 @@ struct FormDisclosure<Content: View>: View {
                     Spacer(minLength: DS.Space.s)
                     if !open {
                         (Text(contents + " · ").foregroundStyle(Palette.inkSecondary)
-                         + Text(state).foregroundStyle(Palette.ink))
+                         + Text(state).foregroundStyle(warning ? Palette.doubt : Palette.ink))
                             .font(FormType.hint)
                             .lineLimit(1)
                             .truncationMode(.head)

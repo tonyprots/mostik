@@ -19,11 +19,7 @@ struct MeetingLiveSlot: View {
 
     var body: some View {
         if meeting.state == .recording {
-            VStack(alignment: .leading, spacing: DS.Space.s) {
-                // «Только текст» — не переключатель, а состояние из Настроек (D4).
-                if live.textOnly { TextOnlyNote() }
-                if model.settings.meetingLive.liveTranscript { LiveTranscriptPanel(live: live) }
-            }
+            if model.settings.meetingLive.liveTranscript { LiveTranscriptPanel(live: live) }
         } else if case .failed = meeting.state, live.drafts.contains(meeting.id) {
             LiveDraftFallbackRow(live: live, meeting: meeting.id)
         } else if meeting.state == .done && live.continuable.contains(meeting.id) && !model.isMeetingRecording {
@@ -45,20 +41,6 @@ struct MeetingLiveSlot: View {
     }
 }
 
-/// «Только текст» (W15) идущей записи — строкой-состоянием. Выбор живёт в Настройках → «Звук встреч»,
-/// где он объяснён; переключатель из вкладки и меню убран (отзыв автора, D4).
-struct TextOnlyNote: View {
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: "text.bubble").font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.inkTertiary)
-            Text(L("Звук этой встречи не сохранится, останется только текст. Так задано в Настройках → «Звук встреч».",
-                   "This meeting’s audio won’t be kept, only the text. Set in Settings → Meeting audio."))
-                .font(TType.callout).foregroundStyle(Palette.inkSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
 /// Живая расшифровка (W10): строки по дорожкам, прокрутка к последней, копирование всего.
 struct LiveTranscriptPanel: View {
     @ObservedObject var live: MeetingLiveModel
@@ -67,13 +49,13 @@ struct LiveTranscriptPanel: View {
     @State private var editingSpeaker = false
     @State private var editLine: (id: Int, session: UUID)?
     @State private var draftName = ""
-    /// Высота строк: блок растёт по содержимому до 280 pt, дальше прокрутка (П9-B).
+    /// Высота строк: блок растёт по содержимому до 320 pt, дальше прокрутка (П9-B).
     @State private var contentHeight: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.xs) {
             HStack(alignment: .firstTextBaseline) {
-                GroupLabel(text: L("По ходу встречи", "As it happens"),
+                GroupLabel(text: L("Расшифровка по ходу", "Live transcript"),
                            trailing: live.transcript.lines.isEmpty ? nil : L("черновик", "draft"))
                 Button {
                     copyToPasteboard(live.plainText)
@@ -90,8 +72,8 @@ struct LiveTranscriptPanel: View {
                 SnapshotSafeScroll(.vertical) {
                     LazyVStack(alignment: .leading, spacing: DS.Space.xs) {  // шаг 2, п. 9
                         if live.transcript.lines.isEmpty {
-                            Text(live.liveNote ?? L("Первые строки появятся через 15–25 секунд разговора.",
-                                                    "The first lines appear after 15–25 seconds of talk."))
+                            Text(live.liveNote ?? L("Слушаю. Первые строки появятся через 15–25 секунд разговора.",
+                                                    "Listening. The first lines appear after 15–25 seconds of talk."))
                                 .font(TType.callout).foregroundStyle(Palette.inkTertiary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -131,7 +113,7 @@ struct LiveTranscriptPanel: View {
                         Color.clear.preference(key: LiveDraftHeight.self, value: geo.size.height)
                     })
                 }
-                .frame(height: snapshot ? nil : min(max(contentHeight, 44), 280), alignment: .top)
+                .frame(height: snapshot ? nil : min(max(contentHeight, 44), 320), alignment: .top)
                 .onPreferenceChange(LiveDraftHeight.self) { contentHeight = $0 }
                 .onChange(of: live.transcript.lines.count) {
                     copied = false
@@ -142,8 +124,8 @@ struct LiveTranscriptPanel: View {
             }
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous).strokeBorder(Palette.edge))
-            Text(L("После остановки Mostik подготовит полную расшифровку и разделит голоса, если модель доступна.",
-                   "After recording, Mostik prepares the full transcript and separates voices when the model is available."))
+            Text(L("Это черновик. Полная расшифровка с голосами будет после остановки.",
+                   "This is a draft. The full transcript with voices comes after you stop."))
                 .font(TType.callout).foregroundStyle(Palette.inkTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -482,11 +464,11 @@ extension View {
 // MARK: - Настройки: встреча по ходу записи, шумоподавление
 
 struct MeetingLiveSettingsSection: View {
-    /// `.more` — ⌃⌘M и шумоподавление в «Ещё». Текст предупреждения о записи в настройках не правится:
+    /// `.live` — расшифровка по ходу в «Во время», `.more` — ⌃⌘M и шумоподавление там же. Текст предупреждения о записи в настройках не правится:
     /// его копируют прямо во время встречи (`CopyWarningButton`).
     /// Расшифровка по ходу встречи — переключатель (GAP-5: на 8 ГБ выключена по умолчанию, включить можно);
     /// «только текст» живёт в «Приватность и данные → Хранение», автостарт убран.
-    enum Part { case more }
+    enum Part { case live, more }
 
     @ObservedObject var model: AppModel
     @ObservedObject var live: MeetingLiveModel
@@ -500,15 +482,15 @@ struct MeetingLiveSettingsSection: View {
 
     var body: some View {
         switch part {
+        case .live:
+            // GAP-5: на Mac с 8 ГБ и меньше по умолчанию выключена; на паузе при нагреве и на слабой батарее.
+            FormToggle(title: L("Расшифровка по ходу встречи", "Live draft during meetings"),
+                       hint: liveHint,
+                       details: L("Черновик строк во время звонка — локально, кусками по 12–25 с. Встаёт на паузу, когда Mac греется, включено энергосбережение или заряд ниже 20 %, и продолжает сам. Полная расшифровка после встречи от этого не зависит. Если она не удастся или её отменят, черновик останется в папке встречи.",
+                                  "Draft lines during the call — on this Mac, in 12–25 s pieces. Pauses when the Mac is hot, Low Power Mode is on or the battery is below 20%, and resumes by itself. The full transcript after the meeting doesn’t depend on it. If that fails or is cancelled, the draft stays in the meeting folder."),
+                       isOn: bind(\.meetingLive.liveTranscript))
         case .more:
             VStack(alignment: .leading, spacing: 0) {
-                // GAP-5: на Mac с 8 ГБ и меньше по умолчанию выключена; на паузе при нагреве и на слабой батарее.
-                FormToggle(title: L("Расшифровка по ходу встречи", "Live draft during meetings"),
-                           hint: liveHint,
-                           details: L("Черновик строк во время звонка — локально, кусками по 12–25 с. Встаёт на паузу, когда Mac греется, включено энергосбережение или заряд ниже 20 %, и продолжает сам. Полная расшифровка после встречи от этого не зависит. Если она не удастся или её отменят, черновик останется в папке встречи.",
-                                      "Draft lines during the call — on this Mac, in 12–25 s pieces. Pauses when the Mac is hot, Low Power Mode is on or the battery is below 20%, and resumes by itself. The full transcript after the meeting doesn’t depend on it. If that fails or is cancelled, the draft stays in the meeting folder."),
-                           isOn: bind(\.meetingLive.liveTranscript))
-                FormDivider()
                 FormToggle(title: L("Начать или остановить запись", "Start or stop recording"), keys: ["⌃", "⌘", "M"],
                            hint: hotkeyHint, warning: hotkeyBusy, isOn: bind(\.meetingLive.hotkey))
                 FormDivider()
@@ -525,7 +507,12 @@ struct MeetingLiveSettingsSection: View {
         }
     }
 
-    private var hotkeyBusy: Bool { model.settings.meetingLive.hotkey && !live.hotkeyActive }
+    private var hotkeyBusy: Bool { Self.hotkeyBusy(model) }
+
+    /// Сочетание включено, но его держит другое приложение.
+    static func hotkeyBusy(_ model: AppModel) -> Bool {
+        model.settings.meetingLive.hotkey && !model.meetingLive.hotkeyActive
+    }
 
     private var liveHint: String {
         if model.settings.meetingLive.liveTranscriptChoice == nil, let gb = MemoryProfile.lowGigabytes() {

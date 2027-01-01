@@ -1,18 +1,19 @@
 import SwiftUI
 import MostikCore
 
-/// Снимки Настроек по разделам (5 разделов — решение автора): `settings-<раздел>.png`,
+/// Снимки Настроек по разделам: `settings-<раздел>.png`,
 /// «Встречи» — `settings-meetings-pane` (имя `settings-meetings` занято снимком одной группы).
 /// Кадр — вкладка Настроек без переключателя вкладок высотой под содержимое раздела, но не ниже её минимальной высоты 520 pt;
 /// `main-settings-tab` — всё главное окно на вкладке Настроек.
-/// Отдельно — «Приватность и данные» с раскрытым «Дополнительно», как его открывает «Нужны модели».
+/// Отдельно — «Распознавание» с раскрытым блоком, как его открывают «Нужны модели» и «Вся диагностика».
 extension Snapshots {
     static func settingsPaneShot(_ pane: SettingsPane) -> (name: String, height: CGFloat) {
         switch pane {
         case .general: return ("settings-general", 720)
         case .text: return ("settings-text", 1190)
-        case .meetings: return ("settings-meetings-pane", 720)
+        case .meetings: return ("settings-meetings-pane", 2000)
         case .agents: return ("settings-agents", 840)
+        case .recognition: return ("settings-recognition", 2000)
         case .privacy: return ("settings-privacy", 1440)
         }
     }
@@ -77,8 +78,7 @@ extension Snapshots {
         // в docs/snapshots эти кадры не идут.
         if ProcessInfo.processInfo.environment["MOSTIK_SNAPSHOT_SETTINGS_OPEN"] == "1" {
             for (pane, reveal, name) in [(SettingsPane.general, "triggers", "general-triggers"), (.text, "voice", "text-voice"),
-                                         (.text, "styles", "text-styles"), (.meetings, "more", "meetings-more"),
-                                         (.agents, "more", "agents-more")] {
+                                         (.text, "styles", "text-styles"), (.agents, "more", "agents-more")] {
                 write(SettingsWindowView(model: settingsDemo(pane, reveal: reveal)), "check-settings-" + name, dir,
                       width: 900, height: 2400)
             }
@@ -106,9 +106,5 @@ extension Snapshots {
         open.settings.meetingHook = MeetingHookSettings(enabled: true, command: "~/bin/after-meeting.sh")
         open.agentTools.agentAccess = true
         write(SettingsWindowView(model: open), "settings-privacy-open", dir, width: 900, height: 1300)
-        for dark in [false, true] {
-            write(SettingsWindowView(model: settingsDemo(.privacy, reveal: SettingsRoute.advanced)),
-                  "settings-privacy-advanced" + (dark ? "-dark" : ""), dir, width: 900, height: 2800, dark: dark)
-        }
     }
 }

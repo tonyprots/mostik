@@ -201,10 +201,11 @@ final class MeetingLiveController {
     // MARK: W10 — живая расшифровка
 
     private func liveTick(final: Bool) {
-        guard model.settings.meetingLive.liveTranscript, let recorder, let folder else { return }
+        guard let recorder, let folder else { return }
         let segments = recorder.segments
         // GAP-5: нагрев, энергосбережение, батарея ниже 20 % — записанное пропускаем, модель не зовём.
-        if live.livePause != nil {
+        // Расшифровка по ходу выключена — тоже: включат посреди встречи, и черновик пойдёт с этого места.
+        if live.livePause != nil || !model.settings.meetingLive.liveTranscript {
             for tail in tails { tail.skip(folder: folder, segments: segments) }
             pending = []
             return

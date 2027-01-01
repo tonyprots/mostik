@@ -14,7 +14,7 @@ For a short introduction and installation, see the [README](../README.md). This 
 
 - **Recognised while you talk.** Mostik transcribes your speech in short windows as you go. After you release the
   key, it finishes the text, rechecking it if you downloaded a second model and polishing it if you turned that on, and pastes it.
-- **An optional second model.** It is a separate download in Settings → Privacy & Data → Advanced. In its own process (Whisper Turbo for Russian, Parakeet
+- **An optional second model.** It is a separate download in Settings → Recognition → Models. In its own process (Whisper Turbo for Russian, Parakeet
   TDT v3 for English) it rechecks what the main model heard. Where the two disagree, the word is marked in the history: **Remember** fixes it and adds it to your
   glossary, **Dismiss** stops Mostik from suggesting that pair again.
 - **Speech rules.** Say "new paragraph", "new line" or "scratch that", and Mostik breaks the line or removes the
@@ -34,7 +34,7 @@ field. ⌃⌘Z undoes the last paste, ⌃⌘R swaps in the raw transcript. Nothi
 
 ## Glossary
 
-- **Personal glossary.** Each entry has two columns, "how it is spelled" and "how recognition hears it".
+- **My words.** The Glossary opens on your own words. Each entry has two columns, "how it is spelled" and "how recognition hears it".
   Replacement works on whole words, and the longer rule wins.
 - **Names and projects** come from your calendar (meetings and attendees) and from folders of notes you add.
 - **Terms from your code** (developer option, off by default). Turn on “Terms from code” in Settings, and Mostik
@@ -43,7 +43,7 @@ field. ⌃⌘Z undoes the last paste, ⌃⌘R swaps in the raw transcript. Nothi
 - **It learns from your edits.** For a minute after pasting, Mostik compares the field with what it typed (password
   fields are never read). Correct a word the same way a second time, and it offers to remember it. Only what you confirm
   goes into the glossary, and learning can be turned off.
-- **Import** your words from Handy, Wispr Flow, a CSV file or the clipboard, with a preview of what is new.
+- **Import** your words from Handy, Wispr Flow, a CSV file or the clipboard, with a preview of what is new: press “Import from…” in My words.
 
 <img src="images/en/hud-learn-suggestion.png" width="480" alt="Mostik suggestion card: You corrected this twice, cloud code to Claude Code, with No and Remember buttons">
 
@@ -59,9 +59,9 @@ field. ⌃⌘Z undoes the last paste, ⌃⌘R swaps in the raw transcript. Nothi
   tasks with owners and follow-up drafts. They are made by the local model or by Claude or Codex with your consent. Nothing is
   sent or created on its own.
 - **Call slides.** Off by default. Mostik saves a frame of the call window when the picture changes, and the meeting page shows the frames in time order. Click one to enlarge it, play the recording from that moment or jump to the transcript.
-- **In-person meetings.** Choose room recording for a shared microphone. Mostik separates speakers on-device when diarization is available. You can name them afterwards.
-- **Meeting vocabulary and notes.** Pin expected spellings before recording. Retries reuse the meeting’s dictionary. Timestamped notes and unfinished drafts remain in the meeting folder.
-- **Ask.** The “Ask about your meetings…” field above the list (or ⌘K) answers across the archive; the field in a meeting answers from that meeting only. Answers link to passages you can open and play. The local model answers by default; without it, Mostik shows the matching passages instead of guessing. A cloud AI answers only if you turn on “Cloud AI for questions” and gave the cloud meeting consent; this-Mac-only meetings never go to the cloud. A finished meeting can also draft an email from its summary and tasks.
+- **In-person meetings.** Open the list next to “Record meeting” and choose “In-person meeting” to record with a shared microphone. Mostik separates speakers on-device when diarization is available. You can name them afterwards.
+- **Notes and live transcript.** While a meeting is being recorded, its page shows the time, Pause, Finish and a large note field: Return saves the note at the second you started typing. The live transcript runs right below it; on Macs with 8 GB of memory it is off until you turn it on there. Retries reuse the meeting’s dictionary. Timestamped notes and unfinished drafts remain in the meeting folder.
+- **Ask.** The “Ask or find…” field above the list (or ⌘K) answers across the archive; the field in a meeting answers from that meeting only. Answers link to passages you can open and play. The local model answers by default; without it, Mostik shows the matching passages instead of guessing. A cloud AI answers only if you turn on “Cloud AI for questions” and gave the cloud meeting consent; this-Mac-only meetings never go to the cloud. A finished meeting can also draft an email from its summary and tasks.
 - **Suggestions.** Above the meeting list, “Suggestions: N”: after transcription Mostik finds tasks from the summary (Keep or Not a task), new glossary terms and speaker names from call-window hints; before a calendar meeting a quiet brief lands there too. Nothing runs until you press Accept. Switches in Settings → Meetings: “Suggestions after a meeting” and “Pre-meeting brief”; notifications only in working hours.
 - **A brief before the next call.** With a calendar connected, Mostik writes a Markdown file to `briefs/` 10 minutes
   before a meeting: what was agreed last time and who promised what. Your agent can read it through MCP.

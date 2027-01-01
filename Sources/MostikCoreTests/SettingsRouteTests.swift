@@ -6,12 +6,12 @@ import MostikCore
 /// а что экраны зовут именно её, сверяем по исходникам, как страж локализации.
 func runSettingsRouteTests() {
     // Куда ведёт каждая ссылка.
-    // 5 разделов (решение автора): модели и диагностика — в «Дополнительно» приватности.
-    equal(SettingsRoute.panes, ["general", "text", "meetings", "agents", "privacy"], "пять разделов в порядке боковой панели")
-    equal(SettingsRoute.modelsNeeded.pane, "privacy", "«Нужны модели» — в «Приватность и данные»")
-    equal(SettingsRoute.modelsNeeded.reveal, SettingsRoute.advanced, "…и сразу раскрывает «Дополнительно» со списком моделей")
-    equal(SettingsRoute.fullCheckup.pane, "privacy", "«Вся диагностика» — в «Приватность и данные»")
-    equal(SettingsRoute.fullCheckup.reveal, SettingsRoute.advanced, "…и раскрывает «Дополнительно» с диагностикой")
+    // Модели и диагностика — в «Распознавании», а не внутри приватности (макеты, которые выбрал Антон).
+    equal(SettingsRoute.panes, ["general", "text", "meetings", "agents", "recognition", "privacy"], "разделы в порядке боковой панели")
+    equal(SettingsRoute.modelsNeeded.pane, "recognition", "«Нужны модели» — в «Распознавание»")
+    equal(SettingsRoute.modelsNeeded.reveal, SettingsRoute.models, "…и сразу показывает список моделей")
+    equal(SettingsRoute.fullCheckup.pane, "recognition", "«Вся диагностика» — в «Распознавание»")
+    equal(SettingsRoute.fullCheckup.reveal, SettingsRoute.doctor, "…и показывает диагностику")
     equal(SettingsRoute.hotkey.pane, "general", "«Настройки клавиши» — в «Основное»")
     equal(SettingsRoute.chooseModel.pane, "text", "«Модель причёсывания» — в «Текст»")
     equal(SettingsRoute.chooseMeetingModel.pane, "meetings", "«Выбрать модель» у встречи — в «Встречи», а не в «Текст»")
@@ -25,17 +25,15 @@ func runSettingsRouteTests() {
         equal(SettingsRoute.pane(pane).reveal, nil, "«Изменить» в \(pane) ничего не раскрывает")
     }
     // Старые имена разделов (их могли запомнить ссылки) ведут туда, где теперь их настройки.
-    equal(SettingsRoute.pane("recognition").pane, "privacy", "«Распознавание» → «Приватность и данные»")
-    equal(SettingsRoute.pane("recognition").reveal, SettingsRoute.advanced, "…в «Дополнительно»")
-    equal(SettingsRoute.pane("advanced").pane, "privacy", "«Дополнительно» → «Приватность и данные»")
-    equal(SettingsRoute.pane("advanced").reveal, SettingsRoute.advanced, "…раскрытое")
+    equal(SettingsRoute.pane("advanced").pane, "recognition", "«Дополнительно» → «Распознавание»")
+    equal(SettingsRoute.pane("advanced").reveal, SettingsRoute.developer, "…редкое — в «Для разработчиков»")
     for old in ["polish", "speechRules", "scenarios"] {
         equal(SettingsRoute.pane(old).pane, "text", "\(old) → «Текст»")
     }
     equal(SettingsRoute.pane("нет такого").pane, nil, "неизвестный раздел не сбрасывает выбор")
     // «Агенты» видны, только если на Mac найден агент.
-    equal(SettingsRoute.visiblePanes(agentFound: true), SettingsRoute.panes, "агент найден — все пять разделов")
-    equal(SettingsRoute.visiblePanes(agentFound: false), ["general", "text", "meetings", "privacy"], "агента нет — без «Агентов»")
+    equal(SettingsRoute.visiblePanes(agentFound: true), SettingsRoute.panes, "агент найден — все разделы")
+    equal(SettingsRoute.visiblePanes(agentFound: false), ["general", "text", "meetings", "recognition", "privacy"], "агента нет — без «Агентов»")
     equal(SettingsRoute.panes, SettingsInventory.panes, "разделы ссылок совпадают с описью")
 
     let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -86,7 +84,8 @@ func runSettingsRouteTests() {
         ("Mostik/AppController.swift", "self?.refreshInputDevices()\n            self?.windows.showMain()", "контроллер открывает главное окно на Настройках"),
         ("MostikUI/SettingsTab.swift", ".onAppear { model.onSettingsShown() }", "вкладка Настроек перечитывает микрофоны при показе"),
         ("MostikUI/SettingsTab.swift", "ForEach(model.visibleSettingsPanes)", "боковая панель показывает только видимые разделы"),
-        ("MostikUI/SettingsTab.swift", "open: model.settingsReveal == SettingsRoute.advanced", "«Дополнительно» раскрывается по ссылке"),
+        ("MostikUI/SettingsTab.swift", ".id(SettingsRoute.models)", "к «Моделям» прокручивает ссылка"),
+        ("MostikUI/SettingsTab.swift", ".id(SettingsRoute.doctor)", "к «Диагностике» прокручивает ссылка"),
     ]
     for (file, token, what) in sites {
         check(read(file).contains(token), "\(what): \(token) в \(file)")

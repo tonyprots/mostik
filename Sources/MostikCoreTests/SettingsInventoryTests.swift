@@ -1,7 +1,7 @@
 import Foundation
 import MostikCore
 
-/// Опись Настроек (П9-А; 5 разделов): каждая прежняя настройка либо в своём новом разделе,
+/// Опись Настроек (П9-А; 6 разделов): каждая прежняя настройка либо в своём новом разделе,
 /// либо явно в списке «умолчание без контрола». Тест читает исходники, как страж локализации:
 /// токен настройки (путь ключа, строка, вызов) должен стоять в файле,
 /// а секция с ним — в разделе `// MARK: pane <раздел>` файла SettingsTab.swift.
@@ -25,7 +25,7 @@ struct SettingsDefaultEntry {
 }
 
 enum SettingsInventory {
-    static let panes = ["general", "text", "meetings", "agents", "privacy"]
+    static let panes = ["general", "text", "meetings", "agents", "recognition", "privacy"]
 
     static func e(_ title: String, _ pane: String, _ token: String,
                   _ file: String = "SettingsTab.swift", via section: String? = nil) -> SettingsInventoryEntry {
@@ -65,24 +65,26 @@ enum SettingsInventory {
         e("Перевод ⌃⌘E", "text", "$0.translateTone =", "PolishExtrasSettings.swift", via: ".modes"),
         e("Задача ⌃⌘J", "text", "pendingMode", "PolishExtrasSettings.swift", via: ".modes"),
         // Встречи
-        e("Подсказывать о звонках", "meetings", "bind(\\.meetingSuggest)", "MeetingSettingsSection.swift", via: "MeetingSettingsSection"),
-        e("Напоминать о встречах: выкл или за сколько минут", "meetings", "$0.meetingReminder = m > 0", "MeetingSettingsSection.swift", via: "MeetingSettingsSection"),
-        e("Календарь", "meetings", "onSetCalendarEnabled", "MeetingSettingsSection.swift", via: "MeetingSettingsSection"),
-        e("Слайды звонка", "meetings", "meetingAssist.slides = on", "MeetingSettingsSection.swift", via: "MeetingSettingsSection"),
-        e("Останавливать после встречи", "meetings", "\\.meetingAutoStop", "MeetingSettingsSection.swift", via: "MeetingSettingsSection"),
+        e("Подсказывать о звонках", "meetings", "bind(\\.meetingSuggest)", "MeetingSettingsSection.swift", via: "MeetingSettingsSection(model: model, part: .before)"),
+        e("Напоминать о встречах: выкл или за сколько минут", "meetings", "$0.meetingReminder = m > 0", "MeetingSettingsSection.swift", via: "MeetingSettingsSection(model: model, part: .before)"),
+        e("Календарь", "meetings", "onSetCalendarEnabled", "MeetingSettingsSection.swift", via: "MeetingSettingsSection(model: model, part: .before)"),
+        e("Слайды звонка", "meetings", "meetingAssist.slides = on", "MeetingSettingsSection.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
+        e("Останавливать после встречи", "meetings", "\\.meetingAutoStop", "MeetingSettingsSection.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
         e("Заметки и сводка", "meetings", "MeetingCloudPolicy.toggle", via: "MeetingNotesChoice"),
         e("Согласие на облако встреч", "meetings", "MeetingAIModel.settingsConsent", via: "MeetingNotesChoice"),
         e("Голосовая память", "meetings", "voiceMemoryConsent", "MeetingSpeakersViews.swift", via: "VoiceMemorySettingsSection"),
         e("Узнавать мой голос по диктовкам", "meetings", "ownerVoiceprint", "MeetingSpeakersViews.swift", via: "VoiceMemorySettingsSection"),
         e("Люди", "meetings", "personRow", "MeetingSpeakersViews.swift", via: "VoiceMemorySettingsSection"),
         e("Забыть всех", "meetings", "forgetAllRow", "MeetingSpeakersViews.swift", via: "VoiceMemorySettingsSection"),
-        e("Справка перед встречей", "meetings", "\\.archive.brief", "ArchiveSettingsSection.swift", via: "ArchiveSettingsSection"),
-        e("Итоги недели", "meetings", "\\.archive.weeklyDigest", "ArchiveSettingsSection.swift", via: "ArchiveSettingsSection"),
-        e("Подсказки во время встречи", "meetings", "\\.meetingAssist.hints", "MeetingAssistViews.swift", via: "MeetingAssistSettingsSection"),
-        e("⌃⌘M", "meetings", "\\.meetingLive.hotkey", "MeetingLiveViews.swift", via: "MeetingLiveSettingsSection(model: model, part: .more)"),
-        e("Шумоподавление встреч", "meetings", "\\.meetingLive.meetingVoiceProcessing", "MeetingLiveViews.swift", via: "MeetingLiveSettingsSection(model: model, part: .more)"),
+        e("Справка перед встречей", "meetings", "\\.archive.brief", "ArchiveSettingsSection.swift", via: "MeetingSettingsSection(model: model, part: .before)"),
+        e("Итоги недели", "meetings", "\\.archive.weeklyDigest", "ArchiveSettingsSection.swift", via: "ArchiveSettingsSection(model: model, part: .digest)"),
+        e("Предложения после встречи", "meetings", "bind(\\.hints)", "AgentUXViews.swift", via: "AssistantSettingsSection(model: model, part: .suggestions)"),
+        e("Облачный ИИ для вопросов", "meetings", "bind(\\.askCloud)", "AgentUXViews.swift", via: "AssistantSettingsSection(model: model, part: .askCloud)"),
+        e("Подсказки во время встречи", "meetings", "\\.meetingAssist.hints", "MeetingAssistViews.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
+        e("⌃⌘M", "meetings", "\\.meetingLive.hotkey", "MeetingLiveViews.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
+        e("Шумоподавление встреч", "meetings", "\\.meetingLive.meetingVoiceProcessing", "MeetingLiveViews.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
         // GAP-5: был умолчанием без контрола; на Mac с 8 ГБ выключен по умолчанию — нужен переключатель.
-        e("Расшифровка по ходу встречи", "meetings", "\\.meetingLive.liveTranscript", "MeetingLiveViews.swift", via: "MeetingLiveSettingsSection(model: model, part: .more)"),
+        e("Расшифровка по ходу встречи", "meetings", "\\.meetingLive.liveTranscript", "MeetingLiveViews.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
         e("Своя команда", "meetings", "\\.meetingHook.enabled", "MeetingSettingsSection.swift", via: "MeetingHookRows"),
         e("Команда", "meetings", "\\.meetingHook.command", "MeetingSettingsSection.swift", via: "MeetingHookRows"),
         // Агенты
@@ -119,19 +121,19 @@ enum SettingsInventory {
         e("Универсальный доступ", "privacy", "permissions.accessibility"),
         e("Звук собеседников", "privacy", "permissions.screenRecording"),
         e("Запись экрана", "privacy", "permissions.screenCapture"),
-        // Приватность и данные → Дополнительно
-        e("Перепроверка", "privacy", "\\.verify"),
-        e("Микрофон наготове", "privacy", "\\.warmMicrophone"),
-        e("Учиться на правках", "privacy", "\\.learnFromEdits"),
-        e("Термины из кода", "privacy", "\\.codeTerms"),
-        e("Проект сам", "privacy", "\\.autoProject"),
-        e("Папка проекта", "privacy", "onChooseProject"),
-        e("Буфер обмена", "privacy", "\\.clipboard", "PolishExtrasSettings.swift", via: "PolishExtrasSection(model: model, parts: [.advanced])"),
-        e("Вставка по ходу", "privacy", "$0.streamInsert =", "PolishExtrasSettings.swift", via: "PolishExtrasSection(model: model, parts: [.advanced])"),
-        e("Модели", "privacy", "models.start(", "ModelsViews.swift", via: "ModelsSection"),
-        e("Состояние движка", "privacy", "engineStatus"),
-        e("Python движка", "privacy", "onChooseEnginePython"),
-        e("Диагностика", "privacy", "DoctorSection"),
+        // Распознавание: точность, модели, для разработчиков, диагностика
+        e("Перепроверка", "recognition", "\\.verify"),
+        e("Микрофон наготове", "recognition", "\\.warmMicrophone"),
+        e("Учиться на правках", "recognition", "\\.learnFromEdits"),
+        e("Термины из кода", "recognition", "\\.codeTerms"),
+        e("Проект сам", "recognition", "\\.autoProject"),
+        e("Папка проекта", "recognition", "onChooseProject"),
+        e("Буфер обмена", "recognition", "\\.clipboard", "PolishExtrasSettings.swift", via: "PolishExtrasSection(model: model, parts: [.advanced])"),
+        e("Вставка по ходу", "recognition", "$0.streamInsert =", "PolishExtrasSettings.swift", via: "PolishExtrasSection(model: model, parts: [.advanced])"),
+        e("Модели", "recognition", "models.start(", "ModelsViews.swift", via: "ModelsSection"),
+        e("Состояние движка", "recognition", "engineStatus"),
+        e("Python движка", "recognition", "onChooseEnginePython"),
+        e("Диагностика", "recognition", "DoctorSection"),
     ]
 
     /// Узкие переключатели, ставшие умолчанием без контрола (redundancy.md, решение автора).
@@ -230,6 +232,16 @@ func runSettingsInventoryTests() {
     check(!d.agentContext.hookEnabled, "умолчание: подсказка агенту на старте выключена")
 
     // Названия в описи не повторяются, и всего прежних настроек не меньше 90.
+    // Секции, которые раздел берёт через другую секцию, не потерялись внутри неё.
+    for (file, token) in [("MeetingSettingsSection.swift", "MeetingLiveSettingsSection(model: model, part: .live)"),
+                          ("MeetingSettingsSection.swift", "ArchiveSettingsSection(model: model, part: .brief)"),
+                          ("MeetingSettingsSection.swift", "MeetingLiveSettingsSection(model: model, part: .more)"),
+                          ("MeetingSettingsSection.swift", "MeetingAssistSettingsSection(model: model)"),
+                          ("MeetingSettingsSection.swift", "CalendarSourcesRows(model: model)"),
+                          ("MeetingSettingsSection.swift", "ExternalCalendarRow(model: model)")] {
+        check(read(file).contains(token), "опись: \(token) в \(file)")
+    }
+
     let titles = SettingsInventory.entries.map(\.title) + SettingsInventory.defaults.map(\.title)
         + SettingsInventory.removed.map(\.title)
     equal(Set(titles).count, titles.count, "опись: названия не повторяются")

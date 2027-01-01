@@ -51,6 +51,11 @@ extension HistoryEntry {
 
     public var isCancelled: Bool { outcome == Self.cancelledOutcome }
 
+    /// Текст не дошёл до поля: проверка вставки его там не нашла или диктовка сорвалась. Он есть только в истории.
+    public var notDelivered: Bool {
+        !isCancelled && (pasteCheck == PasteCheck.notInserted.rawValue || outcome == "failed")
+    }
+
     /// Отменённая под правилом решения 6: срок ограничен и считается от `cancelledAt`.
     public func cancelledExpired(after retention: TimeInterval, now: Date) -> Bool {
         guard isCancelled, let cancelledAt else { return false }

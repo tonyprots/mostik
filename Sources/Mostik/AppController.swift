@@ -2497,7 +2497,7 @@ final class AppController {
         if room && previous == nil {
             MeetingFolder.update(folder, ["capture_mode": "room"])
             guard MeetingFolder.readManifest(folder)?["capture_mode"] as? String == "room" else {
-                showMeetingRecordingError(L10n.isRussian ? "Не удалось сохранить режим встречи в комнате" : "Could not save in-person meeting mode")
+                showMeetingRecordingError(L10n.isRussian ? "Не удалось сохранить режим офлайн-встречи" : "Could not save in-person meeting mode")
                 return
             }
         }
@@ -2598,14 +2598,6 @@ final class AppController {
         meetingFolders.recordingStarted(folder: folder, recorder: rec, calendar: calendarState, started: started,
                                         sensitive: sensitive, callIDs: callIDs, priors: priors,
                                         rematch: previous == nil && model.settings.calendarEnabled)
-        if previous == nil, !model.nextMeetingSpellings.isEmpty {
-            MeetingFolder.update(folder, ["pinned_spellings": model.nextMeetingSpellings])
-            if MeetingFolder.readManifest(folder)?["pinned_spellings"] as? [String: String] == model.nextMeetingSpellings {
-                model.nextMeetingSpellings.removeAll()
-            } else {
-                model.meetingRecordingError = L10n.isRussian ? "Не удалось сохранить термины этой встречи" : "Could not save this meeting's terms"
-            }
-        }
         _ = engine.send("meeting_glossary", fields: ["out_dir": .string(folder.path),
                                                       "language": .string(model.settings.language)])
         if previous != nil {

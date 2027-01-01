@@ -58,8 +58,8 @@ final class ModelsController {
     func blockedText(_ missing: [ModelRow]) -> String {
         let size = ModelCatalog.size(ModelCatalog.bytesToDownload(missing), russian: L10n.isRussian)
         return L10n.isRussian
-            ? "Нужны модели (\(size)) — «Скачать» на главном экране или в Настройках → Приватность и данные → Дополнительно"
-            : "Models needed (\(size)) — press Download on the main screen or in Settings → Privacy & Data → Advanced"
+            ? "Нужны модели (\(size)) — «Скачать» на главном экране или в Настройках → Распознавание → Модели"
+            : "Models needed (\(size)) — press Download on the main screen or in Settings → Recognition → Models"
     }
 
     /// `models_progress` → полоса; true — событие наше.

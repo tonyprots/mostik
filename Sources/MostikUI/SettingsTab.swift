@@ -53,20 +53,25 @@ struct SettingsTab: View {
                     .frame(maxWidth: .infinity)
                 }
                 .onAppear {
-                    // Ссылка от встречи: группа ниже экрана, показать её сразу.
-                    guard model.settingsReveal == SettingsRoute.meetingModel else { return }
-                    DispatchQueue.main.async { proxy.scrollTo(SettingsRoute.meetingModel, anchor: .top) }
+                    // Ссылка от встречи, «Нужны модели», «Вся диагностика»: блок ниже экрана, показать его сразу.
+                    guard let target = model.settingsReveal, Self.scrollTargets.contains(target) else { return }
+                    DispatchQueue.main.async { proxy.scrollTo(target, anchor: .top) }
                 }
             }
             .id(model.settingsPane.rawValue + (model.settingsReveal ?? ""))  // новый раздел — с начала; ссылка с раскрытием — заново
         }
     }
 
+    private static let scrollTargets: Set<String> = [SettingsRoute.meetingModel, SettingsRoute.models,
+                                                     SettingsRoute.developer, SettingsRoute.doctor]
+
     private var header: some View {
         VStack(alignment: .leading, spacing: DS.Space.xxs) {
             Text(model.settingsPane.title).font(TType.title).foregroundStyle(Palette.ink)
                 .accessibilityAddTraits(.isHeader)
-            Text(model.settingsPane.subtitle).font(TType.callout).foregroundStyle(Palette.inkSecondary)
+            if let subtitle = model.settingsPane.subtitle {
+                Text(subtitle).font(TType.callout).foregroundStyle(Palette.inkSecondary)
+            }
         }
     }
 
@@ -76,6 +81,7 @@ struct SettingsTab: View {
         case .text: textPane
         case .meetings: meetingsPane
         case .agents: agentsPane
+        case .recognition: recognitionPane
         case .privacy: privacyPane
         }
     }
@@ -152,8 +158,8 @@ struct SettingsTab: View {
             FormToggle(title: L("Запускать при входе в систему", "Open at login"),
                        hint: L("Mostik будет в строке меню сразу после входа в macOS.",
                                "Mostik is in the menu bar right after you log in to macOS."),
-                       details: L("Если macOS не дала включить, причина — в «Диагностике» (Приватность и данные → Дополнительно).",
-                                  "If macOS didn’t allow it, the reason is in Diagnostics (Privacy & Data → Advanced)."),
+                       details: L("Если macOS не дала включить, причина — в «Диагностике» (раздел «Распознавание»).",
+                                  "If macOS didn’t allow it, the reason is in Diagnostics (under Recognition)."),
                        isOn: bind(\.launchAtLogin))
         }
 
@@ -348,7 +354,7 @@ struct SettingsTab: View {
             ledgerPreview(now: true)
             Spacer(minLength: DS.Space.s)
             if model.visibleSettingsPanes.contains(.privacy) {
-                Button(L("Открыть «Приватность»", "Open Privacy")) { model.openSettings(.pane(SettingsPane.privacy.rawValue)) }
+                Button(L("Открыть «Приватность и данные»", "Open Privacy & Data")) { model.openSettings(.pane(SettingsPane.privacy.rawValue)) }
                     .buttonStyle(.mostik(.quiet, compact: true))
             }
             Button(L("Отозвать согласие", "Revoke consent")) {
@@ -536,31 +542,16 @@ struct SettingsTab: View {
             || model.settings.calendarAccounts.yandex != nil || model.settings.meetingHook.enabled {
             SendNothingNotice(model: model)
         }
-        MeetingSettingsSection(model: model)
-        meetingNotesGroup
-        VoiceMemorySettingsSection(model: model)
-        FormGroup(title: L("Подготовка и подсказки", "Preparation and hints")) {
-            ArchiveSettingsSection(model: model)
-            FormDivider()
-            MeetingAssistSettingsSection(model: model)  // П7: подсказки во время встречи
-            FormDivider()
-            AssistantSettingsSection(model: model, part: .meetings)  // бриф, предложения, облачный ответ
-        }
-        FormGroup(title: L("Управление записью", "Recording controls")) {
-            MeetingLiveSettingsSection(model: model, part: .more)
-        }
-        FormGroup(title: L("Внешние команды", "External commands")) {
-            MeetingHookRows(model: model)
-            FormDivider()
-            ExternalCalendarRow(model: model)  // календарь без Google и CalDAV — командой (docs/external-calendar.md)
-        }
+        MeetingSettingsSection(model: model, part: .before)
+        MeetingSettingsSection(model: model, part: .during)
+        meetingAfterGroup
     }
 
     /// ИИ встреч (M5–M7): по умолчанию та же модель, что у причёсывания, можно выбрать свою;
     /// своё согласие — в расшифровке чужие голоса.
-    @ViewBuilder private var meetingNotesGroup: some View {
+    private var meetingAfterGroup: some View {
         let backend = model.settings.meetingEffectiveBackend
-        FormGroup(title: L("Заметки и сводка", "Notes and summary")) {
+        return FormGroup(title: L("После встречи", "After the meeting")) {
             FormRow(title: L("Модель для встреч", "Model for meetings"),
                     hint: MeetingModelChoice.hint(model.settings, localInstalled: model.localLLMInstalled),
                     details: L("Сводки и названия встреч. «Как у диктовки» — та же модель, что в разделе «Текст». Встречи «Только на этом Mac» обрабатывает только модель на этом Mac: если для встреч выбран Claude/Codex, они уходят на неё.",
@@ -582,6 +573,16 @@ struct SettingsTab: View {
                 FormDivider()
                 MeetingNotesChoice(model: model)
             }
+            FormDivider()
+            VoiceMemorySettingsSection(model: model)
+            FormDivider()
+            AssistantSettingsSection(model: model, part: .suggestions)
+            FormDivider()
+            ArchiveSettingsSection(model: model, part: .digest)
+            FormDivider()
+            AssistantSettingsSection(model: model, part: .askCloud)  // облачный ответ на «Спросить»
+            FormDivider()
+            MeetingHookRows(model: model)
         }
         .id(SettingsRoute.meetingModel)
     }
@@ -626,58 +627,19 @@ struct SettingsTab: View {
         model.onUpdateSettings(s)
     }
 
-    // MARK: pane privacy
+    // MARK: pane recognition
 
-    @ViewBuilder private var privacyPane: some View {
-        SendNothingSection(model: model)
-        // Проверка обновлений — переключатель прямо в строке сводки, а не второй раз группой ниже (слепой раунд 4).
-        PrivacyLedger(model: model, updates: UpdateChecksSection())
+    @ViewBuilder private var recognitionPane: some View {
+        FormGroup(title: L("Точность", "Accuracy")) { accuracyRows }
 
-        FormGroup(title: L("Хранение", "Storage")) {
-            FormRow(title: L("Хранить историю", "Keep history"),
-                    hint: L("Старые записи удаляются сами.", "Older entries are removed automatically.")) {
-                StepperField(value: bind(\.retentionDays), range: 1...90) { Fmt.days($0) }
-            }
-            FormDivider()
-            FormToggle(title: L("Сохранять звук диктовок", "Keep dictation audio"),
-                       hint: L("Сутки — чтобы распознать запись заново. Текст остаётся.",
-                               "For a day, to re-transcribe. The text stays."),
-                       isOn: bind(\.keepAudio))
-            FormDivider()
-            MeetingAudioRow(model: model)
-            FormDivider()
-            MeetingAudioStorageRow(model: model)  // REC-8: FLAC, компактно или WAV
-            FormDivider()
-            MeetingKeepRows(model: model)
-            FileVaultRow(model: model)
-        }
+        ModelsSection(models: model.models, languages: model.usedLanguages)
+            .id(SettingsRoute.models)
 
-        FormGroup(title: L("Доступ", "Access")) {
-            permissionRow(.microphone, L("Микрофон", "Microphone"),
-                          L("Для диктовки и встреч.", "For dictation and meetings."), model.permissions.microphone)
-            FormDivider()
-            permissionRow(.accessibility, L("Универсальный доступ", "Accessibility"),
-                          L("Чтобы слышать клавишу и вставлять текст.", "To hear the hotkey and paste text."),
-                          model.permissions.accessibility)
-            FormDivider()
-            permissionRow(.screenRecording, L("Звук собеседников", "Other side’s audio"),
-                          L("Только для встреч. В macOS — «Запись экрана и звука».", "Meetings only. In macOS: Screen & System Audio Recording."),
-                          model.permissions.screenRecording)
-            FormDivider()
-            permissionRow(.screenCapture, L("Запись экрана", "Screen Recording"),
-                          L("Имена с плиток Телемоста, рамка говорящего в Zoom, слайды со встречи.",
-                            "Names from the Zoom speaker frame and call tiles, meeting slides."),
-                          model.permissions.screenCapture)
-        }
+        FormGroup(title: L("Для разработчиков", "For developers")) { developerRows }
+            .id(SettingsRoute.developer)
 
-        FormDisclosure(title: L("Дополнительно", "Advanced"),
-                       contents: L("Модели, второе распознавание, диагностика", "Models, second pass, diagnostics"),
-                       state: ModelCatalog.summary(model.models.rows, language: model.models.language),
-                       open: model.settingsReveal == SettingsRoute.advanced, grouped: false) {
-            FormGroup { advancedRows }
-            ModelsSection(models: model.models, languages: model.usedLanguages)
-            DoctorSection(doctor: model.doctor)
-        }
+        DoctorSection(doctor: model.doctor)
+            .id(SettingsRoute.doctor)
     }
 
     /// Без второй модели переключатель включён, но ничего не делает: говорим об этом и где её скачать.
@@ -715,15 +677,7 @@ struct SettingsTab: View {
                  "Writes Docker, README and JSON in Latin letters more often. For people who dictate about software.")
     }
 
-    @ViewBuilder private var advancedRows: some View {
-        if model.usedLanguages.contains("ru"), developerTermsRow != nil {
-            FormToggle(title: L("IT-термины в русской речи", "Tech terms in Russian speech"),
-                       hint: developerTermsHint,
-                       details: L("Русскую диктовку распознаёт GigaAM-Dev, вариант той же модели; скачать нужно 7 МБ. Обычные слова, похожие на названия, она иногда тоже пишет латиницей. Встречи расшифровываются как раньше.",
-                                  "Russian dictation uses GigaAM-Dev, a variant of the same model; the download is 7 MB. It sometimes puts ordinary words that resemble product names in Latin letters. Meetings are transcribed as before."),
-                       isOn: developerTerms)
-            FormDivider()
-        }
+    @ViewBuilder private var accuracyRows: some View {
         if model.hasSpeechRules {
             FormToggle(title: L("Второе распознавание терминов", "Second pass for terms"),
                        hint: verifyHint,
@@ -731,13 +685,14 @@ struct SettingsTab: View {
         } else {
             FormCollapsed(title: L("Второе распознавание терминов", "Second pass for terms"), reason: model.noSpeechRulesReason)
         }
-        FormDivider()
-        FormToggle(title: L("Держать микрофон наготове", "Keep the microphone ready"),
-                   hint: L("Первое слово не обрежется. Значок микрофона будет гореть всё время.",
-                           "The first word isn’t cut off. The microphone icon stays on."),
-                   details: L("Mostik не начинает запись без клавиши. С Bluetooth-гарнитурой не работает: она портит звук.",
-                              "Mostik never records without the key. Doesn’t work with Bluetooth headsets: they degrade the audio."),
-                   isOn: bind(\.warmMicrophone))
+        if model.usedLanguages.contains("ru"), developerTermsRow != nil {
+            FormDivider()
+            FormToggle(title: L("IT-термины в русской речи", "Tech terms in Russian speech"),
+                       hint: developerTermsHint,
+                       details: L("Русскую диктовку распознаёт GigaAM-Dev, вариант той же модели; скачать нужно 7 МБ. Обычные слова, похожие на названия, она иногда тоже пишет латиницей. Встречи расшифровываются как раньше.",
+                                  "Russian dictation uses GigaAM-Dev, a variant of the same model; the download is 7 MB. It sometimes puts ordinary words that resemble product names in Latin letters. Meetings are transcribed as before."),
+                       isOn: developerTerms)
+        }
         FormDivider()
         FormToggle(title: L("Учиться на правках", "Learn from edits"),
                    hint: L("Предложит запомнить слово, которое вы поправили дважды.", "Offers to remember a word you fixed twice."),
@@ -745,9 +700,18 @@ struct SettingsTab: View {
                               "For a minute after inserting, Mostik compares the field with what it inserted. The second time you fix a word the same way, it offers to remember the spelling. Until you answer, these word pairs stay on this Mac, 200 at most. Only what you confirm goes into the glossary. Password fields are never read."),
                    isOn: bind(\.learnFromEdits))
         FormDivider()
+        FormToggle(title: L("Держать микрофон наготове", "Keep the microphone ready"),
+                   hint: L("Первое слово не обрежется. Значок микрофона будет гореть всё время.",
+                           "The first word isn’t cut off. The microphone icon stays on."),
+                   details: L("Mostik не начинает запись без клавиши. С Bluetooth-гарнитурой не работает: она портит звук.",
+                              "Mostik never records without the key. Doesn’t work with Bluetooth headsets: they degrade the audio."),
+                   isOn: bind(\.warmMicrophone))
+    }
+
+    @ViewBuilder private var developerRows: some View {
         FormToggle(title: L("Термины из кода", "Terms from code"),
-                   hint: L("Для разработчиков: словарь из репозитория, открытого в редакторе или терминале.",
-                           "For developers: glossary from the repository open in your editor or terminal."),
+                   hint: L("Словарь из репозитория, открытого в редакторе или терминале.",
+                           "Glossary from the repository open in your editor or terminal."),
                    details: L("Выключено — словарь берётся только из ваших папок с документами, календаря и личного словаря. В репозитории тысячи имён из кода, и с ними русская речь чаще превращается в короткие английские слова. Если проект лежит в «Документах», на «Рабочем столе» или в «Загрузках», macOS один раз спросит доступ к этой папке: Mostik читает её, чтобы найти корень репозитория.",
                               "When off, the glossary comes only from your document folders, calendar and personal glossary. A repository holds thousands of code names, and with them speech more often turns into short English words. If the project is in Documents, Desktop or Downloads, macOS asks once for access to that folder: Mostik reads it to find the repository root."),
                    isOn: bind(\.codeTerms))
@@ -813,24 +777,6 @@ struct SettingsTab: View {
         }
     }
 
-    private func permissionRow(_ kind: AppModel.PermissionKind, _ title: String, _ hint: String, _ granted: Bool) -> some View {
-        FormRow(title: title, hint: hint) {
-            if granted {
-                // Статус, а не действие: вторичный текст без рамки и цвета ссылки (слепой раунд 4).
-                HStack(spacing: 5) {
-                    Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Palette.accent)
-                    Text(L("Разрешено", "Allowed")).font(TType.callout).foregroundStyle(Palette.inkSecondary)
-                }
-                .frame(minHeight: DS.hit)
-                .accessibilityElement(children: .combine)
-            } else {
-                Button(L("Открыть настройки", "Open Settings")) { model.onRequestPermission(kind) }
-                    .buttonStyle(.mostikSecondary)
-            }
-        }
-    }
-
     private var engine: (text: String, color: Color) {
         switch model.engineStatus {
         case .starting: (L("Запускается", "Starting"), Palette.inkTertiary)
@@ -850,6 +796,69 @@ struct SettingsTab: View {
                 model.onUpdateSettings(s)
             }
         )
+    }
+
+    // MARK: pane privacy
+
+    @ViewBuilder private var privacyPane: some View {
+        SendNothingSection(model: model)
+        // Проверка обновлений — переключатель прямо в строке сводки, а не второй раз группой ниже (слепой раунд 4).
+        PrivacyLedger(model: model, updates: UpdateChecksSection())
+
+        FormGroup(title: L("Хранение", "Storage")) {
+            FormRow(title: L("Хранить историю", "Keep history"),
+                    hint: L("Старые записи удаляются сами.", "Older entries are removed automatically.")) {
+                StepperField(value: bind(\.retentionDays), range: 1...90) { Fmt.days($0) }
+            }
+            FormDivider()
+            FormToggle(title: L("Сохранять звук диктовок", "Keep dictation audio"),
+                       hint: L("Сутки — чтобы распознать запись заново. Текст остаётся.",
+                               "For a day, to re-transcribe. The text stays."),
+                       isOn: bind(\.keepAudio))
+            FormDivider()
+            MeetingAudioRow(model: model)
+            FormDivider()
+            MeetingAudioStorageRow(model: model)  // REC-8: FLAC, компактно или WAV
+            FormDivider()
+            MeetingKeepRows(model: model)
+            FileVaultRow(model: model)
+        }
+
+        FormGroup(title: L("Доступ", "Access")) {
+            permissionRow(.microphone, L("Микрофон", "Microphone"),
+                          L("Для диктовки и встреч.", "For dictation and meetings."), model.permissions.microphone)
+            FormDivider()
+            permissionRow(.accessibility, L("Универсальный доступ", "Accessibility"),
+                          L("Чтобы слышать клавишу и вставлять текст.", "To hear the hotkey and paste text."),
+                          model.permissions.accessibility)
+            FormDivider()
+            permissionRow(.screenRecording, L("Звук собеседников", "Other side’s audio"),
+                          L("Только для встреч. В macOS — «Запись экрана и звука».", "Meetings only. In macOS: Screen & System Audio Recording."),
+                          model.permissions.screenRecording)
+            FormDivider()
+            permissionRow(.screenCapture, L("Запись экрана", "Screen Recording"),
+                          L("Имена с плиток Телемоста, рамка говорящего в Zoom, слайды со встречи.",
+                            "Names from the Zoom speaker frame and call tiles, meeting slides."),
+                          model.permissions.screenCapture)
+        }
+    }
+
+    private func permissionRow(_ kind: AppModel.PermissionKind, _ title: String, _ hint: String, _ granted: Bool) -> some View {
+        FormRow(title: title, hint: hint) {
+            if granted {
+                // Статус, а не действие: вторичный текст без рамки и цвета ссылки (слепой раунд 4).
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Palette.accent)
+                    Text(L("Разрешено", "Allowed")).font(TType.callout).foregroundStyle(Palette.inkSecondary)
+                }
+                .frame(minHeight: DS.hit)
+                .accessibilityElement(children: .combine)
+            } else {
+                Button(L("Открыть настройки", "Open Settings")) { model.onRequestPermission(kind) }
+                    .buttonStyle(.mostikSecondary)
+            }
+        }
     }
 }
 

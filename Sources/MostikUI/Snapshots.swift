@@ -192,7 +192,11 @@ public enum Snapshots {
         }
         let live = liveMeetingModel()
         live.selectedTab = .meetings
-        write(MainWindowView(model: live, entry: nil, meeting: "m0"), "main-meetings-live", dir, width: 1080, height: 700)
+        write(MainWindowView(model: live, entry: nil, meeting: "m0"), "main-meetings-live", dir, width: 1080, height: 860)
+        let quiet = liveMeetingModel()
+        quiet.selectedTab = .meetings
+        quiet.settings.meetingLive.liveTranscript = false
+        write(MainWindowView(model: quiet, entry: nil, meeting: "m0"), "main-meetings-live-off", dir, width: 1080, height: 700)
 
         let consent = demoModel()
         consent.selectedTab = .meetings
@@ -227,15 +231,27 @@ public enum Snapshots {
 
         let personal = demoModel()
         personal.selectedTab = .glossary
-        write(MainWindowView(model: personal, entry: nil, source: "personal:" + L("Личный словарь", "Personal glossary")),
+        write(MainWindowView(model: personal, entry: nil, source: "personal"),
               "main-glossary-personal", dir, width: 1080, height: 700)
+
+        let all = demoModel()
+        all.selectedTab = .glossary
+        write(MainWindowView(model: all, entry: nil, source: "all"), "main-glossary-all", dir, width: 1080, height: 760)
+
+        // Не дошедшая до поля диктовка видна в списке.
+        for dark in [false, true] {
+            let missed = demoModel()
+            missed.history[1].outcome = "clipboard"
+            missed.history[1].pasteCheck = PasteCheck.notInserted.rawValue
+            write(MainWindowView(model: missed), "main-dictation-missed" + (dark ? "-dark" : ""), dir, width: 1080, height: 760, dark: dark)
+        }
 
         let scanning = demoModel()
         scanning.selectedTab = .glossary
         scanning.sources = []
         scanning.terms = []
         scanning.sourcesScanning = true
-        write(MainWindowView(model: scanning), "main-glossary-scanning", dir, width: 1080, height: 700)
+        write(MainWindowView(model: scanning, entry: nil, source: "all"), "main-glossary-scanning", dir, width: 1080, height: 700)
 
         let nothing = demoModel()
         nothing.selectedTab = .glossary
@@ -514,6 +530,16 @@ public enum Snapshots {
             .init(at: 418, text: L("Решили: лимит сомнений пять", "Decided: doubt limit stays at five")),
             .init(at: 701, text: L("Вернуться к диаризации длинных файлов", "Revisit diarization on long files")),
         ]
+        m.settings.meetingLive.liveTranscript = true  // умолчание зависит от памяти машины, снимок — нет
+        var transcript = LiveTranscript()
+        transcript.add(track: "system", start: 688, text: L("Давайте по задержкам: на длинных файлах мы теряем почти секунду на диаризации.",
+                                                              "On latency: we lose almost a second on diarization for long files."))
+        transcript.add(track: "mic", start: 703, text: L("Секунда — это в холодном старте или всегда?", "Is that second on a cold start or always?"))
+        transcript.add(track: "system", start: 711, text: L("Всегда, модель голосов грузится на каждую встречу заново.",
+                                                              "Always — the voice model reloads for every meeting."))
+        transcript.add(track: "mic", start: 728, text: L("Тогда держим её тёплой, пока открыто окно встречи.",
+                                                           "Then keep it warm while the meeting window is open."))
+        m.meetingLive.transcript = transcript
         return m
     }
 
