@@ -507,6 +507,7 @@ struct MeetingDetail: View {
                             AskField(model: model, scope: .meeting(meeting.id))
                         }
                         MeetingProposals(model: model, meeting: meeting.id)
+                        if section.wrappedValue != .tasks { slidesStrip }
                         if section.wrappedValue == .summary {
                             MeetingMarkField(model: model, meeting: meeting)
                         }
@@ -522,6 +523,7 @@ struct MeetingDetail: View {
                         MeetingLiveSlot(model: model, meeting: meeting)
                         // Подсказка, кадры и вопросы по ходу записи (M9, W26, M19).
                         MeetingAssistSlot(model: model, meeting: meeting)
+                        if meeting.state != .recording { slidesStrip }
                         if !lines.isEmpty { transcript }
                     }
                 }
@@ -533,6 +535,10 @@ struct MeetingDetail: View {
             // Ссылка из заметки или сводки (M5): открыть «Расшифровку» и прокрутить к реплике.
             .background(MeetingAIScrollDriver(ai: model.meetingAI, meeting: meeting.id, lines: lines, proxy: proxy))
             .task(id: meeting.id) { model.onShowMeetingDetails(meeting) }
+            // Запись закончилась, а встреча уже открыта — слайды появляются без повторного выбора.
+            .task(id: meeting.id + (meeting.state == .recording ? "-recording" : "")) {
+                if meeting.state != .recording { model.meetingAssist.onLoadSlides(meeting.id) }
+            }
             // Ссылка на реплику (подсказка встречи, архив): прокрутить к ней.
             // Расшифровка идёт за звуком проигрывателя.
             .background(MeetingPlayerScrollDriver(live: model.meetingLive, meeting: meeting.id, proxy: proxy))
@@ -548,6 +554,7 @@ struct MeetingDetail: View {
         }
         .onAppear { preparePlayer() }
         .onChange(of: meeting.id) { old, _ in
+            model.openSlide = nil
             model.meetingLive.onPlayerClose(old)
             preparePlayer()
         }
@@ -590,6 +597,9 @@ struct MeetingDetail: View {
             MeetingMoreMenu(model: model, meeting: meeting)
         }
     }
+
+    /// Слайды, снятые во время звонка: лента по времени записи — MeetingSlidesViews.swift.
+    private var slidesStrip: some View { MeetingSlidesStrip(model: model, meeting: meeting) }
 
     // MARK: Разделы
 

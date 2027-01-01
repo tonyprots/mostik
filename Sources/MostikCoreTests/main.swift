@@ -567,6 +567,7 @@ runHUDPositionTests()  // плашку диктовки можно перета�
 runMeetingLiveTests()
 runArchiveTests()
 runMeetingAssistTests()  // П7: M19, M9, W26
+runMeetingSlidesTests()
 runFrameRaceTests()  // П10, низкий: гонка кадра и пометки «чувствительная»
 runTranscriberTempHygieneTests()  // П10, низкий: transcriber-asr-* и transcriber-download-* в $TMPDIR
 runHistoryPruneScopeTests()  // П10, инфо: prune удаляет звук только внутри recordings/

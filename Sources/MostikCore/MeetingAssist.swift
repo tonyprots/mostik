@@ -278,6 +278,43 @@ public enum FrameStore {
     }
 }
 
+/// Снятый слайд встречи: картинка и секунда записи — те же секунды, что у таймкодов реплик.
+public struct MeetingSlide: Equatable, Identifiable, Sendable {
+    public let url: URL
+    public let at: Double
+    public var id: URL { url }
+    public init(url: URL, at: Double) { self.url = url; self.at = at }
+}
+
+/// Слайды готовой встречи из её папки `frames/` — для ленты на странице встречи.
+public enum MeetingSlides {
+    /// Секунда записи по имени кадра, обратное к `FrameDelta.fileName`; nil — файл не наш.
+    public static func seconds(fileName: String) -> Double? {
+        let name = fileName.lowercased()
+        guard name.hasSuffix(".jpg") else { return nil }
+        let digits = name.dropLast(4)
+        guard digits.count >= 6, digits.allSatisfy({ $0.isASCII && $0.isNumber }),
+              let value = Int(digits) else { return nil }
+        let minutes = value / 100 % 100, seconds = value % 100
+        guard minutes < 60, seconds < 60 else { return nil }
+        return Double(value / 10_000 * 3600 + minutes * 60 + seconds)
+    }
+
+    /// Слайды по времени. Папки нет или в ней нет кадров — пусто.
+    public static func load(folder: URL) -> [MeetingSlide] {
+        let frames = folder.appendingPathComponent(FrameDelta.folderName, isDirectory: true)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: frames.path)) ?? []
+        return names.compactMap { name in
+            seconds(fileName: name).map { MeetingSlide(url: frames.appendingPathComponent(name), at: $0) }
+        }.sorted { ($0.at, $0.url.lastPathComponent) < ($1.at, $1.url.lastPathComponent) }
+    }
+
+    /// Слайд, который был на экране в `position`: снятый последним к этой секунде.
+    public static func index(at position: Double, in slides: [MeetingSlide]) -> Int? {
+        slides.lastIndex { $0.at <= position + 0.05 }
+    }
+}
+
 /// Папки для индекса подсказок встречи (M9): источники словаря и проект, выбранный вручную. Проект,
 /// найденный по активному окну, не берём: он меняется с каждой диктовкой, и индекс перестраивался бы впустую.
 public enum HintSources {
