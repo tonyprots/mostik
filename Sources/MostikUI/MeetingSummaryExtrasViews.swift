@@ -215,18 +215,31 @@ struct MeetingSummaryViewMenu: View {
         modeChoice(L("Кратко", "Brief"), .brief)
         Divider()
         MoreSection(L("Другие виды — основная сводка не меняется", "Other views — the main summary stays"))
-        ForEach(extraViews, id: \.0) { key, name in
-            MoreItem(itemTitle(key, String(name.prefix(48))), nil, checked: shown == key) { choose(key) }
+        scrolled(extraViews.count) {
+            ForEach(extraViews, id: \.0) { key, name in
+                MoreItem(itemTitle(key, String(name.prefix(48))), nil, checked: shown == key) { choose(key) }
+            }
         }
         MoreItem(L("Своя…", "Custom…"), nil) { ai.customFor = meeting }
         if !regularTemplates.isEmpty {
             Divider()
             MoreSection(L("Шаблон сводки — прежний сохранится в папке встречи", "Summary template — the old one stays in the meeting folder"))
             templateChoice(L("Сам по событию", "From the event") + (autoTemplate ? " · " + usedTemplateName : ""), nil)
-            ForEach(regularTemplates) { template in
-                templateChoice(template.title(russian: L10n.isRussian) + (template.source == "user" ? L(" · мой", " · mine") : ""), template.id)
+            scrolled(regularTemplates.count) {
+                ForEach(regularTemplates) { template in
+                    templateChoice(template.title(russian: L10n.isRussian) + (template.source == "user" ? L(" · мой", " · mine") : ""), template.id)
+                }
             }
             MoreItem(L("Свои шаблоны…", "My templates…"), nil) { ai.onOpenTemplatesFolder() }
+        }
+    }
+
+    /// Своих видов и шаблонов бывает много: длинная часть списка прокручивается, а не уходит за экран.
+    @ViewBuilder private func scrolled<Rows: View>(_ count: Int, @ViewBuilder rows: () -> Rows) -> some View {
+        if count > 8 {
+            ScrollView { VStack(alignment: .leading, spacing: 2) { rows() } }.frame(height: 8.5 * (DS.hit + 2))
+        } else {
+            rows()
         }
     }
 
