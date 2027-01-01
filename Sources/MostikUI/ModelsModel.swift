@@ -58,6 +58,7 @@ public final class ModelsModel: ObservableObject {
 
     /// `cancelled` — загрузка остановлена (своей кнопкой или ради более важной модели).
     public func failed(_ text: String, cancelled: Bool = false) {
+        progress = [:]  // иначе кнопки «Скачать» остаются полосой загрузки, которая уже встала
         if let next = queue.failed(cancelled: cancelled) {
             onDownload(next)
             return
@@ -74,9 +75,10 @@ public final class ModelsModel: ObservableObject {
             error = nil
             onDownload(next)
         case .cancelRunning:
+            objectWillChange.send()  // `queue` не @Published, а «в очереди» показать надо сразу
             onCancel()
         case .wait:
-            break
+            objectWillChange.send()
         }
     }
 

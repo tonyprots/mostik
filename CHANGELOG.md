@@ -7,10 +7,18 @@ English text follows each release.
 
 ### Встречи
 - Слайды звонка теперь есть на странице встречи. Лента стоит в «Сводке» и «Расшифровке», кадры идут по времени записи. Щелчок увеличивает слайд, стрелки листают. Кнопки под ним включают запись с этой секунды или ведут к реплике в расшифровке. Во время прослушивания в ленте выделен слайд, который тогда был на экране.
+- Сводку по умолчанию делает модель на этом Mac, если она скачана, а другую вы не выбирали. Расшифровка никуда не уходит. Выключенную модель Мостик сам не включит, на Mac с 8 ГБ памяти — тоже.
+- Если сводки нет, у встречи написано почему, и рядом кнопка: «Сделать на этом Mac» или «Скачать модель». Когда модель скачается, сводка этой встречи начнётся сама.
+- Из встречи кнопка выбора модели ведёт в «Настройки → Встречи», сразу к строке «Модель для встреч», а не в «Текст». Если модель на этом Mac не скачана, её можно скачать там же.
+- Ради одних только встреч модель больше не загружается в память заранее.
 - В Finder встречи видны под понятными именами: «2026-12-29 — Синк по бюджету» вместо «2026-12-29-171200». «Показать в Finder» открывает новую папку `meetings-by-title` и выделяет в ней нужную встречу. Переименовали встречу — имя обновится само. Сами папки встреч остались на месте, поэтому поиск, агенты и ваши скрипты работают как раньше.
 
 English:
 - Slides captured during a call now show up on the meeting page, in time order, in both Summary and Transcript. Click a slide to enlarge it; the arrow keys switch slides. From there you can play the recording from that moment or jump to the transcript. While the recording plays, the slide that was on screen is highlighted.
+- Summaries are now written by the model on this Mac by default, if it is downloaded and you have not chosen another one. The transcript stays on your Mac. Mostik never turns on a model you turned off, and does not do this by itself on Macs with 8 GB of memory.
+- When a meeting has no summary, it says why, with a button next to it: “Write on this Mac” or “Download the model”. Once the model is downloaded, the summary of that meeting starts by itself.
+- From a meeting, the button for choosing a model now opens Settings → Meetings right at “Model for meetings” instead of Text. If the on-device model is not downloaded, you can download it there.
+- The model is no longer loaded into memory in advance for meetings alone.
 - Meetings now have readable names in Finder: “2026-12-29 — Budget sync” instead of “2026-12-29-171200”. Show in Finder opens the new `meetings-by-title` folder with that meeting selected. Rename a meeting and the name follows. The meeting folders themselves stay where they were, so search, agents and your scripts work as before.
 
 ## 0.1.21 — 2027-01-02

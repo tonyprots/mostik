@@ -64,10 +64,34 @@ final class MeetingAIController {
                 "meeting": .string(id), "note": .string(note), "operation": .string(operation.uuidString),
             ])
         }
+        model.models.$rows.combineLatest(model.$settings.map(\.onboarded).removeDuplicates())
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.localModelChanged() }
+            .store(in: &cancellables)
         model.$meetings
             .receive(on: DispatchQueue.main)
             .sink { [weak self] meetings in self?.meetingsChanged(meetings) }
             .store(in: &cancellables)
+    }
+
+    // MARK: локальная модель
+
+    /// Модель на этом Mac скачана: включить её для встреч, если человек ничего не выбирал, и сделать сводку
+    /// той встречи, у которой нажали «Скачать модель».
+    private func localModelChanged() {
+        guard model.localLLMInstalled else { return }
+        if MeetingLocalDefault.applies(model.settings, localModel: true) {
+            var settings = model.settings
+            settings.useLocalModelForMeetings()
+            model.onUpdateSettings(settings)
+            AppLog.shared.event("meetingAI", "on-device model is on for meetings: nothing was chosen")
+        }
+        guard let id = ai.runWhenDownloaded else { return }
+        ai.runWhenDownloaded = nil
+        // Пока качалось, выбор могли сменить: облаку это нажатие встречу не отдаёт.
+        guard MeetingAIPolicy.gate(model.settings, sensitive: isSensitive(id), localModel: true) == .ready(.mlx),
+              ai.files[id] == nil else { return }
+        run(id, mode: ai.mode(for: id))
     }
 
     // MARK: встречи
