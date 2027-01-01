@@ -15,7 +15,8 @@ final class MeetingTitleLinksController {
             .dropFirst()
             .throttle(for: .seconds(1), scheduler: DispatchQueue.main, latest: true)  // ход расшифровки меняет список часто
             .map { meetings in
-                meetings.map { meeting in
+                // Импортируемая встреча в списке раньше, чем её папка на диске: появление папки — тоже перемена.
+                meetings.filter { FileManager.default.fileExists(atPath: $0.folder.path) }.map { meeting in
                     // Запасное название уже содержит дату и время: в имени ссылки они были бы дважды.
                     let fallback = meeting.title == AppController.meetingTitle(meeting.startedAt)
                     return MeetingTitleLinks.Item(id: meeting.id, title: fallback ? nil : meeting.title,
