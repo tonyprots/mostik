@@ -333,6 +333,8 @@ public struct MostikPaths: Sendable {
     public var history: URL { root.appendingPathComponent("history.jsonl") }
     public var recordings: URL { root.appendingPathComponent("recordings", isDirectory: true) }
     public var meetings: URL { root.appendingPathComponent("meetings", isDirectory: true) }
+    /// Ссылки на встречи с понятными именами для Finder (`MeetingTitleLinks`).
+    public var meetingsByTitle: URL { root.appendingPathComponent("meetings-by-title", isDirectory: true) }
     public var glossary: URL { root.appendingPathComponent("glossary.yaml") }
     /// Старое место журналов (`engine.log` в `--simulate`, `meeting-hooks.log` до П10 р5). Mostik туда больше
     /// не пишет: журналы — в `MostikLogPaths` (`~/Library/Logs/Mostik/`); отсюда только переносится журнал хука.

@@ -13,7 +13,7 @@ In short: Mostik collects nothing. There are no analytics, no telemetry, no acco
 | What | Where |
 |---|---|
 | Dictation history: text, raw text, unsure words, audio | `~/Library/Application Support/Mostik/` (`history.jsonl`, `recordings/`) |
-| Meetings: audio tracks (FLAC or Opus after transcription, per the “Meeting audio format” setting), the transcript, the live draft until the full transcript exists (`live-draft.md`), marks, the summary, call-window frames (if enabled) | the meeting’s folder in `~/Library/Application Support/Mostik/meetings/` |
+| Meetings: audio tracks (FLAC or Opus after transcription, per the “Meeting audio format” setting), the transcript, the live draft until the full transcript exists (`live-draft.md`), marks, the summary, call-window frames (if enabled) | the meeting’s folder in `~/Library/Application Support/Mostik/meetings/`; links to these folders named by date and title are in `meetings-by-title/` next to it |
 | Personal glossary and project glossaries | `glossary.yaml`, `projects/` in the same place |
 | Voice memory of speakers (only with consent) | `voices/` in the same place; can be erased in Settings |
 | Links to the Russian model files, if “Tech terms in Russian speech” is on | `models/gigaam-dev/` in the same place; the models themselves are in the Hugging Face cache |
