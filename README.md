@@ -59,7 +59,7 @@ Mostik records your microphone and the call on separate tracks. It works with Zo
 
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/meeting-dark.png">
-  <img src="docs/images/en/meeting.png" width="880" alt="Summary of a meeting called Website launch: a short overview, what was decided, and notes built from marks">
+  <img src="docs/images/en/meeting.png" width="880" alt="Summary of a meeting called Website launch: a short overview, tasks with owners, what was discussed and your own notes">
 </picture></p>
 
 - **A transcript with speakers.** Fix names right in the text, or click a timestamp to hear that moment.
@@ -72,7 +72,7 @@ Mostik records your microphone and the call on separate tracks. It works with Zo
 
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/glossary-dark.png">
-  <img src="docs/images/en/glossary.png" width="880" alt="Personal glossary: how each word is spelled and how recognition hears it">
+  <img src="docs/images/en/glossary.png" width="880" alt="My words in the glossary: how each word is spelled and how recognition hears it">
 </picture></p>
 
 Names and projects come from your calendar and note folders; you add the rest with one click. Correct the same word twice, and Mostik offers to remember it. Words from Handy, Wispr Flow or a CSV file can be imported.
