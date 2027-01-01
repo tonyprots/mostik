@@ -3,6 +3,20 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English text follows each release.
 
+## Не выпущено
+
+### Встречи
+- Сводку по умолчанию делает модель на этом Mac, если она скачана, а другую вы не выбирали. Расшифровка никуда не уходит. Выключенную модель Мостик сам не включит, на Mac с 8 ГБ памяти — тоже.
+- Если сводки нет, у встречи написано почему, и рядом кнопка: «Сделать на этом Mac» или «Скачать модель». Когда модель скачается, сводка этой встречи начнётся сама.
+- Из встречи кнопка выбора модели ведёт в «Настройки → Встречи», сразу к строке «Модель для встреч», а не в «Текст». Если модель на этом Mac не скачана, её можно скачать там же.
+- Ради одних только встреч модель больше не загружается в память заранее.
+
+English:
+- Summaries are now written by the model on this Mac by default, if it is downloaded and you have not chosen another one. The transcript stays on your Mac. Mostik never turns on a model you turned off, and does not do this by itself on Macs with 8 GB of memory.
+- When a meeting has no summary, it says why, with a button next to it: “Write on this Mac” or “Download the model”. Once the model is downloaded, the summary of that meeting starts by itself.
+- From a meeting, the button for choosing a model now opens Settings → Meetings right at “Model for meetings” instead of Text. If the on-device model is not downloaded, you can download it there.
+- The model is no longer loaded into memory in advance for meetings alone.
+
 ## 0.1.21 — 2027-01-02
 
 ### Языки

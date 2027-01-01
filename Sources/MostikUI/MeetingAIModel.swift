@@ -43,6 +43,8 @@ public final class MeetingAIModel: ObservableObject {
     @Published public var modes: [String: MeetingAIMode] = [:]
     /// Встреча, для которой показан лист согласия.
     @Published public var consentFor: String? = nil
+    /// Встреча, у которой нажали «Скачать модель»: сводка начнётся сама, когда модель встанет.
+    public var runWhenDownloaded: String? = nil
     /// `consentFor` из Настроек: лист согласия без встречи — только согласие, без запуска.
     public static let settingsConsent = ""
     /// В «Тексте» только что включили Claude: под выбором вопрос «включить и для встреч?».

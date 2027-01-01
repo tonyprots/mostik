@@ -13,7 +13,9 @@ func runSettingsRouteTests() {
     equal(SettingsRoute.fullCheckup.pane, "privacy", "«Вся диагностика» — в «Приватность и данные»")
     equal(SettingsRoute.fullCheckup.reveal, SettingsRoute.advanced, "…и раскрывает «Дополнительно» с диагностикой")
     equal(SettingsRoute.hotkey.pane, "general", "«Настройки клавиши» — в «Основное»")
-    equal(SettingsRoute.chooseModel.pane, "text", "«Выбрать модель» — в «Текст»")
+    equal(SettingsRoute.chooseModel.pane, "text", "«Модель причёсывания» — в «Текст»")
+    equal(SettingsRoute.chooseMeetingModel.pane, "meetings", "«Выбрать модель» у встречи — в «Встречи», а не в «Текст»")
+    equal(SettingsRoute.chooseMeetingModel.reveal, SettingsRoute.meetingModel, "…сразу к строке «Модель для встреч»")
     equal(SettingsRoute.menu.pane, nil, "строка меню и ⌘, — на разделе, где закрыли")
     for route in [SettingsRoute.hotkey, .chooseModel, .menu] {
         equal(route.reveal, nil, "\(route): ничего не раскрывает")
@@ -77,7 +79,7 @@ func runSettingsRouteTests() {
         ("MostikUI/MainWindowView.swift", "openSettings(.hotkey)", "пустая история"),
         ("MostikUI/MainWindowView.swift", "Button(\"\") { model.openSettings(.menu) }\n                .keyboardShortcut(\",\", modifiers: .command)", "⌘, в главном окне"),
         ("MostikUI/MenuBarContentView.swift", "openSettings(.menu)", "строка меню «Настройки…»"),
-        ("MostikUI/MeetingAIViews.swift", "openSettings(.chooseModel)", "«Выбрать модель» у ИИ встречи"),
+        ("MostikUI/MeetingAIViews.swift", "openSettings(.chooseMeetingModel)", "«Выбрать модель» у ИИ встречи"),
         ("Mostik/MeetingAssistController.swift", "openSettings(.fullCheckup)", "проверка из помощника встречи"),
         ("MostikUI/SettingsTab.swift", "Button(L(\"Открыть «\\(pane.title)»\", \"Open \\(pane.title)\")) { model.openSettings(.pane(pane.rawValue)) }",
          "«Открыть „раздел“» в сводке приватности"),

@@ -174,53 +174,8 @@ struct MeetingAISection: View {
         }
     }
 
-    @ViewBuilder private var empty: some View {
-        VStack(alignment: .leading, spacing: DS.Space.s) {
-            Text(L("Пометки станут полными заметками со ссылками на реплики, а ещё будут сводка и задачи с исполнителями. Всё — по расшифровке.",
-                   "Your marks become full notes linked to the transcript, plus a summary and tasks with owners. All from the transcript."))
-                .font(TType.body)
-                .foregroundStyle(Palette.inkSecondary)
-                .lineSpacing(2)
-                .fixedSize(horizontal: false, vertical: true)
-            if case .noBackend = gate {
-                Text(L("Нужна модель: выберите Claude/Codex или модель на этом Mac в Настройках → Текст.",
-                       "A model is needed: choose Claude/Codex or an on-device model in Settings → Text."))
-                    .font(TType.callout)
-                    .foregroundStyle(Palette.doubt)
-                    .fixedSize(horizontal: false, vertical: true)
-                Button { model.openSettings(.chooseModel) } label: {
-                    Label(L("Открыть настройки", "Open Settings"), systemImage: "gearshape")
-                }
-                .buttonStyle(.mostikSecondary)
-            } else if gate == .sensitiveCloud || gate == .nothingLeaves {
-                Text(MeetingAICopy.destination(gate))
-                    .font(TType.callout)
-                    .foregroundStyle(Palette.doubt)
-                    .fixedSize(horizontal: false, vertical: true)
-                // Скачанная модель снимает этот случай: gate станет `.ready(.mlx)`.
-                if let llm = model.models.rows.first(where: { $0.purpose == "llm" && !$0.installed }) {
-                    Button { model.models.start([llm.key]) } label: {
-                        Label(model.models.downloading
-                              ? L("Модель скачивается…", "Downloading the model…")
-                              : L("Скачать модель на этот Mac · \(ModelCatalog.size(llm.size, russian: L10n.isRussian))",
-                                  "Download the on-device model · \(ModelCatalog.size(llm.size, russian: L10n.isRussian))"),
-                              systemImage: "arrow.down.circle")
-                    }
-                    .buttonStyle(.mostikSecondary)
-                    .disabled(model.models.downloading)
-                }
-            } else {
-                HStack(spacing: DS.Space.s) {
-                    Button { run(mode) } label: {
-                        Label(L("Сделать заметки и сводку", "Write notes and summary"), systemImage: "sparkles")
-                    }
-                    .buttonStyle(.mostikPrimary)
-                    Text(MeetingAICopy.destination(gate))
-                        .font(TType.callout)
-                        .foregroundStyle(Palette.inkTertiary)
-                }
-            }
-        }
+    private var empty: some View {
+        MeetingAIEmpty(model: model, meeting: id, sensitive: sensitive) { run(mode) }
     }
 
     // MARK: итог
@@ -582,7 +537,7 @@ struct MeetingAISection: View {
         switch gate {
         case .ready: action()
         case .needsConsent: ai.consentFor = id
-        case .noBackend: model.openSettings(.chooseModel)
+        case .noBackend: model.openSettings(.chooseMeetingModel)
         case .sensitiveCloud: ai.toast = MeetingAICopy.sensitiveCloud
         case .nothingLeaves: ai.toast = MeetingAICopy.nothingLeaves
         }
@@ -594,10 +549,159 @@ struct MeetingAISection: View {
         case .needsConsent:
             ai.modes[id] = mode
             ai.consentFor = id
-        case .noBackend: model.openSettings(.chooseModel)
+        case .noBackend: model.openSettings(.chooseMeetingModel)
         case .sensitiveCloud: ai.toast = MeetingAICopy.sensitiveCloud
         case .nothingLeaves: ai.toast = MeetingAICopy.nothingLeaves
         }
+    }
+}
+
+/// Сводки ещё нет: кнопка «Сделать» или простыми словами, почему её нет, и чем это исправить на месте.
+/// Отдельный вид, чтобы ход загрузки модели не перерисовывал всю карточку встречи.
+private struct MeetingAIEmpty: View {
+    @ObservedObject var model: AppModel
+    @ObservedObject var models: ModelsModel
+    let meeting: String
+    let sensitive: Bool
+    let run: () -> Void
+
+    init(model: AppModel, meeting: String, sensitive: Bool, run: @escaping () -> Void) {
+        self.model = model
+        models = model.models
+        self.meeting = meeting
+        self.sensitive = sensitive
+        self.run = run
+    }
+
+    private var gate: MeetingAIPolicy.Gate {
+        MeetingAIPolicy.gate(model.settings, sensitive: sensitive, localModel: model.localLLMInstalled)
+    }
+    private var llm: ModelRow? { models.rows.first { $0.purpose == "llm" } }
+    /// Строка локальной модели, если она не скачана.
+    private var absent: ModelRow? { llm.flatMap { $0.installed ? nil : $0 } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.s) {
+            switch gate {
+            case .noBackend: noModel
+            case .sensitiveCloud, .nothingLeaves:
+                reason(MeetingAICopy.destination(gate))
+                if let absent { download(absent) }
+            case .ready(.mlx), .needsConsent(.mlx):
+                if let absent {
+                    reason(MeetingAICopy.notDownloaded)
+                    download(absent)
+                } else {
+                    ready
+                }
+            case .ready, .needsConsent: ready
+            }
+        }
+    }
+
+    private var ready: some View {
+        VStack(alignment: .leading, spacing: DS.Space.s) {
+            Text(L("Пометки станут полными заметками со ссылками на реплики, а ещё будут сводка и задачи с исполнителями. Всё — по расшифровке.",
+                   "Your marks become full notes linked to the transcript, plus a summary and tasks with owners. All from the transcript."))
+                .font(TType.body)
+                .foregroundStyle(Palette.inkSecondary)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: DS.Space.s) {
+                Button { run() } label: {
+                    Label(L("Сделать заметки и сводку", "Write notes and summary"), systemImage: "sparkles")
+                }
+                .buttonStyle(.mostikPrimary)
+                Text(MeetingAICopy.destination(gate))
+                    .font(TType.callout)
+                    .foregroundStyle(Palette.inkTertiary)
+            }
+        }
+    }
+
+    /// Модель для встреч не выбрана: локальная — одной кнопкой здесь же, остальное — в Настройках.
+    @ViewBuilder private var noModel: some View {
+        reason(MeetingAICopy.noModel)
+        if let llm {
+            Text(llm.installed ? MeetingAICopy.localOffer : MeetingAICopy.downloadOffer)
+                .font(TType.callout)
+                .foregroundStyle(Palette.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        HStack(spacing: DS.Space.s) {
+            if let absent {
+                download(absent)
+            } else if llm != nil {
+                Button {
+                    useLocalModel()
+                    run()
+                } label: {
+                    Label(L("Сделать на этом Mac", "Write on this Mac"), systemImage: "sparkles")
+                }
+                .buttonStyle(.mostikPrimary)
+            }
+            Button(L("Выбрать модель", "Choose a model")) { model.openSettings(.chooseMeetingModel) }
+                .buttonStyle(.mostikSecondary)
+        }
+        if llm != nil, let gb = MemoryProfile.lowGigabytes() {
+            Text(L("На Mac с \(gb) ГБ памяти модели тесно: пока она пишет сводку, Mac может тормозить.",
+                   "With \(gb) GB of memory the model is a tight fit: this Mac may slow down while it writes."))
+                .font(TType.callout)
+                .foregroundStyle(Palette.inkTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        failure
+    }
+
+    private func reason(_ text: String) -> some View {
+        Text(text)
+            .font(TType.body)
+            .foregroundStyle(Palette.ink)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// «Скачать модель · 3,6 ГБ», а во время загрузки — сколько уже скачано.
+    @ViewBuilder private func download(_ row: ModelRow) -> some View {
+        if models.scheduled(row.key) || models.progress[row.key] != nil {
+            Text(progressText(row))
+                .font(TType.callout.monospacedDigit())
+                .foregroundStyle(Palette.inkSecondary)
+        } else {
+            Button {
+                if gate == .noBackend { useLocalModel() }
+                model.meetingAI.runWhenDownloaded = meeting
+                models.start([row.key])
+            } label: {
+                Label(L("Скачать модель · \(ModelCatalog.size(row.size, russian: L10n.isRussian))",
+                        "Download the model · \(ModelCatalog.size(row.size, russian: L10n.isRussian))"),
+                      systemImage: "arrow.down.circle")
+            }
+            .buttonStyle(.mostikPrimary)
+        }
+        if gate != .noBackend { failure }
+    }
+
+    private func progressText(_ row: ModelRow) -> String {
+        guard let p = models.progress[row.key], p.total > 0 else {
+            return L("Модель в очереди на загрузку", "The model is queued for download")
+        }
+        let done = ModelCatalog.size(p.done, russian: L10n.isRussian), total = ModelCatalog.size(p.total, russian: L10n.isRussian)
+        return L("Модель скачивается: \(done) из \(total)", "Downloading the model: \(done) of \(total)")
+    }
+
+    @ViewBuilder private var failure: some View {
+        if absent != nil, !models.downloading, let error = models.error {
+            Text(error)
+                .font(TType.callout)
+                .foregroundStyle(Palette.record)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func useLocalModel() {
+        var s = model.settings
+        s.useLocalModelForMeetings()
+        model.onUpdateSettings(s)
     }
 }
 
@@ -793,6 +897,26 @@ enum MeetingAICopy {
     static var nothingLeaves: String {
         L("Включено «Ничего не отправлять»: в Claude/Codex встреча не уйдёт. Сводку и название сделает модель на этом Mac, когда она будет скачана.",
           "“Send nothing” is on: the meeting won’t go to Claude/Codex. The on-device model writes its summary and title once it’s downloaded.")
+    }
+
+    static var noModel: String {
+        L("Встреча расшифрована, но сводки нет: для встреч не выбрана языковая модель.",
+          "The meeting is transcribed, but there is no summary: no language model is chosen for meetings.")
+    }
+
+    static var localOffer: String {
+        L("Сводку, заметки и задачи может написать модель на этом Mac. Расшифровка никуда не уйдёт. Новые встречи она обработает сама.",
+          "The model on this Mac can write the summary, notes and tasks. The transcript stays here. New meetings will be processed automatically.")
+    }
+
+    static var downloadOffer: String {
+        L("Сводку, заметки и задачи может написать модель на этом Mac. Расшифровка никуда не уйдёт. Когда модель скачается, она обработает эту встречу, а новые — сразу после расшифровки.",
+          "A model on this Mac can write the summary, notes and tasks. The transcript stays here. Once downloaded, it processes this meeting, and new ones right after transcription.")
+    }
+
+    static var notDownloaded: String {
+        L("Встреча расшифрована. Сводку сделает модель на этом Mac, но она ещё не скачана.",
+          "The meeting is transcribed. The model on this Mac will write the summary, but it isn’t downloaded yet.")
     }
 
     static func tasks(_ n: Int) -> String { L10n.plural(n, ru: "задача", "задачи", "задач", en: "task", "tasks") }

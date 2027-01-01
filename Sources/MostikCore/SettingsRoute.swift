@@ -13,8 +13,10 @@ public enum SettingsRoute: Equatable, Sendable {
     case fullCheckup
     /// Пустая история диктовок: «Настройки клавиши».
     case hotkey
-    /// «Выбрать модель» на экранах встречи: ИИ работает на модели причёсывания.
+    /// «Модель причёсывания» в «Проверке»: раздел «Текст».
     case chooseModel
+    /// «Выбрать модель» у встречи: раздел «Встречи», сразу у строки «Модель для встреч».
+    case chooseMeetingModel
     /// Строка меню и ⌘, — открыть на том разделе, где Настройки закрыли.
     case menu
 
@@ -24,6 +26,8 @@ public enum SettingsRoute: Equatable, Sendable {
     /// Раскрывающийся блок «Дополнительно» в разделе «Приватность и данные»:
     /// модели, перепроверка, тёплый микрофон, движок, диагностика.
     public static let advanced = "advanced"
+    /// Группа «Заметки и сводка» в разделе «Встречи»: к ней прокручивают.
+    public static let meetingModel = "meetingModel"
 
     /// Прежние разделы (9 штук) → новый раздел и что в нём раскрыть.
     /// Старое имя могло остаться в ссылке из кода или в памяти окна — ведём туда, где теперь его настройки.
@@ -45,6 +49,7 @@ public enum SettingsRoute: Equatable, Sendable {
         case .fullCheckup: return "privacy"
         case .hotkey: return "general"
         case .chooseModel: return "text"
+        case .chooseMeetingModel: return "meetings"
         case .menu: return nil
         }
     }
@@ -54,6 +59,7 @@ public enum SettingsRoute: Equatable, Sendable {
         switch self {
         case let .pane(name): return Self.panes.contains(name) ? nil : Self.legacy[name]?.reveal
         case .modelsNeeded, .fullCheckup: return Self.advanced
+        case .chooseMeetingModel: return Self.meetingModel
         case .hotkey, .chooseModel, .menu: return nil
         }
     }
