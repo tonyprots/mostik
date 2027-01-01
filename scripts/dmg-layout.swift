@@ -39,7 +39,7 @@ func drawBackground(scale: CGFloat) -> Data {
     color(0xF7F8F6).setFill()
     NSRect(origin: .zero, size: windowSize).fill()
 
-    // Стрелка от Mostik к «Программам»: тонкая линия в акцентном цвете, без градиентов и теней.
+    // Только стрелка от Mostik к «Программам», без слов: фон один для всех языков.
     let y = appPoint.y
     let from = appPoint.x + CGFloat(iconSize) / 2 + 22, to = appsPoint.x - CGFloat(iconSize) / 2 - 22
     let line = NSBezierPath()
@@ -57,25 +57,6 @@ func drawBackground(scale: CGFloat) -> Data {
     head.lineCapStyle = .round
     head.lineJoinStyle = .round
     head.stroke()
-
-    func centered(_ text: String, font: NSFont, color c: NSColor, top: CGFloat) {
-        let style = NSMutableParagraphStyle()
-        style.alignment = .center
-        let attributed = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: c, .paragraphStyle: style])
-        let size = attributed.size()
-        // В перевёрнутом контексте текст рисуется вверх ногами — рисуем через временный неперевёрнутый.
-        NSGraphicsContext.saveGraphicsState()
-        let flip = NSAffineTransform()
-        flip.translateX(by: 0, yBy: top + size.height)
-        flip.scaleX(by: 1, yBy: -1)
-        flip.concat()
-        attributed.draw(in: NSRect(x: 0, y: 0, width: windowSize.width, height: size.height))
-        NSGraphicsContext.restoreGraphicsState()
-    }
-    centered("Перетащите Mostik в папку «Программы»", font: .systemFont(ofSize: 15, weight: .semibold),
-             color: color(0x1A1D1C), top: 300)
-    centered("Drag Mostik to Applications", font: .systemFont(ofSize: 12, weight: .regular),
-             color: color(0x59615E), top: 324)
 
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!

@@ -3,6 +3,13 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English summary follows each release.
 
+## Не выпущено
+
+### Установка
+- В окне установки больше нет подписи на русском и английском: остались значок, стрелка и папка, понятные на любом языке.
+
+English: The installer window no longer has a caption in Russian and English: just the icon, the arrow and the folder.
+
 ## 0.1.20 — 2027-01-01
 
 ### Безопасность и приватность
