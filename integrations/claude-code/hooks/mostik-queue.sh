@@ -45,7 +45,8 @@ take() {
   printf '%s' "$out"
 }
 
-lead='Сообщение пользователя, надиктованное, пока ты работал (Mostik). Учти его в текущей задаче:\n\n'
+# По-английски для всех: язык диктовки любой, а отвечает агент на языке самого сообщения.
+lead='The user dictated this message while you were working (Mostik). Take it into account in the current task and reply in the language of the message:\n\n'
 
 case "$kind" in
   prompt|tool)

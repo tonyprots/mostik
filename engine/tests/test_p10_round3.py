@@ -198,8 +198,7 @@ def test_release_refuses_sparkle_bin_override():
 def test_privacy_lists_what_engine_keeps_and_every_exit():
     from mostik_engine import archive, index
 
-    text = (ENGINE.parent / "PRIVACY.md").read_text(encoding="utf-8")
-    ru, en = text.split("\n---\n", 1)
+    ru, en = ((ENGINE.parent / name).read_text(encoding="utf-8") for name in ("PRIVACY.ru.md", "PRIVACY.md"))
     stored = [index.index_path().name, "briefs/", "digests/", f"{archive.PEOPLE_DIR}/"]
     for half, label in ((ru, "RU"), (en, "EN")):
         for name in stored:

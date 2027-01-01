@@ -233,7 +233,7 @@ def test_planted_xcrun_cache_redirects_shim_but_not_mostik_git(short_tmp, monkey
 
 
 def _privacy_halves() -> tuple[str, str]:
-    ru, en = (REPO / "PRIVACY.md").read_text(encoding="utf-8").split("\n---\n", 1)
+    ru, en = ((REPO / name).read_text(encoding="utf-8") for name in ("PRIVACY.ru.md", "PRIVACY.md"))
     return ru, en
 
 
