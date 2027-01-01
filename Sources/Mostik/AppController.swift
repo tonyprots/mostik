@@ -186,6 +186,7 @@ final class AppController {
     private var agentTools: AgentToolsController!
     /// Папка встречи и вокруг неё (M10–M13, W2, W9, W11, W13, W14) — `MeetingFolderController.swift`.
     private var meetingFolders: MeetingFolderController!
+    private var meetingTitleLinks: MeetingTitleLinksController!
     /// Говорящие встреч и голосовая память (M14, M15) — `SpeakersController.swift`.
     private var speakersController: SpeakersController!
     /// Личный словарь вокруг вставки: правки, «Запомнить написание», импорт (L1, L2, L6) — `GlossaryLearningController.swift`.
@@ -283,6 +284,7 @@ final class AppController {
         agentVoice.isBusy = { [unowned self] in self.machine.currentSession != nil || self.voiceEdit.isActive }
         meetingFolders = MeetingFolderController(model: model, paths: paths, engine: { [unowned self] in self.engine },
                                                  hookStore: hookStore)
+        meetingTitleLinks = MeetingTitleLinksController(model: model, paths: paths)
         meetingFolders.reloadMeetings = { [weak self] in self?.loadMeetings() }
         meetingFolders.flushSettings = { [weak self] in self?.flushSettingsSave() }
         meetingFolders.permissionsChanged = { [weak self] in self?.refreshPermissions() }
@@ -3206,7 +3208,9 @@ final class AppController {
         model.onOpenTranscript = { item in
             NSWorkspace.shared.open(item.transcriptPath ?? item.folder)
         }
-        model.onRevealInFinder = { url in NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        model.onRevealInFinder = { [paths] url in
+            NSWorkspace.shared.activateFileViewerSelecting([MeetingTitleLinks.reveal(url, paths: paths)])
+        }
         model.onDeleteMeeting = { [weak self] meeting in self?.deleteMeeting(meeting) }
         model.onQuit = { NSApp.terminate(nil) }
         model.onCheckForUpdates = { [weak self] in self?.updater?.checkForUpdates() }
