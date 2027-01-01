@@ -3,7 +3,7 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English text follows each release.
 
-## Не выпущено
+## 0.1.21 — 2027-01-02
 
 ### Языки
 - В окне установки больше нет подписи на русском и английском: остались значок, стрелка и папка, понятные на любом языке.
