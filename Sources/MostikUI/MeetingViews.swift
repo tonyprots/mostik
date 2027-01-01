@@ -306,6 +306,21 @@ struct MeetingMarkField: View {
     private var draft: MeetingMarksFile.Note? { notebooks.books[meeting.folder]?.draft }
     private var at: Double { draft?.at ?? start ?? (meeting.state == .recording ? model.clock.meetingElapsed : meeting.duration) }
 
+    /// Реплика, к которой можно привязать заметку: строка черновика или готовой расшифровки.
+    private struct AnchorLine: Identifiable {
+        let id: String
+        let start: Double
+        let text: String
+    }
+
+    private var anchorLines: [AnchorLine] {
+        if meeting.state == .recording {
+            return live.transcript.lines.reversed().map { AnchorLine(id: "\($0.id)", start: $0.start, text: $0.text) }
+        }
+        return (model.meetingTranscripts[meeting.id] ?? []).filter { !$0.isMark }.reversed()
+            .map { AnchorLine(id: "\($0.id)", start: $0.start, text: $0.text) }
+    }
+
     private func setAnchor(_ seconds: Double) {
         notebooks.change(.init(at: seconds, text: draft?.text ?? ""), in: meeting.folder)
     }
@@ -331,22 +346,34 @@ struct MeetingMarkField: View {
                 .help(L("Enter — сохранить, Option-Enter — новая строка.", "Return saves, Option-Return adds a line."))
                 HStack {
                     if listed {
-                        Menu {
-                            Button(meeting.state == .recording ? L("Сейчас", "Now") : L("Конец встречи", "End of meeting")) {
+                        // Реплик бывают сотни: список прокручивается, а не уходит за экран.
+                        let lines = anchorLines
+                        ActionList(help: L("Привязать к реплике", "Anchor to a turn")) {
+                            MoreItem(meeting.state == .recording ? L("Сейчас", "Now") : L("Конец встречи", "End of meeting")) {
                                 setAnchor(meeting.state == .recording ? model.clock.meetingElapsed : meeting.duration)
                             }
-                            if meeting.state == .recording {
-                                ForEach(live.transcript.lines.reversed()) { line in
-                                    Button(Fmt.clock(line.start) + " · " + String(line.text.prefix(54))) { setAnchor(line.start) }
+                            if !lines.isEmpty {
+                                ScrollView {
+                                    LazyVStack(alignment: .leading, spacing: 2) {
+                                        ForEach(lines) { line in
+                                            MoreItem(Fmt.clock(line.start) + " · " + String(line.text.prefix(54))) { setAnchor(line.start) }
+                                        }
+                                    }
                                 }
-                            } else {
-                                ForEach((model.meetingTranscripts[meeting.id] ?? []).filter { !$0.isMark }.reversed()) { line in
-                                    Button(Fmt.clock(line.start) + " · " + String(line.text.prefix(54))) { setAnchor(line.start) }
-                                }
+                                .frame(width: 400, height: min(CGFloat(lines.count), 8.5) * (DS.hit + 2))
                             }
-                        } label: { Label(Fmt.clock(at), systemImage: "pin") }
-                        .fixedSize()
-                        .accessibilityLabel(L("Привязать к реплике", "Anchor to a turn"))
+                        } label: { _ in
+                            HStack(spacing: 5) {
+                                Image(systemName: "pin")
+                                Text(Fmt.clock(at)).monospacedDigit()
+                                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                            }
+                            .font(TType.callout)
+                            .foregroundStyle(Palette.inkSecondary)
+                            .frame(minHeight: DS.hit)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     } else {
                         // Из проигрывателя заметка встаёт на текущее место записи, выбирать нечего.
                         Label(Fmt.clock(at), systemImage: "pin")
