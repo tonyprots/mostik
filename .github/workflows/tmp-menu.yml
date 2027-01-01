@@ -1,0 +1,23 @@
+name: tmp-menu
+on:
+  push:
+    branches: [claude/project-thread-z2hgfz]
+permissions:
+  contents: read
+jobs:
+  menu:
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - run: |
+          swift scripts/dmg-layout.swift background /tmp/p
+          mkdir -p /tmp/st/.background; cp "/tmp/p/background.png" /tmp/st/a.png
+          tiffutil -cathidpicheck /tmp/p/background.png "/tmp/p/background@2x.png" -out /tmp/st/.background/background.tiff; rm /tmp/st/a.png
+          cp -R /System/Applications/TextEdit.app /tmp/st/Mostik.app; ln -s /Applications /tmp/st/Applications
+          hdiutil create -quiet -volname Mostik -srcfolder /tmp/st -format UDRW /tmp/m.dmg
+          hdiutil attach -quiet -noautoopen /tmp/m.dmg
+          swift scripts/dmg-layout.swift dsstore /Volumes/Mostik Mostik.app
+          hdiutil detach -quiet /Volumes/Mostik; hdiutil attach -quiet /tmp/m.dmg; open /Volumes/Mostik; sleep 6
+          cd /tmp/p; screencapture -x window.png; rm "background@2x.png"
+          for f in *.png; do sips -Z 900 -s format jpeg -s formatOptions 45 "$f" --out "${f%.png}.jpg" >/dev/null; echo "IMG ${f%.png} $(base64 -i "${f%.png}.jpg" | tr -d '\n')"; done
