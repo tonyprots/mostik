@@ -203,3 +203,28 @@ func runFrameRaceTests() {
 }
 
 private func ImageOCR_sidecar(_ url: URL) -> URL { FrameStore.sidecar(for: url) }
+
+/// Лента слайдов на странице встречи: время из имени кадра, порядок и слайд под звуком.
+func runMeetingSlidesTests() {
+    for at in [0.0, 59, 90, 755, 3600, 36_000, 360_005] {
+        equal(MeetingSlides.seconds(fileName: FrameDelta.fileName(at: at)), at, "имя кадра читается обратно в секунды")
+    }
+    for name in ["000130.jpg.ocr.txt", "000130.png", "cover.jpg", "0130.jpg", "006100.jpg", "000099.jpg", "-00130.jpg", ".jpg"] {
+        equal(MeetingSlides.seconds(fileName: name), nil, "не кадр: \(name)")
+    }
+    let fm = FileManager.default
+    let folder = fm.temporaryDirectory.appendingPathComponent("mostik-slides-\(UUID().uuidString)", isDirectory: true)
+    defer { try? fm.removeItem(at: folder) }
+    equal(MeetingSlides.load(folder: folder), [], "папки слайдов нет — пусто")
+    let frames = folder.appendingPathComponent(FrameDelta.folderName, isDirectory: true)
+    try? fm.createDirectory(at: frames, withIntermediateDirectories: true)
+    for name in ["010000.jpg", "000130.jpg", "000130.jpg.ocr.txt", "001235.jpg", ".DS_Store"] {
+        fm.createFile(atPath: frames.appendingPathComponent(name).path, contents: Data("x".utf8))
+    }
+    let slides = MeetingSlides.load(folder: folder)
+    equal(slides.map(\.at), [90, 755, 3600], "только картинки, по времени")
+    equal(MeetingSlides.index(at: 10, in: slides), nil, "до первого слайда")
+    equal(MeetingSlides.index(at: 90, in: slides), 0)
+    equal(MeetingSlides.index(at: 3599, in: slides), 1, "слайд держится до следующего")
+    equal(MeetingSlides.index(at: 9999, in: slides), 2)
+}

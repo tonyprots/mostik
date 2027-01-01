@@ -41,7 +41,14 @@ public struct MainWindowView: View {
         .frame(minWidth: 900, minHeight: 600)
         .background(Palette.canvas)
         .foregroundStyle(Palette.ink)
-        .accessibilityHidden(model.lookupScope != nil)
+        .accessibilityHidden(model.lookupScope != nil || model.openSlide != nil)
+        .overlay {
+            if let slide = model.openSlide {
+                MeetingSlideOverlay(model: model, open: slide)
+                    .transition(.opacity)
+            }
+        }
+        .animation(Motion.quick, value: model.openSlide != nil)
         .overlay {
             if let scope = model.lookupScope {
                 MeetingLookupOverlay(model: model, scope: scope)
@@ -50,7 +57,8 @@ public struct MainWindowView: View {
         }
         .animation(Motion.quick, value: model.lookupScope)
         // ⌘1…⌘3 и ⌘, работают и при открытом вопросе: окно вопроса уступает вкладке.
-        .onChange(of: model.selectedTab) { _, _ in model.lookupScope = nil }
+        .onChange(of: model.selectedTab) { _, _ in model.lookupScope = nil; model.openSlide = nil }
+        .onChange(of: model.lookupScope) { _, scope in if scope != nil { model.openSlide = nil } }
         .overlay {
             if model.meetingConsentPending {
                 ZStack {
@@ -78,7 +86,9 @@ public struct MainWindowView: View {
                     .keyboardShortcut(key, modifiers: .command)
             }
             Button("") {
-                if model.lookupScope != nil { model.lookupScope = nil } else { NSApp.keyWindow?.performClose(nil) }
+                if model.lookupScope != nil { model.lookupScope = nil }
+                else if model.openSlide != nil { model.openSlide = nil }
+                else { NSApp.keyWindow?.performClose(nil) }
             }
                 .keyboardShortcut("w", modifiers: .command)
         }

@@ -36,9 +36,14 @@ public final class MeetingAssistModel: ObservableObject {
     @Published public var framesState: FramesState = .off
     @Published public var framesCount = 0
 
+    /// Снятые слайды встреч из папки `frames/` — по `MeetingItem.id`. Читаются при каждом показе встречи.
+    @Published public var slides: [String: [MeetingSlide]] = [:]
+
     public init() {}
 
     // MARK: Намерения
+
+    public var onLoadSlides: (String) -> Void = { _ in }
 
     public var onToggleFrames: () -> Void = {}
     public var onDismissHint: () -> Void = {}

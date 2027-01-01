@@ -58,6 +58,7 @@ final class MeetingAssistController {
         assist.onEnableSlides = { if !MeetingFrameCapture.permissionGranted { Permissions.openScreenCapture() } }
         assist.onOpenCheckup = { [weak self] in self?.model.openSettings(.fullCheckup) }
         assist.onLoadJournal = { [weak self] id in self?.loadJournal(id) }
+        assist.onLoadSlides = { [weak self] id in self?.loadSlides(id) }
         assist.onOpenFrames = { [weak self] in
             guard let folder = self?.folder else { return }
             NSWorkspace.shared.open(folder.appendingPathComponent(FrameDelta.folderName, isDirectory: true))
@@ -166,6 +167,17 @@ final class MeetingAssistController {
         Task.detached(priority: .utility) {
             let items = MeetingQuestion.load(folder: folder)
             await MainActor.run { self.assist.journals[id] = items }
+        }
+    }
+
+    /// Слайды встречи для ленты. Каждый раз с диска: файлы могли удалить в Finder.
+    private func loadSlides(_ id: String) {
+        guard let folder = model.meetings.first(where: { $0.id == id })?.folder else { return }
+        Task.detached(priority: .userInitiated) {
+            let slides = MeetingSlides.load(folder: folder)
+            await MainActor.run {
+                if self.assist.slides[id] ?? [] != slides { self.assist.slides[id] = slides }
+            }
         }
     }
 

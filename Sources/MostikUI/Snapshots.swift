@@ -319,6 +319,13 @@ public enum Snapshots {
             if !granted { m.meetingAI.consentFor = MeetingAIModel.settingsConsent }
             write(SettingsWindowView(model: m), name, dir, width: 900, height: 1400)
         }
+        // «Выбрать модель» у встречи ведёт сюда: локальная выбрана, но ещё не скачана.
+        let meetingLocal = demoModel()
+        meetingLocal.settingsPane = .meetings
+        meetingLocal.settings.useLocalModelForMeetings()
+        meetingLocal.models.rows = [ModelRow(key: "gemma-4-e2b", label: "Gemma 4 E2B", purpose: "llm", required: false,
+                                             size: 3_580_000_000, installed: false)]
+        write(SettingsWindowView(model: meetingLocal), "main-settings-meetings-local", dir, width: 900, height: 1400)
         let polishLocal = demoModel()
         polishLocal.settingsPane = .text
         polishLocal.settings.polish = PolishSettings(backend: .mlx, style: .list)
@@ -407,6 +414,7 @@ public enum Snapshots {
         renderMeetingLive(to: dir)  // П6-Б
         renderPolicies(to: dir)  // волна 5: GAP-5, REC-8
         renderMeetingAssist(to: dir)  // П7: M19, M9, W26
+        renderMeetingSlides(to: dir)
         renderGlossaryLearning(to: dir)
         renderVoiceIntents(to: dir)  // D6
         renderSettingsPanes(to: dir)  // П9-А: Настройки по разделам

@@ -56,6 +56,19 @@ enum MeetingAIDemo {
         let noBackend = model(result: false)
         noBackend.settings.polish.backend = .off
         scenes.append(Scene(name: "main-meetings-ai-no-backend", model: noBackend, height: 760))
+        // Модель не выбрана: локальная скачана — «Сделать на этом Mac», нет — «Скачать модель», и сама загрузка.
+        for (name, installed, downloading) in [("local-offer", true, false), ("download-offer", false, false), ("downloading", false, true)] {
+            let m = model(result: false)
+            m.settings.polish.backend = .off
+            m.models.rows = [ModelRow(key: "gemma-4-e2b", label: "Gemma 4 E2B", purpose: "llm", required: false,
+                                      size: 3_580_000_000, installed: installed)]
+            if downloading {
+                m.settings.useLocalModelForMeetings()
+                m.models.start(["gemma-4-e2b"])
+                m.models.progress["gemma-4-e2b"] = ModelProgress(key: "gemma-4-e2b", done: 1_250_000_000, total: 3_580_000_000)
+            }
+            scenes.append(Scene(name: "main-meetings-ai-" + name, model: m, height: 760))
+        }
         // Шаблоны, протокол, виды сводки, рецепты, следующие шаги — MeetingSummaryDemo.swift.
         scenes += MeetingSummaryDemo.scenes()
         return scenes

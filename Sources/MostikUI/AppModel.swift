@@ -233,6 +233,8 @@ public final class AppModel: ObservableObject {
     /// Встреча, которую открыть на нужной реплике (подсказка встречи, меню, архив).
     @Published public var meetingFocus: MeetingFocus? = nil
     @Published public var lookupScope: MeetingLookupScope?
+    /// Слайд встречи, открытый крупно поверх окна (`MeetingSlideOverlay`).
+    @Published public var openSlide: OpenSlide?
     /// Вопрос из видимого поля «Спросить»: лист открывается уже с ним и сразу спрашивает.
     @Published public var lookupDraft: String?
     /// Запрос из листа: текст, где искать и нужен ли ответ модели (`false` — поиск точной фразы по архиву).
