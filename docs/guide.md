@@ -58,6 +58,7 @@ field. ⌃⌘Z undoes the last paste, ⌃⌘R swaps in the raw transcript. Nothi
 - **Summaries that fit the meeting:** templates for a stand-up, a 1:1, a retro and a client call, plus formal minutes,
   tasks with owners and follow-up drafts. They are made by the local model or by Claude or Codex with your consent. Nothing is
   sent or created on its own.
+- **Call slides.** Off by default. Mostik saves a frame of the call window when the picture changes, and the meeting page shows the frames in time order. Click one to enlarge it, play the recording from that moment or jump to the transcript.
 - **In-person meetings.** Choose room recording for a shared microphone. Mostik separates speakers on-device when diarization is available. You can name them afterwards.
 - **Meeting vocabulary and notes.** Pin expected spellings before recording. Retries reuse the meeting’s dictionary. Timestamped notes and unfinished drafts remain in the meeting folder.
 - **Ask.** The “Ask about your meetings…” field above the list (or ⌘K) answers across the archive; the field in a meeting answers from that meeting only. Answers link to passages you can open and play. The local model answers by default; without it, Mostik shows the matching passages instead of guessing. A cloud AI answers only if you turn on “Cloud AI for questions” and gave the cloud meeting consent; this-Mac-only meetings never go to the cloud. A finished meeting can also draft an email from its summary and tasks.
