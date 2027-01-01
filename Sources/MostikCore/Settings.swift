@@ -93,6 +93,9 @@ public struct MostikSettings: Codable, Equatable, Sendable {
     /// Модель для встреч (сводки, названия, подсказки), если она не та же, что у диктовки.
     /// nil — как у диктовки (`polish.backend`). Выбирается в онбординге и Настройках.
     public var meetingBackend: PolishBackend? = nil
+    /// Выбирал ли человек модель (или «Выкл») хоть раз. Пока нет, скачанная локальная модель берётся за встречи
+    /// сама (`MeetingLocalDefault`). Ставится при любой смене выбора (`MeetingCloudPolicy.reconcile`).
+    public var meetingModelDecided: Bool = false
     /// Отдельное согласие отдавать расшифровки встреч в облако (Claude): дано на экране
     /// «расшифровка уйдёт в Anthropic» и сбрасывается при любой смене бэкенда (`MeetingCloudPolicy`).
     public var meetingAICloudConsent: Bool = false {
@@ -194,6 +197,9 @@ public struct MostikSettings: Codable, Equatable, Sendable {
         voiceEdit = (try? c.decodeIfPresent(Bool.self, forKey: .voiceEdit)) ?? d.voiceEdit
         meetingAIConsent = (try? c.decodeIfPresent(Bool.self, forKey: .meetingAIConsent)) ?? d.meetingAIConsent
         meetingBackend = try? c.decodeIfPresent(PolishBackend.self, forKey: .meetingBackend)
+        // Файл до этого поля: «не выбирал» и «выключил» в нём неотличимы, поэтому у прошедших онбординг
+        // считаем, что выключили намеренно, — сама модель не включится, её предложит кнопка у встречи.
+        meetingModelDecided = (try? c.decodeIfPresent(Bool.self, forKey: .meetingModelDecided)) ?? onboarded
         meetingAICloudConsent = CloudConsentLabel.accepts(
             (try? c.decodeIfPresent(Bool.self, forKey: .meetingAICloudConsent)) ?? d.meetingAICloudConsent,
             label: try? c.decodeIfPresent(String.self, forKey: .meetingAICloudConsentFor))

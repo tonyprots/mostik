@@ -20,6 +20,13 @@ public struct SettingsWindowView: View {
     }
 }
 
+/// Перерисовывает содержимое, когда меняется вложенная модель: за ней `AppModel` сам не следит.
+private struct Observing<Object: ObservableObject, Content: View>: View {
+    @ObservedObject var object: Object
+    @ViewBuilder var content: () -> Content
+    var body: some View { content() }
+}
+
 /// Содержимое вкладки Настроек (П9-А): слева разделы и поиск, справа форма раздела.
 /// Каждое изменение сразу уходит в `onUpdateSettings`. Полный перечень настроек и их разделов —
 /// `SettingsIndex`; что ни одна настройка старого экрана не потерялась, проверяет SettingsInventoryTests.
@@ -33,16 +40,23 @@ struct SettingsTab: View {
             SettingsSidebar(model: model, query: $query)
                 .frame(width: 216)
             Rectangle().fill(Palette.edge).frame(width: 1)
-            MostikScroll {
-                VStack(alignment: .leading, spacing: DS.Space.l) {
-                    header
-                    pane
+            ScrollViewReader { proxy in
+                MostikScroll {
+                    VStack(alignment: .leading, spacing: DS.Space.l) {
+                        header
+                        pane
+                    }
+                    .frame(maxWidth: 640, alignment: .leading)
+                    .padding(.horizontal, DS.Space.xl)
+                    .padding(.top, DS.Space.l)
+                    .padding(.bottom, DS.Space.xl)
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: 640, alignment: .leading)
-                .padding(.horizontal, DS.Space.xl)
-                .padding(.top, DS.Space.l)
-                .padding(.bottom, DS.Space.xl)
-                .frame(maxWidth: .infinity)
+                .onAppear {
+                    // Ссылка от встречи: группа ниже экрана, показать её сразу.
+                    guard model.settingsReveal == SettingsRoute.meetingModel else { return }
+                    DispatchQueue.main.async { proxy.scrollTo(SettingsRoute.meetingModel, anchor: .top) }
+                }
             }
             .id(model.settingsPane.rawValue + (model.settingsReveal ?? ""))  // новый раздел — с начала; ссылка с раскрытием — заново
         }
@@ -215,10 +229,7 @@ struct SettingsTab: View {
                 cloudNotice
                 MeetingCloudOffer(model: model)
             }
-            if backend == .mlx, let row = localModelRow, !row.installed {
-                FormDivider()
-                localModelDownload(row)
-            }
+            if backend == .mlx { localModelMissing }
             if backend != .off {
                 FormDivider()
                 FormRow(title: L("Стиль", "Style"),
@@ -304,6 +315,16 @@ struct SettingsTab: View {
 
     /// Строка модели на этом Mac из каталога движка (`purpose == "llm"`).
     private var localModelRow: ModelRow? { model.models.rows.first { $0.purpose == "llm" } }
+
+    /// Модель выбрана, но не скачана: «Скачать» и ход загрузки прямо под выбором.
+    private var localModelMissing: some View {
+        Observing(object: model.models) {
+            if let row = localModelRow, !row.installed {
+                FormDivider()
+                localModelDownload(row)
+            }
+        }
+    }
 
     private func localModelDownload(_ row: ModelRow) -> some View {
         FormRow(title: L("Модель на этом Mac", "On-device model"),
@@ -556,11 +577,13 @@ struct SettingsTab: View {
                                              }))
                     .accessibilityLabel(L("Модель для встреч", "Model for meetings"))
             }
+            if backend == .mlx { localModelMissing }
             if backend != .off {
                 FormDivider()
                 MeetingNotesChoice(model: model)
             }
         }
+        .id(SettingsRoute.meetingModel)
     }
 
     // MARK: pane agents

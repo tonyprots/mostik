@@ -49,6 +49,10 @@ public enum MeetingCloudPolicy {
             result.meetingAICloudConsent = false
         }
         if !result.meetingAIConsent { result.meetingAICloudConsent = false }
+        if old.polish.backend != new.polish.backend || old.meetingBackend != new.meetingBackend
+            || old.meetingAIConsent != new.meetingAIConsent {
+            result.meetingModelDecided = true
+        }
         return result
     }
 
@@ -93,9 +97,27 @@ extension MostikSettings {
         if meetingEffectiveBackend.isCloud { meetingAICloudConsent = true }
     }
 
+    /// «Сделать на этом Mac» и «Скачать модель» у встречи: встречи — на локальной модели, диктовка как была.
+    /// Расшифровка не покидает Mac, поэтому облачное согласие не нужно и не ставится.
+    public mutating func useLocalModelForMeetings() {
+        meetingBackend = .mlx
+        meetingAIConsent = true
+        meetingAICloudConsent = false
+        meetingModelDecided = true
+    }
+
     public mutating func revokeMeetingAI() {
         meetingAIConsent = false
         meetingAICloudConsent = false
+    }
+}
+
+/// Встречи по умолчанию — на локальной модели: если она скачана, а человек ничего не выбирал и не выключал.
+/// Сама модель не качается. На Mac с 8 ГБ не включается: рядом с распознаванием ей не хватает памяти.
+public enum MeetingLocalDefault {
+    public static func applies(_ settings: MostikSettings, localModel: Bool, lowMemory: Bool = MemoryProfile.isLow()) -> Bool {
+        localModel && !lowMemory && settings.onboarded && !settings.meetingModelDecided
+            && settings.meetingBackend == nil && settings.polish.backend == .off && settings.polish.pausedBackend == nil
     }
 }
 

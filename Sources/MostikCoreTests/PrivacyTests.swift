@@ -98,6 +98,50 @@ func runPrivacyTests() {
         equal(next.meetingEffectiveBackend, .mlx, "диктовка на Claude, встречи остались на этом Mac")
     }
 
+    // По умолчанию встречи берёт скачанная локальная модель; намеренное «Выкл» главнее, облако не открывается.
+    do {
+        func on(_ s: MostikSettings, model: Bool = true, low: Bool = false) -> Bool {
+            MeetingLocalDefault.applies(s, localModel: model, lowMemory: low)
+        }
+        func load(_ json: String) -> MostikSettings { MostikSettings.decode(Data(json.utf8))! }
+        var fresh = MostikSettings()
+        check(!on(fresh), "онбординг не пройден — выбор ещё впереди")
+        fresh.onboarded = true
+        check(on(fresh), "ничего не выбирал, модель скачана")
+        check(!on(fresh, model: false), "модель не скачана")
+        check(!on(fresh, low: true), "на 8 ГБ сама не включается")
+        let back = MostikSettings.decode(try! JSONEncoder().encode(fresh))!
+        check(on(back), "«не выбирал» переживает сохранение")
+
+        var enabled = fresh
+        enabled.useLocalModelForMeetings()
+        enabled = MeetingCloudPolicy.reconcile(old: fresh, new: enabled)
+        equal(MeetingAIPolicy.gate(enabled), .ready(.mlx), "новые встречи обрабатываются сами")
+        equal(enabled.polish.backend, .off, "диктовку это не трогает")
+        check(!enabled.meetingAICloudConsent && !DataLeaving(enabled, agentAccess: false).meetingsToCloud, "в облако ничего")
+        equal(WarmupPolicy.polishBackendToWarm(enabled, lowMemory: false), nil, "ради встреч память заранее не занимаем")
+
+        var off = enabled
+        off.meetingBackend = .off
+        off = MeetingCloudPolicy.reconcile(old: enabled, new: off)
+        check(!on(off), "выключил для встреч")
+        off.meetingBackend = nil
+        check(!on(MeetingCloudPolicy.reconcile(old: enabled, new: off)), "«Как у диктовки», а там выключено")
+
+        var polish = fresh
+        polish.polish.backend = .mlx
+        polish = MeetingCloudPolicy.reconcile(old: fresh, new: polish)
+        var paused = polish
+        paused.polish.setQuickEnabled(false)
+        check(!on(MeetingCloudPolicy.reconcile(old: polish, new: paused)), "выключил из меню")
+        var other = fresh
+        other.language = "en"
+        check(on(MeetingCloudPolicy.reconcile(old: fresh, new: other)), "другая настройка — не выбор модели")
+
+        check(!on(load(#"{"onboarded": true, "polish": {"backend": "off"}}"#)),
+              "старый файл: «не выбирал» не отличить от «выключил» — сама не включается")
+    }
+
     // Согласие на облако встреч, данное тем же действием, что выбрало Claude (онбординг), не сбрасывается;
     // данное раньше — сбрасывается при смене модели.
     do {

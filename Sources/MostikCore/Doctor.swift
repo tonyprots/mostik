@@ -432,11 +432,12 @@ public struct WarmupPolicy: Sendable {
     public func delay(afterSleep: Bool) -> Double { afterSleep ? 0 : delay }
 
     /// Какую локальную LLM прогреть вместе с моделью речи (шаг 1, п. 7): только MLX и только
-    /// если на нём причёсывание или встречи. `claude` — облако, греть нечего. На Mac с малой памятью
+    /// если на нём причёсывание: сводка встречи идёт в фоне и подождёт загрузки, а гигабайты памяти
+    /// заранее занимать незачем. `claude` — облако, греть нечего. На Mac с малой памятью
     /// (`MemoryProfile`) не греем вовсе: модель поднимется, только когда понадобится.
     public static func polishBackendToWarm(_ settings: MostikSettings, lowMemory: Bool = MemoryProfile.isLow()) -> String? {
         guard !lowMemory else { return nil }
-        return settings.polish.effectiveBackend == .mlx || settings.meetingEffectiveBackend == .mlx ? PolishBackend.mlx.rawValue : nil
+        return settings.polish.effectiveBackend == .mlx ? PolishBackend.mlx.rawValue : nil
     }
 }
 

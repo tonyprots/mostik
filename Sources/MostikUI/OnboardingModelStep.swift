@@ -224,6 +224,7 @@ struct OnboardingModelStep: View {
     private func choose(_ value: OnboardingModelChoice) {
         var s = model.settings
         s.meetingBackend = nil
+        s.meetingModelDecided = true  // и «Пока без модели», если нажали, а не просто прошли дальше
         switch value {
         case .local:
             s.polish.backend = .mlx
@@ -252,6 +253,7 @@ struct OnboardingModelStep: View {
     private func setMeetings(_ backend: PolishBackend) {
         var s = model.settings
         s.meetingBackend = backend == s.polish.consentedBackend ? nil : backend
+        s.meetingModelDecided = true
         if backend != .off { s.grantMeetingAI() }
         model.onUpdateSettings(s)
         if backend == .mlx { downloadIfNeeded() }
