@@ -662,7 +662,7 @@ private struct MeetingAIEmpty: View {
 
     /// «Скачать модель · 3,6 ГБ», а во время загрузки — сколько уже скачано.
     @ViewBuilder private func download(_ row: ModelRow) -> some View {
-        if models.scheduled(row.key) || models.progress[row.key] != nil {
+        if models.scheduled(row.key) {
             Text(progressText(row))
                 .font(TType.callout.monospacedDigit())
                 .foregroundStyle(Palette.inkSecondary)
