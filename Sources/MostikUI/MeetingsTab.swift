@@ -348,37 +348,6 @@ private struct RecordButtonStyle: ButtonStyle {
     }
 }
 
-/// Меню «…»: в приложении системное меню, в снимке — его значок (`ImageRenderer` меню не рисует).
-struct MoreMenu<Content: View>: View {
-    let help: String
-    @ViewBuilder var content: Content
-    @Environment(\.mostikSnapshot) private var snapshot
-
-    var body: some View {
-        Group {
-            if snapshot {
-                glyph
-            } else {
-                Menu { content } label: { glyph }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-            }
-        }
-        .frame(width: DS.hit, height: DS.hit)
-        .contentShape(Rectangle())
-        .help(help)
-        .accessibilityLabel(help)
-    }
-
-    private var glyph: some View {
-        Image(systemName: "ellipsis.circle")
-            .font(.system(size: 15, weight: .regular))
-            .foregroundStyle(Palette.inkSecondary)
-            .frame(width: DS.hit, height: DS.hit)
-    }
-}
-
 /// Нажатие без подсветки: только сжатие 0.96.
 struct PressScale: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -1071,7 +1040,7 @@ struct MeetingMoreMenu: View {
 
     var body: some View {
         MoreMenu(help: L("Ещё для встречи", "More for this meeting")) {
-            Button(failed ? L("Показать аудио в Finder", "Show audio in Finder") : L("Показать в Finder", "Show in Finder")) {
+            MoreItem(failed ? L("Показать аудио в Finder", "Show audio in Finder") : L("Показать в Finder", "Show in Finder"), "folder") {
                 model.onRevealInFinder(meeting.folder)
             }
             Divider()
@@ -1079,33 +1048,23 @@ struct MeetingMoreMenu: View {
             // Закрыть — в один клик, открыть — только через вопрос (заголовок секции
             // в тёмной теме сливался, поэтому пункт один и говорит сам за себя).
             if extras.sensitive.contains(meeting.id) {
-                Button { confirmUnlock = true } label: {
-                    Label(L("Открыть агентам, скриптам и Claude…", "Open to agents, scripts and Claude…"), systemImage: "lock.open")
-                }
+                MoreItem(L("Открыть агентам, скриптам и Claude…", "Open to agents, scripts and Claude…"), "lock.open") { confirmUnlock = true }
             } else {
-                Button { extras.onSetSensitive(meeting.id, true) } label: {
-                    Label(L("Только на этом Mac", "This Mac only"), systemImage: "lock")
-                }
+                MoreItem(L("Только на этом Mac", "This Mac only"), "lock") { extras.onSetSensitive(meeting.id, true) }
             }
             // Событие календаря: снять чужое или выбрать нужное из встреч того же дня.
             Divider()
             if extras.calendar[meeting.id]?.hasEvent == true {
-                Button { extras.onDetachCalendarEvent(meeting.id) } label: {
-                    Label(L("Не эта встреча", "Not this meeting"), systemImage: "calendar.badge.minus")
-                }
+                MoreItem(L("Не эта встреча", "Not this meeting"), "calendar.badge.minus") { extras.onDetachCalendarEvent(meeting.id) }
             }
-            Button { choosingEvent = true } label: {
-                Label(L("Выбрать событие…", "Choose event…"), systemImage: "calendar")
-            }
+            MoreItem(L("Выбрать событие…", "Choose event…"), "calendar") { choosingEvent = true }
             if meeting.state == .recording {
                 Divider()
-                Toggle(MeetingMenu.framesTitle(on: assist.framesConsent, count: assist.framesCount),
-                       isOn: Binding(get: { assist.framesConsent }, set: { _ in assist.onToggleFrames() }))
+                MoreItem(MeetingMenu.framesTitle(on: assist.framesConsent, count: assist.framesCount),
+                         "photo.on.rectangle", checked: assist.framesConsent) { assist.onToggleFrames() }
             } else {
                 Divider()
-                Button(role: .destructive) { confirmDelete = true } label: {
-                    Label(L("Удалить встречу…", "Delete meeting…"), systemImage: "trash")
-                }
+                MoreItem(L("Удалить встречу…", "Delete meeting…"), "trash", destructive: true) { confirmDelete = true }
             }
         }
         .modifier(MeetingUnlockConfirm(extras: extras, meeting: meeting.id, isPresented: $confirmUnlock))

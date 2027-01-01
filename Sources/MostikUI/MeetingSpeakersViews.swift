@@ -232,18 +232,16 @@ struct SpeakerMoreMenu: View {
         if speaker.isNamed || !targets.isEmpty {
             MoreMenu(help: L("Ещё для говорящего", "More for this speaker")) {
                 if speaker.isNamed {
-                    Button { speakers.onUnname(meeting, speaker.label) } label: {
-                        Label(L("Убрать имя", "Remove name"), systemImage: "person.crop.circle.badge.xmark")
-                    }
+                    MoreItem(L("Убрать имя", "Remove name"), "person.crop.circle.badge.xmark") { speakers.onUnname(meeting, speaker.label) }
                 }
                 if !targets.isEmpty {
-                    Menu(L("Объединить с…", "Merge with…")) {
-                        ForEach(targets) { target in
-                            Button(target.name) { speakers.onMerge(meeting, speaker.label, target.label) }
-                        }
+                    if speaker.isNamed { Divider() }
+                    MoreSection(L("Объединить с…", "Merge with…"))
+                        .help(L("Это один человек: его реплики разделились на два голоса",
+                                "Same person: their turns were split into two voices"))
+                    ForEach(targets) { target in
+                        MoreItem(target.name, "person") { speakers.onMerge(meeting, speaker.label, target.label) }
                     }
-                    .help(L("Это один человек: его реплики разделились на два голоса",
-                            "Same person: their turns were split into two voices"))
                 }
             }
         }
