@@ -3,6 +3,14 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English text follows each release.
 
+## Не выпущено
+
+### Встречи
+- В Finder встречи видны под понятными именами: «2026-12-29 — Синк по бюджету» вместо «2026-12-29-171200». «Показать в Finder» открывает новую папку `meetings-by-title` и выделяет в ней нужную встречу. Переименовали встречу — имя обновится само. Сами папки встреч остались на месте, поэтому поиск, агенты и ваши скрипты работают как раньше.
+
+English:
+- Meetings now have readable names in Finder: “2026-12-29 — Budget sync” instead of “2026-12-29-171200”. Show in Finder opens the new `meetings-by-title` folder with that meeting selected. Rename a meeting and the name follows. The meeting folders themselves stay where they were, so search, agents and your scripts work as before.
+
 ## 0.1.21 — 2027-01-02
 
 ### Языки
