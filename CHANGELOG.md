@@ -13,6 +13,9 @@ English text follows each release.
 - Ради одних только встреч модель больше не загружается в память заранее.
 - В Finder встречи видны под понятными именами: «2026-12-29 — Синк по бюджету» вместо «2026-12-29-171200». «Показать в Finder» открывает новую папку `meetings-by-title` и выделяет в ней нужную встречу. Переименовали встречу — имя обновится само. Сами папки встреч остались на месте, поэтому поиск, агенты и ваши скрипты работают как раньше.
 
+### Исправлено
+- Кнопка «…» у диктовок, встреч, говорящих и задач открывает собственный список Мостика вместо системного меню: на macOS 27.3 системное меню не открывалось. Нажимать можно на всю кнопку, а подробности диктовки видны сразу.
+
 English:
 - Slides captured during a call now show up on the meeting page, in time order, in both Summary and Transcript. Click a slide to enlarge it; the arrow keys switch slides. From there you can play the recording from that moment or jump to the transcript. While the recording plays, the slide that was on screen is highlighted.
 - Summaries are now written by the model on this Mac by default, if it is downloaded and you have not chosen another one. The transcript stays on your Mac. Mostik never turns on a model you turned off, and does not do this by itself on Macs with 8 GB of memory.
@@ -20,6 +23,7 @@ English:
 - From a meeting, the button for choosing a model now opens Settings → Meetings right at “Model for meetings” instead of Text. If the on-device model is not downloaded, you can download it there.
 - The model is no longer loaded into memory in advance for meetings alone.
 - Meetings now have readable names in Finder: “2026-12-29 — Budget sync” instead of “2026-12-29-171200”. Show in Finder opens the new `meetings-by-title` folder with that meeting selected. Rename a meeting and the name follows. The meeting folders themselves stay where they were, so search, agents and your scripts work as before.
+- The “…” button for dictations, meetings, speakers and tasks now opens Mostik’s own list instead of a system menu, which did not open on macOS 27.3. The whole button is clickable, and dictation details are visible right away.
 
 ## 0.1.21 — 2027-01-02
 

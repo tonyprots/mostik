@@ -421,28 +421,18 @@ struct DictationDetail: View {
             }
             MoreMenu(help: L("Ещё для диктовки", "More for this dictation")) {
                 if compact, entry.audioPath != nil {
-                    Button { model.onRetranscribe(entry) } label: {
-                        Label(L("Распознать снова", "Re-transcribe"), systemImage: "arrow.clockwise")
-                    }
-                    .disabled(model.recognizingCancelled.contains(entry.id))
-                    Divider()
+                    MoreItem(L("Распознать снова", "Re-transcribe"), "arrow.clockwise") { model.onRetranscribe(entry) }
+                        .disabled(model.recognizingCancelled.contains(entry.id))
                 }
-                Button {
+                MoreItem(L("Запомнить написание…", "Remember spelling…"), "character.book.closed") {
                     withAnimation(Motion.quick) { model.glossaryLearning.spellingEntryID = entry.id }
-                } label: {
-                    Label(L("Запомнить написание…", "Remember spelling…"), systemImage: "character.book.closed")
-                }
-                // C1: подробности записи — подменю в «…», а не отдельный раскрывающийся блок.
-                Divider()
-                Menu {
-                    ForEach(factLines, id: \.self) { Text($0) }
-                } label: {
-                    Label(L("Подробности", "Details"), systemImage: "info.circle")
                 }
                 Divider()
-                Button(role: .destructive) { confirmDelete = true } label: {
-                    Label(L("Удалить диктовку…", "Delete dictation…"), systemImage: "trash")
-                }
+                // C1: подробности записи — здесь, а не отдельным раскрывающимся блоком на странице.
+                MoreSection(L("Подробности", "Details"))
+                ForEach(factLines, id: \.self) { MoreFact($0) }
+                Divider()
+                MoreItem(L("Удалить диктовку…", "Delete dictation…"), "trash", destructive: true) { confirmDelete = true }
             }
         }
         .fixedSize()

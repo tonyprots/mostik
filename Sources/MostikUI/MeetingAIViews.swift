@@ -329,13 +329,13 @@ struct MeetingAISection: View {
 
     private func taskMenu(_ task: MeetingAITask, place: MeetingAITaskPlace, index: Int) -> some View {
         MoreMenu(help: L("Действия с задачей", "Task actions")) {
-            Button(L("Изменить", "Edit")) {
+            MoreItem(L("Изменить", "Edit"), "pencil") {
                 taskDraft = task.text
                 editingTask = index
             }
-            Button(L("Копировать", "Copy")) { ai.onCopy(task.text) }
+            MoreItem(L("Копировать", "Copy"), "doc.on.doc") { ai.onCopy(task.text) }
             if !model.meetingExtras.sensitive.contains(id) {
-                Button(L("Письмом…", "By email…")) {
+                MoreItem(L("Письмом…", "By email…"), "envelope") {
                     var lines = [task.text]
                     if case let .speaker(name) = task.assignee { lines.append(L("Исполнитель: ", "Owner: ") + Fmt.speakerName(name)) }
                     if let due = task.due { lines.append(L("Срок: ", "Due: ") + due) }
@@ -344,7 +344,7 @@ struct MeetingAISection: View {
                 }
             }
             Divider()
-            Button(L("Удалить", "Delete"), role: .destructive) {
+            MoreItem(L("Удалить", "Delete"), "trash", destructive: true) {
                 if editingTask == index { editingTask = nil }
                 ai.onEditTask(id, place, index, .delete)
             }

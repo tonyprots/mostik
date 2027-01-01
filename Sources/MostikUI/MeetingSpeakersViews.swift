@@ -232,19 +232,28 @@ struct SpeakerMoreMenu: View {
         if speaker.isNamed || !targets.isEmpty {
             MoreMenu(help: L("Ещё для говорящего", "More for this speaker")) {
                 if speaker.isNamed {
-                    Button { speakers.onUnname(meeting, speaker.label) } label: {
-                        Label(L("Убрать имя", "Remove name"), systemImage: "person.crop.circle.badge.xmark")
-                    }
+                    MoreItem(L("Убрать имя", "Remove name"), "person.crop.circle.badge.xmark") { speakers.onUnname(meeting, speaker.label) }
                 }
                 if !targets.isEmpty {
-                    Menu(L("Объединить с…", "Merge with…")) {
-                        ForEach(targets) { target in
-                            Button(target.name) { speakers.onMerge(meeting, speaker.label, target.label) }
-                        }
+                    if speaker.isNamed { Divider() }
+                    MoreSection(L("Объединить с…", "Merge with…"))
+                        .help(L("Это один человек: его реплики разделились на два голоса",
+                                "Same person: their turns were split into two voices"))
+                    // Говорящих бывает и три десятка: длинный список прокручивается, а не уходит за экран.
+                    if targets.count > 8 {
+                        ScrollView { mergeItems(targets) }.frame(height: 8.5 * (DS.hit + 2))
+                    } else {
+                        mergeItems(targets)
                     }
-                    .help(L("Это один человек: его реплики разделились на два голоса",
-                            "Same person: their turns were split into two voices"))
                 }
+            }
+        }
+    }
+
+    private func mergeItems(_ targets: [MeetingSpeakers.Speaker]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(targets) { target in
+                MoreItem(target.name, "person") { speakers.onMerge(meeting, speaker.label, target.label) }
             }
         }
     }
