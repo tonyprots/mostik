@@ -3,7 +3,7 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English text follows each release.
 
-## Не выпущено
+## 0.1.21 — 2027-01-02
 
 ### Языки
 - В окне установки больше нет подписи на русском и английском: остались значок, стрелка и папка, понятные на любом языке.
@@ -11,11 +11,15 @@ English text follows each release.
 - Страница выпуска на GitHub начинается с полного английского текста, русский под ним.
 - «Приватность» и «Безопасность» теперь есть целиком на английском и отдельно на русском.
 
+### Память
+- На Mac с 8 ГБ Мостик раньше освобождает память, когда её не хватает. Модель речи, загруженная при входе в систему или после пробуждения, выгружается через 3 минуты вместо 10, если вы так и не начали диктовать. Это около 1 ГБ. Следующая диктовка загрузит её снова.
+
 English:
 - The installer window no longer has a caption in Russian and English: just the icon, the arrow and the folder, clear in any language.
 - A message you dictate to Claude Code while it is working now arrives with a note in English instead of Russian, asking it to reply in the language of the message. If the queue is already connected, its script updates itself.
 - The release page on GitHub now opens with the full text in English, with Russian below.
 - The Privacy and Security pages are now available in full in English, and separately in Russian.
+- On 8 GB Macs, Mostik frees memory sooner when it runs short. A speech model loaded at login or after wake is released after 3 minutes instead of 10 if you have not dictated anything, which gives back about 1 GB. Your next dictation loads it again.
 
 ## 0.1.20 — 2027-01-01
 

@@ -24,6 +24,8 @@ from audio_transcription.backends import clean_onnx_text, force_hub_offline  # n
 
 SAMPLE_RATE = 16_000
 PRIMARY_IDLE_S = 600.0
+# Модель прогрета заранее, но диктовки так и не было, а памяти не хватает (`memory_policy.release_unused_early`).
+UNUSED_IDLE_S = 180.0
 # Как в transcriber: для английского Whisper точнее Parakeet (4,0% WER против 6,3%).
 PRIMARY_BY_LANGUAGE = {"ru": catalog.GIGAAM_RUSSIAN, "en": catalog.WHISPER_TURBO}
 # Whisper знает и остальные языки списка; у части европейских есть модель точнее (`PARAKEET_LANGUAGES`).
@@ -185,10 +187,11 @@ class RemoteRecognizer:
             raise RuntimeError(f"{self.client.model}: {message['error']}")
         return str(message.get("text") or "")
 
-    def stop(self) -> None:
+    def stop(self, *, early: bool = False) -> None:
         if self.shared:
             # Процесс общий: отпускаем, а гасит его простой проверяющей (`VerifierClient.sweep`).
-            self.client.unpin(self.PREFIX)
+            # `early` — памяти мало: второго срока простоя процессу не даём.
+            self.client.unpin(self.PREFIX, restart_idle=not early)
         else:
             self.client.stop()
 
@@ -202,6 +205,7 @@ class ModelPool:
         self._primary: dict[str, Any] = {}
         self._vad: Any = None
         self._used: dict[str, float] = {}
+        self._unused: set[str] = set()  # подняты прогревом, диктовка их ещё не брала
         self._whisper: Any = None
 
     def share_whisper(self, client: Any) -> None:
@@ -253,6 +257,7 @@ class ModelPool:
                 self._primary[slot] = model
                 log(f"{entry.label} загружена за {time.monotonic() - started:.2f} с")
             self._used[slot] = time.monotonic()
+            self._unused.discard(slot)
             return model
 
     @staticmethod
@@ -271,7 +276,13 @@ class ModelPool:
         import numpy as np
 
         self.vad()
-        model = self.primary(language)
+        with self._lock:
+            slot = _slot(language)
+            # Повторный прогрев не делает «ненужной» модель, которой уже диктовали.
+            unused = slot not in self._primary or slot in self._unused
+            model = self.primary(language)
+            if unused:
+                self._unused.add(slot)
         model.recognize(np.zeros(SAMPLE_RATE, dtype=np.float32), sample_rate=SAMPLE_RATE)
         return [catalog.SILERO_VAD.label, primary_entry(language).label]
 
@@ -345,17 +356,21 @@ class ModelPool:
         """Выгрузить всё сразу (ARCH-5: перед расшифровкой встречи на Mac до 16 ГБ)."""
         return self.sweep(now=time.monotonic() + self.idle_s + 1e9)
 
-    def sweep(self, now: float | None = None) -> list[str]:
-        """Выгружает то, чем не пользовались дольше `idle_s`."""
+    def sweep(self, now: float | None = None, *, release_unused: bool = False) -> list[str]:
+        """Выгружает то, чем не пользовались дольше `idle_s`; с `release_unused` — ещё и прогретое заранее,
+        но не понадобившееся за `UNUSED_IDLE_S`. Модель, которой диктовали, ждёт обычный срок: её загрузка
+        на Mac с 8 ГБ стоит до 5 с ожидания."""
         now = time.monotonic() if now is None else now
         dropped: list[str] = []
         with self._lock:
             for slot in list(self._primary):
-                if now - self._used.get(slot, now) > self.idle_s:
+                early = release_unused and slot in self._unused
+                if now - self._used.get(slot, now) > (min(UNUSED_IDLE_S, self.idle_s) if early else self.idle_s):
+                    self._unused.discard(slot)
                     model = self._primary.pop(slot)
                     if isinstance(model, RemoteRecognizer):
-                        model.stop()
-                    dropped.append(_slot_entry(slot).label)
+                        model.stop(early=early)
+                    dropped.append(_slot_entry(slot).label + (" (памяти мало, не понадобилась)" if early else ""))
             if self._vad is not None and not self._primary and now - self._used.get("vad", now) > self.idle_s:
                 self._vad = None
                 dropped.append(catalog.SILERO_VAD.label)
