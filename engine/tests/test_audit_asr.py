@@ -697,7 +697,7 @@ def test_16_recognizer_submits_urgent_and_gets_its_answer():
         def pin(self, owner):
             self.pins.add(owner)
 
-        def unpin(self, owner):
+        def unpin(self, owner, *, restart_idle=True):
             self.pins.discard(owner)
 
         def ensure(self):

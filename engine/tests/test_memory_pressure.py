@@ -9,6 +9,7 @@ import pytest
 from mostik_engine import memory_policy, models
 from mostik_engine.personal_glossary import PersonalGlossary
 from mostik_engine.server import Engine
+from mostik_engine.verifier_worker import VerifierClient
 from test_protocol import Sink
 
 GIB = memory_policy.GIB
@@ -55,6 +56,27 @@ def test_model_warmed_again_after_release_is_unused_again(pool):
     pool.unload_all()
     pool.warmup("ru")
     assert pool.sweep(after(190), release_unused=True)
+
+
+@pytest.mark.parametrize("pressure, gone", [(True, True), (False, False)])
+def test_shared_whisper_process_leaves_in_the_same_sweep(monkeypatch, pool, pressure, gone):
+    """Whisper живёт в общем процессе: при нехватке памяти он уходит сразу, а не ещё через 3 минуты."""
+    client = VerifierClient()
+    stopped = []
+    monkeypatch.setattr(client, "stop", lambda: stopped.append(True))
+    monkeypatch.setattr(models, "is_cached", lambda entry: True)
+    monkeypatch.setattr(models.RemoteRecognizer, "load", lambda self: None)
+    monkeypatch.setattr(models.RemoteRecognizer, "recognize", lambda self, *args, **kwargs: "")
+    pool.share_whisper(client)
+    pool.warmup("en")
+    client._process = object()
+    idle = 190 if pressure else 610
+    client._used = time.monotonic() - idle
+    for slot in pool._used:
+        pool._used[slot] -= idle
+    assert pool.sweep(release_unused=pressure)
+    assert client.sweep() is gone  # обычная выгрузка начинает простой процесса заново
+    assert bool(stopped) is gone and not client.pinned
 
 
 @pytest.mark.parametrize("ram, level, expected", [

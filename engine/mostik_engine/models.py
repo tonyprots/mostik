@@ -187,10 +187,11 @@ class RemoteRecognizer:
             raise RuntimeError(f"{self.client.model}: {message['error']}")
         return str(message.get("text") or "")
 
-    def stop(self) -> None:
+    def stop(self, *, early: bool = False) -> None:
         if self.shared:
             # Процесс общий: отпускаем, а гасит его простой проверяющей (`VerifierClient.sweep`).
-            self.client.unpin(self.PREFIX)
+            # `early` — памяти мало: второго срока простоя процессу не даём.
+            self.client.unpin(self.PREFIX, restart_idle=not early)
         else:
             self.client.stop()
 
@@ -368,7 +369,7 @@ class ModelPool:
                     self._unused.discard(slot)
                     model = self._primary.pop(slot)
                     if isinstance(model, RemoteRecognizer):
-                        model.stop()
+                        model.stop(early=early)
                     dropped.append(_slot_entry(slot).label + (" (памяти мало, не понадобилась)" if early else ""))
             if self._vad is not None and not self._primary and now - self._used.get("vad", now) > self.idle_s:
                 self._vad = None

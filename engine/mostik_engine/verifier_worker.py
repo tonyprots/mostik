@@ -319,10 +319,12 @@ class VerifierClient:
         with self._lock:
             self._pins.add(owner)
 
-    def unpin(self, owner: str) -> None:
+    def unpin(self, owner: str, *, restart_idle: bool = True) -> None:
+        """`restart_idle=False` — простой идёт с последнего окна: давно стоящий процесс уйдёт ближайшей уборкой."""
         with self._lock:
             self._pins.discard(owner)
-            self._used = time.monotonic()  # простой считается с этого момента
+            if restart_idle:
+                self._used = time.monotonic()
 
     @property
     def pinned(self) -> bool:
