@@ -228,7 +228,7 @@ public final class AppModel: ObservableObject {
     /// Настройки — вкладка главного окна (отзыв автора, B1): открывать через `openSettings(_:)`.
     @Published public var settingsPane: SettingsPane = .general
     /// Свёрнутый блок раздела, который ссылка просит раскрыть сразу (`SettingsRoute.reveal`):
-    /// «Нужны модели» и «Вся диагностика» ведут в «Дополнительно» внутри «Приватности и данных».
+    /// «Нужны модели» и «Вся диагностика» ведут в «Распознавание», к нужному блоку.
     @Published public var settingsReveal: String? = nil
     /// Встреча, которую открыть на нужной реплике (подсказка встречи, меню, архив).
     @Published public var meetingFocus: MeetingFocus? = nil
@@ -346,8 +346,6 @@ public final class AppModel: ObservableObject {
 
     @Published public var sources: [SourceItem] = []
     @Published public var terms: [TermItem] = []
-    /// Явные варианты для следующей новой встречи, независимо от активного проекта.
-    @Published public var nextMeetingSpellings: [String: String] = [:]
     @Published public var sourcesScanning = false
     /// Корень проекта, определённый по активному окну: его словарь помогает распознаванию.
     @Published public var currentProject: String? = nil

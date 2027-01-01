@@ -230,7 +230,21 @@ struct UpcomingMeetingCard: View {
     @ObservedObject var model: AppModel
     @ObservedObject var extras: MeetingExtrasModel
     let meeting: UpcomingMeeting
+    /// Повестка, заметка до встречи, прошлая встреча и письмо участникам — по щелчку.
+    @State var expanded = false
     @Environment(\.mostikSnapshot) private var snapshot
+
+    private var facts: String {
+        var parts = [MeetingPromptView.timeRange(meeting)]
+        if meeting.start <= Date() && !snapshot { parts.insert(L("Идёт", "Now"), at: 0) }
+        // Строка узкая: что внутри — одним словом, остальное по щелчку.
+        if !meeting.agenda.isEmpty {
+            parts.append(L("повестка", "agenda"))
+        } else if !(extras.prep[meeting.id] ?? "").isEmpty {
+            parts.append(L("заметка", "note"))
+        }
+        return parts.joined(separator: " · ")
+    }
 
     private var previousMeeting: AppModel.MeetingItem? {
         guard let link = meeting.link, !link.isEmpty, !meeting.title.isEmpty else { return nil }
@@ -242,55 +256,65 @@ struct UpcomingMeetingCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.xs) {
-            HStack(alignment: .firstTextBaseline, spacing: DS.Space.xs) {
-                Text(meeting.start <= Date() && !snapshot ? L("Идёт", "Now") : L("Скоро", "Soon"))
-                    .font(TType.captionStrong)
-                    .foregroundStyle(Palette.accent)
-                Text(MeetingPromptView.timeRange(meeting))
-                    .font(TType.figure(11, .regular))
-                    .foregroundStyle(Palette.inkSecondary)
-                Spacer(minLength: 0)
-                if let link = meeting.link {
-                    Button { extras.onJoin(link) } label: {
-                        Label(L("Подключиться", "Join"), systemImage: "video")
-                    }
-                    .buttonStyle(.mostik(.quiet, compact: true))
-                    .help(link)
-                }
-            }
-            Text(meeting.title.isEmpty ? L("Без названия", "Untitled") : meeting.title)
-                .font(TType.bodyStrong)
-                .foregroundStyle(Palette.ink)
-                .lineLimit(2)
-            if !meeting.agenda.isEmpty {
-                VStack(alignment: .leading, spacing: 3) {
-                    ForEach(meeting.agenda, id: \.self) { item in
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Circle().fill(Palette.inkTertiary).frame(width: 4, height: 4)
-                            Text(item).font(TType.callout).foregroundStyle(Palette.inkSecondary).lineLimit(2)
+            HStack(spacing: DS.Space.xs) {
+                Button { withAnimation(Motion.spring) { expanded.toggle() } } label: {
+                    HStack(spacing: DS.Space.xs) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(meeting.title.isEmpty ? L("Без названия", "Untitled") : meeting.title)
+                                .font(TType.bodyStrong).foregroundStyle(Palette.ink)
+                                .lineLimit(expanded ? 3 : 1)
+                                .multilineTextAlignment(.leading)
+                            Text(facts).font(TType.figure(11, .regular)).foregroundStyle(Palette.inkSecondary).lineLimit(1)
                         }
+                        Spacer(minLength: 0)
+                        Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.inkTertiary)
+                            .accessibilityHidden(true)
                     }
+                    .contentShape(Rectangle())
                 }
-                .padding(.top, 2)
+                .buttonStyle(.plain)
+                .help(L("Повестка и заметки к встрече", "Agenda and prep notes"))
+                .accessibilityValue(expanded ? L("Развёрнуто", "Expanded") : L("Свёрнуто", "Collapsed"))
+                if let link = meeting.link {
+                    Button(L("Подключиться", "Join")) { extras.onJoin(link) }
+                        .buttonStyle(.mostik(.quiet, compact: true))
+                        .help(link)
+                }
             }
-            PrepField(extras: extras, eventID: meeting.id)
-                .padding(.top, DS.Space.xxs)
-            if let previous = previousMeeting {
-                Button {
-                    model.meetingFocus = MeetingFocus(meeting: previous.id, at: 0)
-                    model.selectedTab = .meetings
-                } label: {
-                    Label(L("Прошлая встреча", "Previous meeting") + " · " + Fmt.dayAndTime(previous.startedAt),
-                          systemImage: "clock.arrow.circlepath")
-                }.buttonStyle(.mostik(.quiet, compact: true))
-            }
-            // Черновик предупреждения участникам — в почте, неотправленным (W20).
-            WarnParticipantsRow(model: model, meeting: meeting)
+            if expanded { details }
         }
         .padding(DS.Space.s)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous).strokeBorder(Palette.edge))
+    }
+
+    @ViewBuilder private var details: some View {
+        if !meeting.agenda.isEmpty {
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(meeting.agenda, id: \.self) { item in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Circle().fill(Palette.inkTertiary).frame(width: 4, height: 4)
+                        Text(item).font(TType.callout).foregroundStyle(Palette.inkSecondary).lineLimit(2)
+                    }
+                }
+            }
+            .padding(.top, 2)
+        }
+        PrepField(extras: extras, eventID: meeting.id)
+            .padding(.top, DS.Space.xxs)
+        if let previous = previousMeeting {
+            Button {
+                model.meetingFocus = MeetingFocus(meeting: previous.id, at: 0)
+                model.selectedTab = .meetings
+            } label: {
+                Label(L("Прошлая встреча", "Previous meeting") + " · " + Fmt.dayAndTime(previous.startedAt),
+                      systemImage: "clock.arrow.circlepath")
+            }.buttonStyle(.mostik(.quiet, compact: true))
+        }
+        // Черновик предупреждения участникам — в почте, неотправленным (W20).
+        WarnParticipantsRow(model: model, meeting: meeting)
     }
 }
 

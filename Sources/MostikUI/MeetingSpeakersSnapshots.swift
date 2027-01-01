@@ -111,7 +111,7 @@ extension Snapshots {
                     available: available, detail: "", model: "fluidaudio-wespeaker-v2-256",
                     people: available ? [VoicePerson(id: "p1", name: boris, samples: 4, seconds: 1260),
                                          VoicePerson(id: "p2", name: anna, samples: 10, seconds: 5400)] : [])
-                let section = VoiceMemorySettingsSection(model: model)
+                let section = FormGroup { VoiceMemorySettingsSection(model: model, showPeople: true) }
                     .padding(DS.Space.l)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                     .background(Palette.canvas)

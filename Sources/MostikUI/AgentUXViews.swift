@@ -41,7 +41,7 @@ struct AskField: View {
             Image(systemName: "text.bubble")
                 .foregroundStyle(Palette.inkTertiary)
                 .accessibilityHidden(true)
-            TextField(archive ? L("Спросить про встречи…", "Ask about your meetings…")
+            TextField(archive ? L("Спросить или найти…", "Ask or find…")
                               : L("Спросить об этой встрече…", "Ask about this meeting…"), text: $text)
                 .textFieldStyle(.plain)
                 .font(TType.body)
@@ -52,6 +52,8 @@ struct AskField: View {
             if !text.trimmingCharacters(in: .whitespaces).isEmpty {
                 Button(L("Спросить", "Ask"), action: submit)
                     .buttonStyle(.mostik(.secondary, compact: true))
+            } else if archive {
+                Text("⌘K").font(TType.caption).foregroundStyle(Palette.inkTertiary).accessibilityHidden(true)
             }
         }
         .padding(.horizontal, DS.Space.s)
@@ -208,7 +210,8 @@ struct ProposalRow: View {
 /// Переключатели подсказок, облачного ответа и предложений агента.
 /// `.meetings` — в «Встречи → Подготовка и подсказки»; `.agents` — в «Агентах».
 struct AssistantSettingsSection: View {
-    enum Part { case meetings, agents }
+    /// `.suggestions` — «Встречи → После», `.askCloud` — там же, `.agents` — раздел «Агенты».
+    enum Part { case suggestions, askCloud, agents }
 
     @ObservedObject var model: AppModel
     /// Своя модель подключений: без неё подсказка о видимости предложений не обновлялась бы.
@@ -225,12 +228,13 @@ struct AssistantSettingsSection: View {
 
     var body: some View {
         switch part {
-        case .meetings: meetings
+        case .suggestions: suggestions
+        case .askCloud: askCloud
         case .agents: agents
         }
     }
 
-    @ViewBuilder private var meetings: some View {
+    private var suggestions: some View {
         FormToggle(title: L("Предложения после встречи", "Suggestions after a meeting"),
                    hint: s.hints ? L("Найденные задачи, термины и имена говорящих — над списком встреч.",
                                      "Found tasks, terms and speaker names, above the meeting list.")
@@ -238,7 +242,9 @@ struct AssistantSettingsSection: View {
                    details: L("После расшифровки — найденные задачи, новые термины для словаря и имена говорящих, каждое с кнопками «Принять» и «Отклонить». Всё считается на этом Mac. Уведомления — только в рабочие часы, их задают в «Агентах».",
                               "After transcription: found tasks, new glossary terms and speaker names, each with Accept and Reject. Everything is computed on this Mac. Notifications only in working hours, set under Agents."),
                    isOn: bind(\.hints))
-        FormDivider()
+    }
+
+    @ViewBuilder private var askCloud: some View {
         let cloudReady = MeetingCloudPolicy.cloudAllowed(model.settings)
         FormToggle(title: L("Облачный ИИ для вопросов", "Cloud AI for questions"),
                    hint: model.settings.sendNothing ? L("На паузе: включено «Ничего не отправлять».", "Paused: “Send nothing” is on.")

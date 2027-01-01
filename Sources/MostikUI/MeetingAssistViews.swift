@@ -22,7 +22,8 @@ struct MeetingAssistSlot: View {
         if meeting.state == .recording {
             VStack(alignment: .leading, spacing: DS.Space.s) {
                 if let hint = assist.hint { HintCard(assist: assist, hint: hint).transition(.opacity) }
-                FramesStatusRow(assist: assist)
+                // «Снято N» стоит в строке под записью; здесь — только помеха, которую надо убрать.
+                if assist.framesState != .watching { FramesStatusRow(assist: assist) }
                 if model.settings.meetingAssist.questions && !assist.questions.isEmpty {
                     QuestionsList(title: L("Вопросы по ходу", "Questions so far"), items: assist.questions, live: true)
                 }
@@ -234,7 +235,7 @@ struct MeetingAssistSettingsSection: View {
 
     var body: some View {
         // Журнал вопросов и частота кадров — умолчания без контрола (решение автора):
-        // журнал ведётся всегда. Слайды — в группе «Звонки» (MeetingSettingsSection).
+        // журнал ведётся всегда. Слайды — в «Во время встречи» (MeetingSettingsSection).
         FormToggle(title: L("Подсказки во время встречи", "Hints during meetings"),
                    hint: L("На вопрос собеседника — отрывок из ваших документов.", "An excerpt from your documents when someone asks."),
                    details: L("На вопрос собеседника — отрывок из ваших документов, словаря проекта или прошлых встреч со ссылкой. Не чаще одной карточки за 20 секунд, закрывается крестиком. Только для встреч, не для диктовки; встречи «только на этом Mac» не показываются.",

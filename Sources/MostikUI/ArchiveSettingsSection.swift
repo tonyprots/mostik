@@ -1,14 +1,17 @@
 import SwiftUI
 import MostikCore
 
-/// Архив встреч (П6-Г): справка перед встречей (W1) и итоги недели (W6) — в «Встречи → Подготовка и подсказки».
+/// Архив встреч (П6-Г): справка перед встречей (W1) и итоги недели (W6) — в «Встречи»: справка в «Перед встречей», итоги в «После».
 /// Всё работает локально внутри приложения, без launchd; встречи «только на этом Mac» не участвуют.
 /// День и час итогов — умолчание без контрола (решение автора): пятница, 17:00.
 struct ArchiveSettingsSection: View {
+    enum Part { case brief, digest }
     @ObservedObject var model: AppModel
+    var part: Part
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        switch part {
+        case .brief:
             FormToggle(title: L("Справка перед встречей", "Pre-meeting brief"),
                        hint: model.settings.calendarEnabled ? L("О чём договорились в прошлый раз с теми же людьми — за 10 минут до начала.",
                                                                 "What you agreed with the same people last time, 10 minutes ahead.")
@@ -17,7 +20,7 @@ struct ArchiveSettingsSection: View {
                                   "10 minutes before a calendar meeting: where you left off, open promises and past decisions with the same people. Saved as a file in the briefs folder and, in working hours, also shown above the meeting list."),
                        warning: !model.settings.calendarEnabled,
                        isOn: bind(\.archive.brief))
-            FormDivider()
+        case .digest:
             FormToggle(title: L("Итоги недели", "Weekly recap"),
                        hint: L("Темы, решения и открытые поручения — по пятницам в 17:00.", "Topics, decisions and open tasks, Fridays at 5 PM."),
                        details: L("Темы, решения и открытые поручения недели — файлом в папке digests. Пропущенный день не теряется: итоги соберутся при следующем запуске.",

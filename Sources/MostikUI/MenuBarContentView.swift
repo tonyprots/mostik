@@ -392,12 +392,11 @@ public struct MenuBarContentView: View {
 
     /// Пометка у диктовки, которая не дошла до поля: текст есть только здесь.
     private func deliveryTag(_ entry: HistoryEntry) -> String? {
-        if entry.pasteCheck == PasteCheck.notInserted.rawValue { return L("не вставлено", "not inserted") }
+        if entry.notDelivered { return L("не вставлено", "not inserted") }
         switch entry.outcome {
         case "cancelled": return L("отменено", "cancelled")
         case "command": return L("действие голосом", "voice action")
         case "undone": return L("вставка отменена", "insertion undone")
-        case "failed": return L("не вставлено", "not inserted")
         default: return nil
         }
     }

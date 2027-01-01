@@ -16,6 +16,19 @@ English text follows each release.
 - Из встречи кнопка выбора модели ведёт в «Настройки → Встречи», сразу к строке «Модель для встреч», а не в «Текст». Если модель на этом Mac не скачана, её можно скачать там же.
 - Ради одних только встреч модель больше не загружается в память заранее.
 - В Finder встречи видны под понятными именами: «2026-12-29 — Синк по бюджету» вместо «2026-12-29-171200». «Показать в Finder» открывает новую папку `meetings-by-title` и выделяет в ней нужную встречу. Переименовали встречу — имя обновится само. Сами папки встреч остались на месте, поэтому поиск, агенты и ваши скрипты работают как раньше.
+- Вкладка «Встречи» стала спокойнее. Вверху одна кнопка «Записать встречу», а «Офлайн-встреча», когда Mac работает как диктофон, и «Расшифровать запись» — в списке у её стрелки. Термины следующей встречи убраны: слова из словаря и так учитываются. Встречи разложены по дням. Ближайшая встреча занимает две строки, повестка и заметка к ней открываются щелчком. Сорвавшуюся расшифровку можно повторить прямо из списка.
+- У идущей записи своя страница: крупное время, «Пауза» и «Завершить», под ними большое поле заметки. Enter сохраняет заметку к той секунде, когда вы начали её писать. Тут же видно, что будет со звуком и слайдами, а сразу под заметкой идёт расшифровка по ходу. На Mac с 8 ГБ памяти она по-прежнему выключена, включить её можно здесь же: черновик пойдёт с этого места.
+- Вопросы по встречам живут в одном месте: поле «Спросить или найти…» над списком. Кнопка справа от вкладок убрана, ⌘K работает с любой вкладки.
+
+### Настройки
+- Новый раздел «Распознавание»: точность, модели, настройки для разработчиков и диагностика. Раньше это было свёрнуто в «Приватность и данные → Дополнительно», теперь всё видно сразу.
+- «Встречи» идут по порядку: перед встречей, во время, после. Всё на виду, ничего не свёрнуто.
+- Ни одна настройка не исчезла и не поменяла значение.
+
+### Словарь и диктовки
+- «Словарь» открывается на «Моих словах». Добавить слово можно в одной строке: как пишется и, если нужно, как слышится. Ниже — правки, которые вы сделали дважды, и ваши слова таблицей. Перенос из Handy, Wispr Flow, CSV-файла и буфера собран в кнопку «Перенести из…».
+- Слева — «Мои слова», «Все слова» и «Где ещё искать слова»: проект, папки и календарь.
+- В списке диктовок видно, какой текст не дошёл до поля: у него пометка «не вставлено».
 
 ### Исправлено
 - Кнопка «…» у диктовок, встреч, говорящих и задач открывает собственный список Мостика вместо системного меню: на macOS 27.3 системное меню не открывалось. Нажимать можно на всю кнопку, а подробности диктовки видны сразу.
@@ -31,6 +44,15 @@ English:
 - From a meeting, the button for choosing a model now opens Settings → Meetings right at “Model for meetings” instead of Text. If the on-device model is not downloaded, you can download it there.
 - The model is no longer loaded into memory in advance for meetings alone.
 - Meetings now have readable names in Finder: “2026-12-29 — Budget sync” instead of “2026-12-29-171200”. Show in Finder opens the new `meetings-by-title` folder with that meeting selected. Rename a meeting and the name follows. The meeting folders themselves stay where they were, so search, agents and your scripts work as before.
+- The Meetings tab is calmer. There is one “Record meeting” button at the top; “In-person meeting”, where your Mac works as a recorder, and “Transcribe a recording” are in the list at its arrow. Terms for the next meeting are gone: words from your glossary are used anyway. Meetings are grouped by day. The next meeting takes two lines, and a click opens its agenda and your prep note. A transcript that failed can be retried right from the list.
+- A meeting being recorded has its own page: a large timer, Pause and Finish, with a big note field below. Return saves the note at the second you started typing it. The page also says what happens to the audio and slides, and the live transcript runs right below the note. On Macs with 8 GB of memory it is still off; you can turn it on here, and the draft starts from that point.
+- Questions about meetings live in one place: the “Ask or find…” field above the list. The button next to the tabs is gone; ⌘K works from any tab.
+- There is a new Recognition section: accuracy, models, developer settings and diagnostics. These used to be folded away in Privacy & Data → Advanced; now everything is visible at once.
+- Meetings settings now follow the order of a meeting: before, during and after. Nothing is folded away.
+- No setting was removed, and none changed its value.
+- The Glossary opens on My words. Adding a word takes one line: how it is spelled and, if needed, how it is heard. Below are the corrections you made twice and your words as a table. Importing from Handy, Wispr Flow, a CSV file or the clipboard is under “Import from…”.
+- On the left are My words, All words and “Where else to look for words”: the project, folders and calendar.
+- The list of dictations shows which text didn’t reach the field, with a “not inserted” tag.
 - The “…” button for dictations, meetings, speakers and tasks now opens Mostik’s own list instead of a system menu, which did not open on macOS 27.3. The whole button is clickable, and dictation details are visible right away.
 
 ## 0.1.21 — 2027-01-02

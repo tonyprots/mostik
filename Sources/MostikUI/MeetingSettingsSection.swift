@@ -1,16 +1,24 @@
 import SwiftUI
 import MostikCore
 
-/// Настройки «Встречи» (M11, M13, W13, W14; 5 разделов — решение автора): подсказка о звонке
-/// и напоминание — одним переключателем, календарь — здесь же, автоостановка. Автостарта записи нет:
+/// Настройки «Встречи» по порядку работы: до звонка, во время (M11, M13, W13, W14). Автостарта записи нет:
 /// встречу начинает «Записать?» или ⌃⌘M. Всё, что трогает данные или запускает чужой код, выключено по умолчанию.
 struct MeetingSettingsSection: View {
+    enum Part { case before, during }
     @ObservedObject var model: AppModel
+    var part: Part
     static let reminderLeads = [1, 2, 5, 10]
 
     var body: some View {
+        switch part {
+        case .before: before
+        case .during: during
+        }
+    }
+
+    private var before: some View {
         let calendar = model.settings.calendarEnabled
-        FormGroup(title: L("Звонки", "Calls")) {
+        return FormGroup(title: L("Перед встречей", "Before the meeting")) {
             FormToggle(title: L("Подсказывать о звонках", "Suggest recording calls"),
                        hint: L("Когда начнётся звонок, Mostik предложит его записать.", "When a call starts, Mostik offers to record it."),
                        details: L("Звонок занял микрофон — появится «Записать / Нет». Сам Mostik запись не начинает.",
@@ -28,6 +36,8 @@ struct MeetingSettingsSection: View {
             if calendar {
                 FormDivider()
                 CalendarSourcesRows(model: model)
+                FormDivider()
+                ExternalCalendarRow(model: model)  // календарь без Google и CalDAV — командой (docs/external-calendar.md)
             }
             FormDivider()
             // Напоминание: показывать ли и за сколько минут — одним меню.
@@ -42,9 +52,24 @@ struct MeetingSettingsSection: View {
                          label: L("Напоминать о встречах", "Meeting reminders"))
             }
             FormDivider()
-            FormToggle(title: L("Останавливать запись после встречи", "Stop recording after the meeting"),
-                       hint: L("Звонок закрылся — запись останавливается сразу. Кончилось только время в календаре — минута на отмену.", "Call closed — recording stops right away. Only the calendar time is up — a minute to cancel."),
-                       isOn: bind(\.meetingAutoStop))
+            ArchiveSettingsSection(model: model, part: .brief)
+        }
+        .sheet(item: Binding(get: { model.calendarPicker }, set: { model.calendarPicker = $0 })) { picker in
+            CalendarPickerSheet(state: picker,
+                                onSave: { s in
+                                    model.calendarPicker = nil
+                                    model.onSaveCalendars(s.kind, s.calendars.filter { s.selected.contains($0.id) })
+                                },
+                                onCancel: { model.calendarPicker = nil })
+        }
+        .sheet(item: Binding(get: { model.yandexSignIn }, set: { if $0 == nil { model.onCancelCalendarSignIn() } })) { state in
+            YandexSignInSheet(state: state, onSubmit: model.onSubmitYandex, onCancel: model.onCancelCalendarSignIn)
+        }
+    }
+
+    private var during: some View {
+        FormGroup(title: L("Во время встречи", "During the meeting")) {
+            MeetingLiveSettingsSection(model: model, part: .live)
             FormDivider()
             // Слайды (W26, отзыв автора): постоянная настройка вместо кнопки у записи «на одну встречу».
             FormToggle(title: L("Снимать слайды звонка", "Capture call slides"),
@@ -59,17 +84,14 @@ struct MeetingSettingsSection: View {
                                          model.onUpdateSettings(s)
                                          if on { model.meetingAssist.onEnableSlides() }
                                      }))
-        }
-        .sheet(item: Binding(get: { model.calendarPicker }, set: { model.calendarPicker = $0 })) { picker in
-            CalendarPickerSheet(state: picker,
-                                onSave: { s in
-                                    model.calendarPicker = nil
-                                    model.onSaveCalendars(s.kind, s.calendars.filter { s.selected.contains($0.id) })
-                                },
-                                onCancel: { model.calendarPicker = nil })
-        }
-        .sheet(item: Binding(get: { model.yandexSignIn }, set: { if $0 == nil { model.onCancelCalendarSignIn() } })) { state in
-            YandexSignInSheet(state: state, onSubmit: model.onSubmitYandex, onCancel: model.onCancelCalendarSignIn)
+            FormDivider()
+            FormToggle(title: L("Останавливать запись после встречи", "Stop recording after the meeting"),
+                       hint: L("Звонок закрылся — запись останавливается сразу. Кончилось только время в календаре — минута на отмену.", "Call closed — recording stops right away. Only the calendar time is up — a minute to cancel."),
+                       isOn: bind(\.meetingAutoStop))
+            FormDivider()
+            MeetingAssistSettingsSection(model: model)  // П7: подсказки во время встречи
+            FormDivider()
+            MeetingLiveSettingsSection(model: model, part: .more)  // ⌃⌘M, шум и эхо
         }
     }
 
@@ -125,7 +147,7 @@ struct MeetingAudioRow: View {
     }
 }
 
-/// Своя команда после встречи — в «Встречи → Внешние команды». Лимит времени (60 с) и повтор после сводки —
+/// Своя команда после встречи — в «Встречи → После встречи». Лимит времени (60 с) и повтор после сводки —
 /// умолчания без контрола (решение автора); подробности — в «i».
 struct MeetingHookRows: View {
     @ObservedObject var model: AppModel

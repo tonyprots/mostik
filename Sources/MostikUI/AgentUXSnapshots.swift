@@ -16,7 +16,9 @@ extension Snapshots {
         settings.settings.agentContext.proposals = true
         write(VStack(alignment: .leading, spacing: DS.Space.m) {
             FormGroup(title: L("Подготовка и подсказки", "Preparation and hints")) {
-                AssistantSettingsSection(model: settings, part: .meetings)
+                AssistantSettingsSection(model: settings, part: .suggestions)
+                FormDivider()
+                AssistantSettingsSection(model: settings, part: .askCloud)
             }
             AssistantSettingsSection(model: settings, part: .agents)
         }

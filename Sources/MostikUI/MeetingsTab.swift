@@ -18,14 +18,10 @@ struct MeetingsTab: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                // Левая колонка: кнопка записи и одна строка пояснения с согласием (D1–D2).
+                // Одна кнопка записи; комната, готовая запись с диска и термины — в списке у стрелки.
                 RecordPanel(model: model)
                     .padding(.horizontal, DS.Space.m)
                     .padding(.top, DS.Space.m)
-                    .padding(.bottom, DS.Space.xxs)
-                // Готовая запись с диска: диктофон, звонок, голосовое (импорт).
-                MeetingImportRow(model: model)
-                    .padding(.horizontal, DS.Space.m)
                     .padding(.bottom, DS.Space.s)
                 // Ближайшая встреча календаря: ссылка, повестка, заметка до встречи (M13, W2).
                 UpcomingSlot(model: model, extras: model.meetingExtras)
@@ -39,10 +35,6 @@ struct MeetingsTab: View {
                 MostikScroll {
                     // Ленивый список (шаг 2, п. 9): за год встреч строки строятся только видимые.
                     LazyVStack(alignment: .leading, spacing: 2) {
-                        GroupLabel(text: L("Встречи", "Meetings"), trailing: "\(model.meetings.count)")
-                            .padding(.horizontal, DS.Space.s)
-                            .padding(.top, DS.Space.xs)
-                            .padding(.bottom, DS.Space.xxs)
                         if model.meetings.isEmpty {
                             Text(L("Записей пока нет. Mostik предложит запись сам, когда микрофон займёт Телемост, Zoom или Meet.",
                                    "No recordings yet. Mostik offers to record when Zoom, Meet or Teams takes the mic."))
@@ -50,12 +42,20 @@ struct MeetingsTab: View {
                                 .foregroundStyle(Palette.inkSecondary)
                                 .padding(DS.Space.s)
                         }
-                        ForEach(model.meetings) { meeting in
-                            Button {
-                                model.meetingFocus = nil
-                                selectedID = meeting.id
-                            } label: { MeetingRow(meeting: meeting) }
-                                .buttonStyle(RowButtonStyle(selected: meeting.id == selectedID))
+                        ForEach(DayGroups.split(model.meetings, by: \.startedAt), id: \.day) { group in
+                            GroupLabel(text: Fmt.dayTitle(group.day), trailing: "\(group.items.count)")
+                                .padding(.horizontal, DS.Space.s)
+                                .padding(.top, DS.Space.s)
+                                .padding(.bottom, DS.Space.xxs)
+                            ForEach(group.items) { meeting in
+                                Button {
+                                    model.meetingFocus = nil
+                                    selectedID = meeting.id
+                                } label: { MeetingRow(meeting: meeting) }
+                                    .buttonStyle(RowButtonStyle(selected: meeting.id == selectedID))
+                                    // Рядом со строкой, а не внутри: кнопка в кнопке нажатие не получает.
+                                    .overlay(alignment: .topTrailing) { MeetingRetryButton(model: model, meeting: meeting) }
+                            }
                         }
                     }
                     .padding(.horizontal, DS.Space.xs)
@@ -63,7 +63,7 @@ struct MeetingsTab: View {
                 }
             }
             .frame(width: 380)
-            // Файлы можно бросить на колонку встреч — тот же импорт, что «Открыть запись…».
+            // Файлы можно бросить на колонку встреч — тот же импорт, что «Расшифровать запись…».
             // В снимке приёмника нет: ImageRenderer не рисует его и закрывает колонку заглушкой.
             .modifier(MeetingImportDropTarget(enabled: !snapshot, targeted: $dropTargeted) { urls in
                 model.onImportMeetingFiles(urls)
@@ -101,18 +101,20 @@ struct MeetingsTab: View {
         .onChange(of: model.meetings.map(\.id)) { _, ids in
             if let id = selectedID, !ids.contains(id) { selectedID = ids.first }
         }
+        // Началась запись — открыть её страницу: там пауза, «Завершить» и поле заметки.
+        .onChange(of: model.meetings.first { $0.state == .recording }?.id) { _, id in
+            if let id { selectedID = id }
+        }
         // Лист согласия ИИ встреч (M5–M7) поверх вкладки.
         .overlay { MeetingAIConsentOverlay(model: model) }
     }
 }
 
-/// Запись встречи (отзыв автора, D1–D2): одна строка-кнопка «● Записать встречу», под ней —
-/// одна строка пояснения с согласием. Идёт запись — та же кнопка становится «■ Остановить» с таймером.
-/// Красный — только у знака записи.
+/// Запись встречи: одна кнопка «● Записать встречу» во всю ширину, у стрелки — остальные способы.
+/// Идёт запись — та же кнопка становится «■ Остановить» с таймером. Красный — только у знака записи.
 struct RecordPanel: View {
-    @State private var choosingTerms = false
-    @State private var heardTerm = ""
-    @State private var writtenTerm = ""
+    /// Что показано в окошке у стрелки: список способов или редактор терминов.
+    @State private var choosing = false
     @ObservedObject var model: AppModel
     @ObservedObject var assist: MeetingAssistModel
 
@@ -124,7 +126,7 @@ struct RecordPanel: View {
     var body: some View {
         let recording = model.isMeetingRecording
         VStack(alignment: .leading, spacing: DS.Space.xs) {
-            HStack(spacing: DS.Space.xs) {
+            HStack(spacing: 0) {
                 Button {
                     recording ? model.onStopMeeting() : model.onStartMeeting()
                 } label: {
@@ -133,101 +135,70 @@ struct RecordPanel: View {
                 .buttonStyle(RecordButtonStyle(recording: recording))
                 .disabled(model.meetingTransition != nil)
                 .help(recording ? L("Остановить запись и расшифровать", "Stop recording and transcribe")
-                                : L("Начать запись встречи", "Start recording the meeting"))
+                                : L("Записать звонок: микрофон и звук системы", "Record a call: your mic and system audio"))
                 if !recording {
-                    Button(L("Встреча в комнате", "In-person meeting"), action: model.onStartRoomMeeting)
-                        .buttonStyle(.mostik(.quiet, compact: true))
-                        .disabled(model.meetingTransition != nil)
-                        .help(L("Записать участников через один микрофон и разделить их по голосам",
-                                "Record everyone through one microphone and distinguish their voices"))
+                    Rectangle().fill(Palette.edgeStrong).frame(width: 1, height: 36)
+                    Button { choosing = true } label: {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Palette.inkSecondary)
+                            .frame(width: 38, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(RecordButtonStyle(recording: false))
+                    .disabled(model.meetingTransition != nil)
+                    .help(L("Офлайн-встреча или готовая запись", "In-person meeting or an existing recording"))
+                    .accessibilityLabel(L("Другие способы записи", "More ways to record"))
+                    .popover(isPresented: $choosing, arrowEdge: .bottom) {
+                        PopoverActionList(items: ways).frame(width: 300)
+                    }
                 }
             }
+            .background(recording ? Palette.recordSoft : Palette.surface)
+            .clipShape(RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous)
+                .strokeBorder(recording ? Palette.record.opacity(0.25) : Palette.edgeStrong, lineWidth: 1))
             if let error = model.meetingRecordingError {
                 Text(error).font(TType.callout).foregroundStyle(Palette.record)
                     .fixedSize(horizontal: false, vertical: true)
             } else if !recording {
-                // Согласие (W19, R3a) — частью пояснения, без значка: Mostik участникам ничего не показывает,
-                // поэтому строка честно говорит, что подтверждает нажатие.
+                // Согласие (W19, R3a) — короткой строкой; полный текст стоит на листе перед первой записью.
                 Text(note)
                     .font(TType.callout)
-                    .lineSpacing(2)
                     .foregroundStyle(Palette.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, DS.Space.xxs)
             }
-            if !recording {
-                Button {
-                    choosingTerms = true
-                } label: {
-                    Label(model.nextMeetingSpellings.isEmpty ? L("Термины встречи", "Meeting terms")
-                          : L("Термины встречи", "Meeting terms") + " · " + String(model.nextMeetingSpellings.count),
-                          systemImage: "text.book.closed")
-                }
-                .buttonStyle(.mostik(.quiet, compact: true))
-                .popover(isPresented: $choosingTerms) { termEditor }
-            }
+            MeetingImportNote(model: model)
         }
     }
 
-    private var termEditor: some View {
-        let heard = heardTerm.trimmingCharacters(in: .whitespacesAndNewlines)
-        let written = writtenTerm.trimmingCharacters(in: .whitespacesAndNewlines)
-        return VStack(alignment: .leading, spacing: DS.Space.s) {
-            Text(L("Для следующей встречи", "For the next meeting")).font(TType.headline)
-            MostikTextField(placeholder: L("Как слышится", "Heard as"), text: $heardTerm)
-            MostikTextField(placeholder: L("Как пишется", "Spelling"), text: $writtenTerm)
-            if !written.isEmpty {
-                let matches = model.visibleTerms.lazy.map(\.term).filter {
-                    $0.localizedCaseInsensitiveContains(written) && $0 != written
-                }.prefix(4)
-                ForEach(Array(matches), id: \.self) { term in
-                    Button(term) { writtenTerm = term }.buttonStyle(.mostikQuiet)
-                }
-            }
-            Button(L("Закрепить написание", "Pin spelling")) {
-                model.nextMeetingSpellings[heard] = written
-                heardTerm = ""; writtenTerm = ""
-            }
-            .disabled(heard.isEmpty || written.isEmpty || heard.count > 120 || written.count > 120)
-            if !model.nextMeetingSpellings.isEmpty {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: DS.Space.xs) {
-                        ForEach(model.nextMeetingSpellings.keys.sorted(), id: \.self) { key in
-                            HStack {
-                                Text(key + " → " + (model.nextMeetingSpellings[key] ?? ""))
-                                Spacer()
-                                Button { model.nextMeetingSpellings.removeValue(forKey: key) } label: {
-                                    Image(systemName: "minus.circle")
-                                }.accessibilityLabel(L("Убрать", "Remove") + " " + key)
-                            }
-                        }
-                    }
-                }.frame(maxHeight: 140)
-            }
-        }.padding(DS.Space.m).frame(width: 310)
+    private var ways: [PopoverAction] {
+        [
+            PopoverAction(id: "room", title: L("Офлайн-встреча", "In-person meeting"),
+                          hint: L("Mac работает как диктофон и разделяет голоса", "Your Mac works as a recorder and tells voices apart"),
+                          symbol: "person.wave.2") { choosing = false; model.onStartRoomMeeting() },
+            PopoverAction(id: "file", title: L("Расшифровать запись", "Transcribe a recording"),
+                          hint: L("Аудио или видео с диска. Файл можно и перетащить в список",
+                                  "Audio or video from disk. You can also drop the file on the list"),
+                          symbol: "square.and.arrow.down") { choosing = false; model.onPickMeetingFiles() },
+        ]
     }
 
     private var note: String {
-        let base = L("Для звонка Mostik запишет микрофон и звук системы, для встречи в комнате — только микрофон. Начиная запись, вы подтверждаете, что участники о ней знают.",
-                     "Calls use your mic and system audio. In-person meetings use just the mic. By starting, you confirm everyone knows they’re being recorded.")
+        let base = L("Участники должны знать о записи.", "Everyone must know they’re being recorded.")
         // «Только текст» задаётся в Настройках (D4); здесь — только состояние, без переключателя.
         guard model.settings.meetingLive.textOnlyDefault else { return base }
         return base + " " + L("Звук не сохранится, останется текст.", "Audio isn’t kept, only the text.")
     }
 }
 
-/// «Открыть запись…» под кнопкой записи: импорт готового файла; под ней — итог последнего импорта.
-struct MeetingImportRow: View {
+/// Итог последнего импорта записи с диска.
+struct MeetingImportNote: View {
     @ObservedObject var model: AppModel
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.xxs) {
-            Button { model.onPickMeetingFiles() } label: {
-                Label(L("Открыть запись…", "Open recording…"), systemImage: "square.and.arrow.down")
-            }
-            .buttonStyle(.mostik(.quiet, compact: true))
-            .help(L("Аудио или видео с диска: диктофон, запись звонка, голосовое. Файлы можно и перетащить в список встреч.",
-                    "Audio or video from disk: a voice memo, a call recording. You can also drop files onto the meetings list."))
             if let note = model.meetingImportNote {
                 HStack(alignment: .firstTextBaseline, spacing: DS.Space.xs) {
                     Text(note)
@@ -323,7 +294,7 @@ private struct RecordButtonLabel: View {
     }
 }
 
-/// Кнопка записи: светлая плашка с тонкой рамкой; идёт запись — тон записи вместо рамки.
+/// Половинка кнопки записи: своей рамки нет, рамка общая на обе.
 private struct RecordButtonStyle: ButtonStyle {
     let recording: Bool
 
@@ -337,12 +308,8 @@ private struct RecordButtonStyle: ButtonStyle {
         @State private var hovering = false
 
         var body: some View {
-            let shape = RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous)
             configuration.label
-                .background(recording ? Palette.recordSoft : (hovering ? Palette.sunken : Palette.surface), in: shape)
-                .overlay(shape.strokeBorder(recording ? Palette.record.opacity(0.25) : Palette.edgeStrong, lineWidth: 1))
-                .scaleEffect(configuration.isPressed ? 0.98 : 1)
-                .animation(Motion.quick, value: configuration.isPressed)
+                .background(!recording && (hovering || configuration.isPressed) ? Palette.sunken : .clear)
                 .onHover { hovering = $0 }
         }
     }
@@ -368,7 +335,9 @@ struct MeetingRow: View {
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
                 // Идущая расшифровка — полоса с долей рядом с названием, без строки статуса.
-                if case .processing = meeting.state, let share = meeting.progress {
+                if MeetingRetryButton.fits(meeting) {
+                    Spacer(minLength: 84)
+                } else if case .processing = meeting.state, let share = meeting.progress {
                     Spacer(minLength: DS.Space.xs)
                     ProgressBar(value: share).frame(width: 56)
                         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
@@ -391,9 +360,35 @@ struct MeetingRow: View {
     }
 
     private var meta: String {
-        var parts = [Fmt.dayAndTime(meeting.startedAt), Fmt.duration(meeting.duration)]
+        var parts = [Fmt.time(meeting.startedAt), Fmt.duration(meeting.duration)]
         if meeting.speakers > 0 { parts.append(Fmt.speakers(meeting.speakers)) }
         return parts.joined(separator: "  ·  ")
+    }
+}
+
+/// «Повторить» у сорвавшейся расшифровки прямо в списке. Отменённую человеком не предлагаем: это его решение.
+struct MeetingRetryButton: View {
+    @ObservedObject var model: AppModel
+    let meeting: AppModel.MeetingItem
+
+    static func fits(_ meeting: AppModel.MeetingItem) -> Bool {
+        if case .failed = meeting.state { return !meeting.transcriptionCancelled }
+        return false
+    }
+
+    var body: some View {
+        if Self.fits(meeting) {
+            // Голосам не хватило памяти — повтор с ними сорвётся снова, поэтому тот же путь, что на странице встречи.
+            let withoutVoices = meeting.failureCode == EngineErrorText.diarizationMemory
+            Button { withoutVoices ? model.onRetryMeetingWithoutVoices(meeting.id) : model.onRetryMeeting(meeting.id) } label: {
+                Text(L("Повторить", "Retry"))
+            }
+            .buttonStyle(.mostik(.quiet, compact: true))
+            .help(withoutVoices ? L("Повторить расшифровку без разделения по голосам", "Retry the transcript without splitting by voice")
+                                : L("Повторить расшифровку", "Retry transcript"))
+            .padding(.top, 6)
+            .padding(.trailing, DS.Space.xxs)
+        }
     }
 }
 
@@ -478,18 +473,15 @@ struct MeetingDetail: View {
                             transcriptSection
                             MeetingMetricsSlot(extras: model.meetingExtras, meeting: meeting.id)
                         }
+                    } else if meeting.state == .recording {
+                        MeetingRecordingPage(model: model, meeting: meeting)
                     } else {
                         stateBlock
-                        if meeting.state == .recording {
-                            liveMarks
-                        } else {
-                            MeetingMarkField(model: model, meeting: meeting)
-                        }
-                        // Живая расшифровка и «только текст» по ходу записи (W10, W15).
+                        MeetingMarkField(model: model, meeting: meeting)
+                        // «Продолжить запись» и черновик вместо сорвавшейся расшифровки (W16, GAP-5).
                         MeetingLiveSlot(model: model, meeting: meeting)
-                        // Подсказка, кадры и вопросы по ходу записи (M9, W26, M19).
                         MeetingAssistSlot(model: model, meeting: meeting)
-                        if meeting.state != .recording { slidesStrip }
+                        slidesStrip
                         if !lines.isEmpty { transcript }
                     }
                 }
@@ -565,6 +557,8 @@ struct MeetingDetail: View {
 
     /// Дата не повторяется, если название и есть дата: «Встреча · 12 декабря, 11:00».
     private var when: String {
+        // Время идущей записи — крупно в полосе ниже, здесь только начало.
+        if meeting.state == .recording { return Fmt.dayAndTime(meeting.startedAt) }
         let named = meeting.title.hasPrefix(L("Встреча · ", "Meeting · "))
         return (named ? "" : Fmt.dayAndTime(meeting.startedAt) + "  ·  ") + Fmt.duration(meeting.duration)
     }
@@ -635,18 +629,7 @@ struct MeetingDetail: View {
     @ViewBuilder private var stateBlock: some View {
         switch meeting.state {
         case .recording:
-            // Красной остаётся только точка: «идёт запись» — сигнал, а пояснение — обычный вторичный текст.
-            HStack(alignment: .firstTextBaseline, spacing: DS.Space.xs) {
-                if !model.meetingPaused {
-                    StatusDot(color: Palette.record, size: 7)
-                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-                }
-                note(model.meetingPaused
-                     ? L("Запись на паузе. Пока она стоит, звук не пишется.", "Recording is paused. Nothing is captured until you resume.")
-                     : L("Запись идёт. Расшифровка начнётся, как только вы её остановите.",
-                         "Recording. The transcript starts as soon as you stop."),
-                     color: Palette.inkSecondary)
-            }
+            EmptyView()  // своя страница — MeetingRecordingPage
         case let .processing(stage):
             VStack(alignment: .leading, spacing: DS.Space.xs) {
                 HStack(alignment: .firstTextBaseline) {
@@ -743,22 +726,6 @@ struct MeetingDetail: View {
             .font(TType.body)
             .foregroundStyle(color)
             .fixedSize(horizontal: false, vertical: true)
-    }
-
-    /// Пометки текущей записи (M1): новые снизу, как лягут в расшифровку.
-    private var liveMarks: some View {
-        VStack(alignment: .leading, spacing: DS.Space.xs) {
-            // Пункты повестки из события — пометки в одно нажатие (W2).
-            AgendaMarks(extras: model.meetingExtras)
-                .padding(.bottom, model.meetingExtras.agenda.isEmpty ? 0 : DS.Space.s)
-            GroupLabel(text: L("Пометки", "Marks"),
-                       trailing: model.meetingMarks.isEmpty ? nil : Fmt.marks(model.meetingMarks.count))
-            ForEach(model.meetingMarks) { mark in
-                MarkLine(at: mark.at, text: mark.text)
-            }
-            MeetingMarkField(model: model, meeting: meeting)
-                .padding(.top, model.meetingMarks.isEmpty ? 0 : DS.Space.xxs)
-        }
     }
 
     private var transcript: some View {

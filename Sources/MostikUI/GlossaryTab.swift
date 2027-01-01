@@ -1,9 +1,8 @@
 import SwiftUI
 import MostikCore
 
-// Вкладка «Словарь» (S5): слева источники словаря сессии, справа — термины
-// выбранного источника с происхождением. Личный словарь — один из источников,
-// его правка открывается справа, как у остальных.
+// Вкладка «Словарь» (S5): слева «Мои слова», «Все слова» и места, где искать ещё, справа — выбранное.
+// Открывается на своих словах: их добавляют и правят, а найденное в папках и календаре обновляется само.
 
 extension AppModel.TermItem {
     /// Откуда термин: "calendar", "personal" или "file".
@@ -41,41 +40,25 @@ extension AppModel {
         if let item = glossary.first(where: { $0.canonical == term.term }) { onForget(item) }
         if term.fromFiles || term.fromCalendar { hideTerm(term.term, true) }
     }
-
-    /// Термины словаря сессии по видам: по списку уникальных терминов, чтобы термин из кода
-    /// и из заметок не считался дважды; сумма по источникам — только пока списка нет.
-    public var termCountsByKind: [String: Int] {
-        var counts: [String: Int] = [:]
-        if !terms.isEmpty {
-            for term in visibleTerms { counts[term.kind, default: 0] += 1 }
-            return counts
-        }
-        for source in sources { for (k, v) in source.counts { counts[k, default: 0] += v } }
-        return counts
-    }
 }
 
 struct GlossaryTab: View {
     @ObservedObject var model: AppModel
     @State private var selection: String
 
-    /// "all" или `SourceItem.id`.
+    /// "personal", "all" или `SourceItem.id`.
     init(model: AppModel, initial: String? = nil) {
         self.model = model
-        _selection = State(initialValue: initial ?? "all")
+        _selection = State(initialValue: initial ?? "personal")
     }
 
-    /// Источники в постоянном порядке; календарь и личный словарь есть всегда,
-    /// даже пока движок о них не рассказал: их можно включить и править.
+    /// Где ещё искать слова, в постоянном порядке; календарь есть всегда, даже пока движок
+    /// о нём не рассказал: его можно включить. Свои слова — отдельной строкой сверху.
     private var shown: [AppModel.SourceItem] {
-        let order = ["repo": 0, "docs": 1, "calendar": 2, "personal": 3]
-        var list = model.sources
+        let order = ["repo": 0, "docs": 1, "calendar": 2]
+        var list = model.sources.filter { $0.kind != "personal" }
         if !list.contains(where: { $0.kind == "calendar" }) {
             list.append(.init(kind: "calendar", label: L("Календарь", "Calendar")))
-        }
-        if !list.contains(where: { $0.kind == "personal" }) {
-            list.append(.init(kind: "personal", label: L("Личный словарь", "Personal glossary"),
-                              total: model.glossary.count))
         }
         return list.enumerated().sorted {
             (order[$0.element.kind] ?? 9, $0.offset) < (order[$1.element.kind] ?? 9, $1.offset)
@@ -88,14 +71,13 @@ struct GlossaryTab: View {
                 .frame(width: 380)
             Rectangle().fill(Palette.edge).frame(width: 1)
             Group {
-                if let source = shown.first(where: { $0.id == selection }) {
-                    if source.kind == "personal" {
-                        PersonalGlossaryDetail(model: model)
-                    } else {
-                        TermsDetail(model: model, source: source)
-                    }
-                } else {
+                if selection == "all" {
                     TermsDetail(model: model, source: nil)
+                } else if let source = shown.first(where: { $0.id == selection }) {
+                    TermsDetail(model: model, source: source).id(source.id)
+                } else {
+                    // Свои слова — и когда выбранную папку убрали.
+                    PersonalGlossaryDetail(model: model)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -113,20 +95,19 @@ private struct SourcesColumn: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            CompositionCard(model: model)
-                .padding(.horizontal, DS.Space.m)
-                .padding(.top, DS.Space.m)
-                .padding(.bottom, DS.Space.s)
             MostikScroll {
                 VStack(alignment: .leading, spacing: 2) {
-                    GroupLabel(text: L("Источники", "Sources"), trailing: "\(sources.count)")
-                        .padding(.horizontal, DS.Space.s)
-                        .padding(.top, DS.Space.xs)
-                        .padding(.bottom, DS.Space.xxs)
-                    SourceRow(symbol: "square.stack.3d.up", title: L("Все термины", "All terms"),
-                              subtitle: Text(L("Слова, которые Mostik узнаёт в речи", "Words Mostik listens for")),
+                    SourceRow(symbol: "character.book.closed", title: L("Мои слова", "My words"),
+                              subtitle: Text(L("добавленные и выученные из правок", "added by you and learned from edits")),
+                              trailing: "\(model.glossary.count)", selected: ownSelected) { selection = "personal" }
+                    SourceRow(symbol: "square.stack.3d.up", title: L("Все слова", "All words"),
+                              subtitle: Text(L("вместе с найденными", "including the ones found for you")),
                               trailing: model.terms.isEmpty ? nil : "\(model.visibleTerms.count)",
                               selected: selection == "all") { selection = "all" }
+                    GroupLabel(text: L("Где ещё искать слова", "Where else to look for words"))
+                        .padding(.horizontal, DS.Space.s)
+                        .padding(.top, DS.Space.m)
+                        .padding(.bottom, DS.Space.xxs)
                     ForEach(sources) { source in
                         row(source)
                     }
@@ -141,9 +122,19 @@ private struct SourcesColumn: View {
                     .padding(.top, DS.Space.xs)
                 }
                 .padding(.horizontal, DS.Space.xs)
+                .padding(.top, DS.Space.s)
                 .padding(.bottom, DS.Space.m)
             }
+            .frame(maxHeight: .infinity, alignment: .top)
+            SourcesFreshness(model: model)
+                .padding(.horizontal, DS.Space.m)
+                .padding(.vertical, DS.Space.s)
         }
+    }
+
+    /// Справа свои слова: выбраны сами или выбранной папки больше нет.
+    private var ownSelected: Bool {
+        selection != "all" && !sources.contains { $0.id == selection }
     }
 
     @ViewBuilder private func row(_ source: AppModel.SourceItem) -> some View {
@@ -152,26 +143,22 @@ private struct SourcesColumn: View {
         case "repo":
             SourceRow(symbol: "chevron.left.forwardslash.chevron.right", title: source.label,
                       subtitle: source.auto
-                        ? Text(L("определён автоматически", "detected automatically")).foregroundColor(Palette.accent)
-                        : Text(L("указан вручную", "set manually")),
+                        ? Text(L("проект, найден сам", "project, detected automatically"))
+                        : Text(L("проект, указан вручную", "project, set manually")),
                       trailing: "\(source.total)", selected: selected) { selection = source.id }
         case "docs":
             SourceRow(symbol: "folder", title: source.label,
                       subtitle: Text(shortPath(source.path) ?? ""), subtitleHelp: tilde(source.path),
                       trailing: "\(source.total)", selected: selected,
                       remove: { model.onRemoveSource(source) }) { selection = source.id }
-        case "calendar":
+        default:
             SourceRow(symbol: "calendar", title: L("Календарь", "Calendar"),
                       subtitle: Text(model.settings.calendarEnabled
-                                     ? L("встречи и участники за ±7 дней", "meetings and attendees, ±7 days")
+                                     ? L("имена и названия встреч", "names and meeting titles")
                                      : L("выключен", "off")),
                       trailing: nil, selected: selected,
                       toggle: Binding(get: { model.settings.calendarEnabled },
                                       set: { model.onSetCalendarEnabled($0) })) { selection = source.id }
-        default:
-            SourceRow(symbol: "character.book.closed", title: L("Личный словарь", "Personal glossary"),
-                      subtitle: Text(L("ваши слова и выученное из правок", "your words and learned fixes")),
-                      trailing: "\(max(source.total, model.glossary.count))", selected: selected) { selection = source.id }
         }
     }
 
@@ -237,7 +224,7 @@ func shortOrigin(_ origin: String) -> String {
         let title = origin.split(separator: ":", maxSplits: 1).dropFirst().first
             .map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
         return title.isEmpty ? L("Календарь", "Calendar") : L("Календарь · ", "Calendar · ") + title
-    case "personal": return L("Личный словарь", "Personal glossary")
+    case "personal": return L("Мои слова", "My words")
     default: break
     }
     let file = origin.split(separator: "/").last.map(String.init) ?? origin
@@ -323,76 +310,14 @@ private struct SourceRow: View {
     }
 }
 
-/// Состав словаря одной полосой: доля каждого вида, легенда со счётчиками
-/// и строка свежести «просканировано N ч назад · Пересканировать».
-private struct CompositionCard: View {
+/// Низ колонки: когда слова из папок, проекта и календаря обновлялись и кнопка «Обновить».
+private struct SourcesFreshness: View {
     @ObservedObject var model: AppModel
 
-    static func tone(_ kind: String) -> Color {
-        switch kind {
-        case "person": Palette.speakers[3]
-        case "project": Palette.speakers[1]
-        case "tech": Palette.accent
-        case "acronym": Palette.speakers[2]
-        default: Palette.inkTertiary
-        }
-    }
-
     var body: some View {
-        let counts = model.termCountsByKind
-        let total = counts.values.reduce(0, +)
-        VStack(alignment: .leading, spacing: DS.Space.s) {
-            usedCaption(total: total)
-                .font(TType.body)
-                .foregroundStyle(Palette.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityElement(children: .combine)
-            .help(L("Mostik узнаёт эти слова в речи и пишет их правильно. Слово из нескольких источников считается один раз; удалённые не считаются.",
-                    "Mostik listens for these words and spells them right. A word found in several sources counts once; deleted words don’t count."))
-            bar(counts, total: total)
-            if total > 0 { KindLegend(counts: counts) }
-            Hairline().padding(.top, 2)
-            freshness
-        }
-        .padding(DS.Space.s)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous).strokeBorder(Palette.edge))
-    }
-
-    /// F6: «Mostik узнаёт 2221 слово» — одно число, полужирным. Сумма по источникам с повторами
-    /// («из 2249 найденных») убрана: она читалась как отбор «самых частых», которого нет.
-    private func usedCaption(total: Int) -> Text {
-        let n = Text("\(total)").font(TType.figure(13, .semibold))
-        let words = total % 10 == 1 && total % 100 != 11 ? "слово"
-            : ((2...4).contains(total % 10) && !(12...14).contains(total % 100) ? "слова" : "слов")
-        return Text(L("Mostik узнаёт в речи ", "Mostik listens for ")) + n
-            + Text(L(" \(words)", total == 1 ? " word" : " words"))
-    }
-
-    /// Доли видов встык с зазором 2 pt; пока данных нет — пустая дорожка.
-    private func bar(_ counts: [String: Int], total: Int) -> some View {
-        GeometryReader { geo in
-            let kinds = Fmt.kinds.filter { (counts[$0] ?? 0) > 0 }
-            let gaps = CGFloat(max(kinds.count - 1, 0)) * 2
-            HStack(spacing: 2) {
-                if total == 0 {
-                    Capsule().fill(Palette.sunken)
-                } else {
-                    ForEach(kinds, id: \.self) { kind in
-                        Capsule()
-                            .fill(Self.tone(kind))
-                            .frame(width: max(4, (geo.size.width - gaps) * CGFloat(counts[kind] ?? 0) / CGFloat(total)))
-                    }
-                }
-            }
-        }
-        .frame(height: 6)
-    }
-
-    @ViewBuilder private var freshness: some View {
         if model.sourcesScanning {
             VStack(alignment: .leading, spacing: 6) {
-                Text(L("Сканирую источники…", "Scanning sources…"))
+                Text(L("Ищу слова…", "Looking for words…"))
                     .font(TType.callout)
                     .foregroundStyle(Palette.accent)
                 IndeterminateBar()
@@ -400,15 +325,16 @@ private struct CompositionCard: View {
             .frame(minHeight: DS.hit)
         } else {
             HStack(spacing: 6) {
-                Text(model.lastScan.map { L("Просканировано ", "Scanned ") + Fmt.ago($0) }
-                     ?? L("Ещё не сканировалось", "Not scanned yet"))
+                Text(model.lastScan.map { L("Обновлено ", "Updated ") + Fmt.ago($0) }
+                     ?? L("Ещё не обновлялось", "Not updated yet"))
                     .font(TType.callout)
                     .foregroundStyle(Palette.inkSecondary)
                     .lineLimit(1)
                 Text("·").font(TType.callout).foregroundStyle(Palette.inkTertiary)
-                Button(L("Пересканировать", "Rescan")) { model.onRescanSources() }
+                Button(L("Обновить", "Update")) { model.onRescanSources() }
                     .buttonStyle(.mostik(.quiet, compact: true))
                     .padding(.leading, -10)
+                    .help(L("Заново найти слова в проекте, папках и календаре", "Look for words in the project, folders and calendar again"))
                 Spacer(minLength: 0)
             }
         }
@@ -419,13 +345,23 @@ private struct CompositionCard: View {
 private struct KindLegend: View {
     let counts: [String: Int]
 
+    private static func tone(_ kind: String) -> Color {
+        switch kind {
+        case "person": Palette.speakers[3]
+        case "project": Palette.speakers[1]
+        case "tech": Palette.accent
+        case "acronym": Palette.speakers[2]
+        default: Palette.inkTertiary
+        }
+    }
+
     var body: some View {
         FlowLayout(spacing: DS.Space.s, lineSpacing: 4) {
             ForEach(Fmt.kinds.filter { (counts[$0] ?? 0) > 0 }, id: \.self) { kind in
                 HStack(spacing: 5) {
                     Image(systemName: kindSymbol(kind))
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(CompositionCard.tone(kind))
+                        .foregroundStyle(Self.tone(kind))
                         .accessibilityHidden(true)
                     Text(Fmt.kindTitle(kind)).foregroundStyle(Palette.inkSecondary)
                     Text("\(counts[kind] ?? 0)").font(TType.figure(11, .medium)).foregroundStyle(Palette.ink)
@@ -445,6 +381,7 @@ private struct TermsDetail: View {
     let source: AppModel.SourceItem?
     @State private var query = ""
     @State private var kind = "all"
+    @State private var pickingKind = false
     @State private var added: String?
     @Environment(\.mostikSnapshot) private var snapshot
 
@@ -519,7 +456,7 @@ private struct TermsDetail: View {
 
     private var title: String {
         switch source?.kind {
-        case nil: L("Все термины", "All terms")
+        case nil: L("Все слова", "All words")
         case "calendar": L("Календарь", "Calendar")
         default: source?.label ?? ""
         }
@@ -531,7 +468,7 @@ private struct TermsDetail: View {
             return L("Встречи с двумя и более участниками · данные не покидают Mac",
                      "Meetings with two or more people · nothing leaves this Mac")
         }
-        return L("Проект, папки, календарь и личный словарь вместе", "Project, folders, calendar and personal glossary together")
+        return L("Ваши слова и найденные в проекте, папках и календаре", "Your words and the ones found in the project, folders and calendar")
     }
 
     @ViewBuilder private var actions: some View {
@@ -591,7 +528,7 @@ private struct TermsDetail: View {
     /// (или ⏎), и слово уходит в личный словарь подсказкой распознаванию. Справа — вид термина.
     private var findOrAdd: some View {
         HStack(spacing: DS.Space.xs) {
-            MostikTextField(placeholder: L("Найти или добавить термин", "Find or add a term"), text: $query,
+            MostikTextField(placeholder: L("Найти или добавить слово", "Find or add a word"), text: $query,
                             leadingSymbol: "magnifyingglass")
                 .frame(maxWidth: 320)
                 .onSubmit { if canAdd { add() } }
@@ -600,9 +537,9 @@ private struct TermsDetail: View {
                     Label(L("Добавить «\(trimmedQuery)»", "Add “\(trimmedQuery)”"), systemImage: "plus")
                 }
                 .buttonStyle(.mostik(.secondary, compact: true))
-                .help(L("В личный словарь: Mostik будет узнавать это слово в речи", "To your glossary: Mostik will listen for this word"))
+                .help(L("В «Мои слова»: Mostik будет узнавать это слово в речи", "To My words: Mostik will listen for this word"))
             } else if let added {
-                Label(L("«\(added)» в личном словаре", "“\(added)” added to your glossary"), systemImage: "checkmark")
+                Label(L("«\(added)» теперь в «Моих словах»", "“\(added)” added to My words"), systemImage: "checkmark")
                     .font(TType.callout)
                     .foregroundStyle(Palette.accent)
                     .lineLimit(1)
@@ -644,30 +581,30 @@ private struct TermsDetail: View {
 
     // MARK: Фильтр по видам
 
-    /// Вид термина — всплывающим меню (`Picker(.menu)`), а не рядом из шести сегментов.
-    /// В снимке `ImageRenderer` меню не рисует — там такой же по виду ярлык.
-    @ViewBuilder private var kindFilter: some View {
+    /// Вид слова — своим списком в окошке: системное меню открывается не у всех на macOS 27.
+    private var kindFilter: some View {
         let counts = Dictionary(grouping: scoped, by: \.kind).mapValues(\.count)
-        let options: [(String, String)] = [("all", L("Все виды", "All kinds"))]
-            + Fmt.kinds.filter { (counts[$0] ?? 0) > 0 }.map { ($0, Fmt.kindTitle($0)) }
-        if snapshot {
+        let options: [(id: String, title: String, symbol: String)] = [(id: "all", title: L("Все виды", "All kinds"), symbol: "square.stack.3d.up")]
+            + Fmt.kinds.filter { (counts[$0] ?? 0) > 0 }.map { (id: $0, title: Fmt.kindTitle($0), symbol: kindSymbol($0)) }
+        return Button { pickingKind = true } label: {
             HStack(spacing: 6) {
-                Text(options.first { $0.0 == kind }?.1 ?? "")
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
+                Text(options.first { $0.id == kind }?.title ?? options[0].title)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(Palette.inkSecondary)
+                    .accessibilityHidden(true)
             }
-            .font(TType.body)
-            .padding(.horizontal, 10)
-            .frame(height: DS.controlHeight)
-            .background(Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous).strokeBorder(Palette.edgeStrong))
-        } else {
-            Picker(L("Вид", "Kind"), selection: $kind) {
-                ForEach(options, id: \.0) { id, title in Text(title).tag(id) }
-            }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .fixedSize()
+        }
+        .buttonStyle(.mostikSecondary)
+        .fixedSize()
+        .help(L("Какие слова показать", "Which words to show"))
+        .popover(isPresented: $pickingKind, arrowEdge: .bottom) {
+            PopoverActionList(items: options.map { option in
+                PopoverAction(id: option.id, title: option.title, symbol: option.id == kind ? "checkmark" : option.symbol) {
+                    pickingKind = false
+                    kind = option.id
+                }
+            })
+            .frame(width: 200)
         }
     }
 
@@ -675,15 +612,15 @@ private struct TermsDetail: View {
 
     @ViewBuilder private var list: some View {
         if filtered.isEmpty {
-            Text(query.isEmpty ? L("Терминов этого вида нет.", "No terms of this kind.")
-                 : (canAdd ? L("Такого термина нет. «Добавить» — и Mostik будет его узнавать.",
-                               "No such term yet. Add it and Mostik will listen for it.")
+            Text(query.isEmpty ? L("Слов этого вида нет.", "No words of this kind.")
+                 : (canAdd ? L("Такого слова нет. «Добавить» — и Mostik будет его узнавать.",
+                               "No such word yet. Add it and Mostik will listen for it.")
                            : L("Ничего не нашлось по «\(query)».", "Nothing matches “\(query)”.")))
                 .font(TType.callout)
                 .foregroundStyle(Palette.inkSecondary)
         } else {
             VStack(alignment: .leading, spacing: DS.Space.xs) {
-                GroupLabel(text: kind == "all" ? L("Термины", "Terms") : Fmt.kindTitle(kind),
+                GroupLabel(text: kind == "all" ? L("Слова", "Words") : Fmt.kindTitle(kind),
                            trailing: Fmt.terms(filtered.count))
                 LazyVStack(spacing: 0) {
                     ForEach(Array(filtered.prefix(snapshot ? 40 : 2000).enumerated()), id: \.element.id) { i, term in
@@ -711,12 +648,12 @@ private struct TermsDetail: View {
             .padding(.vertical, DS.Space.xs)
         } else {
             VStack(alignment: .leading, spacing: DS.Space.s) {
-                Text(L("Терминов пока нет", "No terms yet")).font(TType.bodyStrong)
+                Text(L("Слов пока нет", "No words yet")).font(TType.bodyStrong)
                 Text(source == nil
                      ? L("Начните диктовку в терминале или редакторе с агентом: Mostik найдёт проект и прочитает имена из кода. Ещё можно добавить папку с документами или заметками.",
                          "Dictate into a terminal or an editor with an agent: Mostik finds the project and reads names from the code. You can also add a folder of docs or notes.")
-                     : L("В этом источнике не нашлось имён и терминов. Пересканируйте, если файлы изменились.",
-                         "No names or terms found here. Rescan if the files changed."))
+                     : L("Здесь не нашлось имён и терминов. Если файлы изменились, нажмите «Обновить».",
+                         "No names or terms found here. Press Update if the files changed."))
                     .font(TType.callout)
                     .foregroundStyle(Palette.inkSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -724,7 +661,7 @@ private struct TermsDetail: View {
                 HStack(spacing: DS.Space.xs) {
                     Button { model.onAddSource(nil) } label: { Label(L("Добавить папку", "Add folder"), systemImage: "plus") }
                         .buttonStyle(.mostikSecondary)
-                    Button(L("Пересканировать", "Rescan")) { model.onRescanSources() }
+                    Button(L("Обновить", "Update")) { model.onRescanSources() }
                         .buttonStyle(.mostik(.quiet))
                 }
                 .padding(.top, DS.Space.xxs)
@@ -744,9 +681,9 @@ private struct TermRow: View {
     /// Слово только из личного словаря стирается; найденное в источниках — уходит в удалённые.
     private var deleteHelp: String {
         term.fromFiles || term.fromCalendar
-            ? L("Удалить из словаря: Mostik перестанет узнавать это слово и не вернёт его при пересканировании. Вернуть можно внизу списка.",
-                "Delete from the glossary: Mostik stops listening for it and won’t bring it back on rescan. Restore it at the bottom of the list.")
-            : L("Удалить из личного словаря", "Delete from your glossary")
+            ? L("Удалить из словаря: Mostik перестанет узнавать это слово и не вернёт его при обновлении. Вернуть можно внизу списка.",
+                "Delete from the glossary: Mostik stops listening for it and won’t bring it back on update. Restore it at the bottom of the list.")
+            : L("Удалить из ваших слов", "Delete from your words")
     }
 
     var body: some View {
@@ -805,21 +742,26 @@ private struct PersonalGlossaryDetail: View {
     @ObservedObject var model: AppModel
     @State private var canonical = ""
     @State private var aliases = ""
+    @State private var importing = false
 
     var body: some View {
         MostikScroll {
             VStack(alignment: .leading, spacing: DS.Space.l) {
-                VStack(alignment: .leading, spacing: DS.Space.xxs) {
-                    Text(L("Как слово пишется и как его слышит распознавание", "How a word is spelled and how recognition hears it"))
-                        .font(TType.figure(12, .regular))
-                        .foregroundStyle(Palette.inkSecondary)
-                    Text(L("Личный словарь", "Personal glossary")).font(TType.title)
+                HStack(alignment: .center, spacing: DS.Space.s) {
+                    VStack(alignment: .leading, spacing: DS.Space.xxs) {
+                        Text(L("Мои слова", "My words")).font(TType.title)
+                        Text(L("Mostik узнаёт их в речи и пишет именно так", "Mostik listens for them and spells them exactly this way"))
+                            .font(TType.callout)
+                            .foregroundStyle(Palette.inkSecondary)
+                    }
+                    Spacer(minLength: DS.Space.s)
+                    importButton
                 }
+                GlossaryImportResult(learning: model.glossaryLearning)
                 addForm
                 LearnSuggestionsSection(learning: model.glossaryLearning)
                 VStack(alignment: .leading, spacing: DS.Space.xs) {
                     GroupLabel(text: L("Слова", "Words"), trailing: "\(model.glossary.count)")
-                    if !model.glossary.isEmpty { GlossaryColumns() }
                     if model.glossary.isEmpty {
                         Text(L("Пусто. Добавьте слово выше или нажмите «Запомнить» у слова под вопросом в диктовке.",
                                "Empty. Add a word above or press Remember next to an unsure word in a dictation."))
@@ -827,6 +769,8 @@ private struct PersonalGlossaryDetail: View {
                             .foregroundStyle(Palette.inkSecondary)
                     } else {
                         VStack(spacing: 0) {
+                            GlossaryColumns()
+                            Hairline(inset: DS.Space.s)
                             // Движок дописывает слова в конец файла — новые показываем первыми.
                             ForEach(Array(model.glossary.reversed().enumerated()), id: \.element.id) { i, item in
                                 if i > 0 { Hairline(inset: DS.Space.s) }
@@ -838,7 +782,6 @@ private struct PersonalGlossaryDetail: View {
                         .overlay(RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous).strokeBorder(Palette.edge))
                     }
                 }
-                GlossaryImportSection(learning: model.glossaryLearning)
             }
             .frame(maxWidth: 680, alignment: .leading)
             .padding(.horizontal, DS.Space.xl)
@@ -851,19 +794,26 @@ private struct PersonalGlossaryDetail: View {
         HStack(spacing: DS.Space.xs) {
             MostikTextField(placeholder: L("Как пишется", "Spelling"), text: $canonical,
                             monospaced: looksLikeIdentifier(canonical))
-                .frame(width: 170)
-            MostikTextField(placeholder: L("Как слышится, через запятую", "Heard as, comma-separated"),
-                            text: $aliases)
-            Button(L("Добавить", "Add")) {
-                let name = canonical.trimmingCharacters(in: .whitespaces)
-                guard !name.isEmpty else { return }
-                let heard = aliases.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-                for alias in heard.isEmpty ? [name] : heard { model.onRemember(alias, name) }
-                canonical = ""; aliases = ""
-            }
-            .buttonStyle(.mostikPrimary)
-            .disabled(canonical.trimmingCharacters(in: .whitespaces).isEmpty)
+                .onSubmit(add)
+            MostikTextField(placeholder: L("Как слышится, если иначе", "Heard as, if different"), text: $aliases)
+                .onSubmit(add)
+                .help(L("Несколько вариантов — через запятую", "Separate several variants with commas"))
+            Button(L("Добавить", "Add"), action: add)
+                .buttonStyle(.mostikPrimary)
+                .disabled(canonical.trimmingCharacters(in: .whitespaces).isEmpty)
         }
+    }
+
+    private func add() {
+        let name = canonical.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        let heard = aliases.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        for alias in heard.isEmpty ? [name] : heard { model.onRemember(alias, name) }
+        canonical = ""; aliases = ""
+    }
+
+    private var importButton: some View {
+        GlossaryImportButton(learning: model.glossaryLearning, open: $importing)
     }
 }
 
@@ -873,13 +823,14 @@ struct GlossaryColumns: View {
 
     var body: some View {
         HStack(spacing: DS.Space.s) {
-            Text(L("Как пишется", "Spelling")).frame(width: Self.first, alignment: .leading)
-            Text(L("Как слышится", "Heard as"))
+            Text(L("Пишется", "Spelled")).frame(width: Self.first, alignment: .leading)
+            Text(L("Слышится", "Heard as"))
             Spacer()
         }
-        .font(TType.captionStrong)
-        .foregroundStyle(Palette.inkTertiary)
-        .padding(.leading, DS.Space.s + DS.Space.xxs)
+        .font(TType.caption)
+        .foregroundStyle(Palette.inkSecondary)
+        .padding(.leading, DS.Space.s)
+        .frame(height: 28)
     }
 }
 
@@ -907,18 +858,27 @@ struct GlossaryRow: View {
                 .foregroundStyle(item.aliases.isEmpty ? Palette.inkTertiary : Palette.inkSecondary)
                 .lineLimit(1)
             Spacer(minLength: DS.Space.s)
-            Text(item.source == "learned" ? L("выучено из правок", "learned") : L("добавлено вами", "added by you"))
-                .font(TType.caption)
-                .foregroundStyle(Palette.inkTertiary)
-            // «Удалить», как у терминов в общем списке; без полупрозрачности — подпись держит ≥ 4,5:1.
+            if item.source == "learned" {
+                Text(L("из правок", "learned"))
+                    .font(TType.caption)
+                    .foregroundStyle(Palette.inkSecondary)
+                    .help(L("Mostik запомнил это слово из вашей правки", "Mostik learned this word from your edit"))
+            }
+            // «Удалить» по наведению, как в общем списке; правый клик и VoiceOver дают то же без мыши над строкой.
             Button(L("Удалить", "Delete"), action: forget)
                 .buttonStyle(.mostik(.quiet, compact: true))
-                .help(L("Удалить из личного словаря", "Delete from your glossary"))
+                .help(L("Удалить из ваших слов", "Delete from your words"))
+                .accessibilityLabel(L("Удалить «\(item.canonical)»", "Delete “\(item.canonical)”"))
+                .opacity(hovering ? 1 : 0)
         }
         .padding(.leading, DS.Space.s)
         .padding(.trailing, DS.Space.xxs)
         .padding(.vertical, 6)
         .background(RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous).fill(hovering ? Palette.hover : .clear))
         .onHover { hovering = $0 }
+        .contextMenu {
+            Button(L("Удалить из ваших слов", "Delete from your words"), systemImage: "trash", action: forget)
+        }
+        .accessibilityAction(named: Text(L("Удалить слово", "Delete word")), forget)
     }
 }

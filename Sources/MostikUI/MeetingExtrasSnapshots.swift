@@ -78,7 +78,10 @@ extension Snapshots {
             model.settings.calendarEnabled = true
             model.settings.meetingHook = MeetingHookSettings(enabled: true, command: "~/bin/to-obsidian.sh \"$1\"",
                                                              timeoutSeconds: 60, afterSummary: true)
-            let section = MeetingSettingsSection(model: model)
+            let section = VStack(alignment: .leading, spacing: DS.Space.l) {
+                MeetingSettingsSection(model: model, part: .before)
+                MeetingSettingsSection(model: model, part: .during)
+            }
                 .padding(DS.Space.l)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 .background(Palette.canvas)

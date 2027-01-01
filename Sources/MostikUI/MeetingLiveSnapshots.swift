@@ -22,15 +22,6 @@ extension Snapshots {
             let live = liveMeetingModel()
             live.selectedTab = .meetings
             live.meetingLive.textOnly = true
-            var transcript = LiveTranscript()
-            transcript.add(track: "system", start: 688, text: L("Давайте по задержкам: на длинных файлах мы теряем почти секунду на диаризации.",
-                                                                  "On latency: we lose almost a second on diarization for long files."))
-            transcript.add(track: "mic", start: 703, text: L("Секунда — это в холодном старте или всегда?", "Is that second on a cold start or always?"))
-            transcript.add(track: "system", start: 711, text: L("Всегда, модель голосов грузится на каждую встречу заново.",
-                                                                  "Always — the voice model reloads for every meeting."))
-            transcript.add(track: "mic", start: 728, text: L("Тогда держим её тёплой, пока открыто окно встречи.",
-                                                               "Then keep it warm while the meeting window is open."))
-            live.meetingLive.transcript = transcript
             write(MainWindowView(model: live, entry: nil, meeting: "m0"), "main-meetings-live-transcript" + suffix, dir,
                   width: 1080, height: 1020, dark: dark)
 
@@ -88,7 +79,7 @@ extension Snapshots {
                                        start: Date().addingTimeInterval(600), end: Date().addingTimeInterval(4200),
                                        link: "https://telemost.yandex.ru/j/0000000000",
                                        emails: ["anna@example.com", "boris@example.com", "vera@example.com"])
-            write(UpcomingMeetingCard(model: upcoming, extras: upcoming.meetingExtras, meeting: soon)
+            write(UpcomingMeetingCard(model: upcoming, extras: upcoming.meetingExtras, meeting: soon, expanded: true)
                     .padding(DS.Space.m)
                     .background(Palette.canvas),
                   "meeting-upcoming-warn" + suffix, dir, width: 360, dark: dark)
@@ -97,7 +88,7 @@ extension Snapshots {
             let settings = demoModel()
             settings.meetingLive.hotkeyActive = true
             settings.settings.meetingLive.meetingVoiceProcessing = VoiceProcessingPolicy.speakers
-            write(liveSettingsStage(MeetingLiveSettingsSection(model: settings)), "settings-meeting-live" + suffix, dir,
+            write(liveSettingsStage(VStack(spacing: 0) { MeetingLiveSettingsSection(model: settings, part: .live); MeetingLiveSettingsSection(model: settings, part: .more) }), "settings-meeting-live" + suffix, dir,
                   width: 688, dark: dark)
 
             // A1: выбор голоса озвучки.

@@ -40,7 +40,7 @@ extension CalendarAccounts.Kind {
 }
 
 /// Источники календаря под переключателем «Календарь»: Google, Яндекс, macOS — по умолчанию ни один,
-/// у каждого свой выбор календарей. Команда для календаря без Google и CalDAV — в «Ещё» внизу раздела.
+/// у каждого свой выбор календарей. Команда для календаря без Google и CalDAV — строкой ниже.
 struct CalendarSourcesRows: View {
     @ObservedObject var model: AppModel
 

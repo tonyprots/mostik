@@ -466,16 +466,18 @@ struct VoiceMemorySettingsSection: View {
     @State private var editing: String?
     @State private var draft = ""
     @State private var confirmForgetAll = false
+    @State private var showPeople: Bool
 
-    init(model: AppModel) {
+    init(model: AppModel, showPeople: Bool = false) {
         self.model = model
         self.speakers = model.meetingSpeakers
+        _showPeople = State(initialValue: showPeople)
     }
 
     private var enabled: Bool { model.settings.voiceMemory && model.settings.voiceMemoryConsent }
 
     var body: some View {
-        FormGroup(title: L("Голосовая память", "Voice memory")) {
+        VStack(alignment: .leading, spacing: 0) {
             if speakers.status.available || enabled {
                 FormToggle(title: L("Узнавать собеседников по голосу", "Recognise people by voice"),
                            hint: L("Предложит имя, вы подтвердите. Звук не хранится.", "Suggests a name for you to confirm. No audio kept."),
@@ -499,12 +501,23 @@ struct VoiceMemorySettingsSection: View {
                               action: L("Открыть модели", "Open models")) { model.openSettings(.modelsNeeded) }
             }
             if !speakers.status.people.isEmpty {
-                ForEach(speakers.status.people) { person in
-                    FormDivider()
-                    personRow(person)
-                }
                 FormDivider()
-                forgetAllRow
+                FormRow(title: L("Знакомые голоса", "Known voices"),
+                        hint: speakers.status.people.map(\.name).prefix(4).joined(separator: ", ")
+                            + (speakers.status.people.count > 4 ? L(" и ещё \(speakers.status.people.count - 4)", " and \(speakers.status.people.count - 4) more") : "")) {
+                    Button(showPeople ? L("Свернуть", "Show less") : L("Изменить…", "Edit…")) {
+                        withAnimation(Motion.spring) { showPeople.toggle() }
+                    }
+                    .buttonStyle(.mostik(.secondary, compact: true))
+                }
+                if showPeople {
+                    ForEach(speakers.status.people) { person in
+                        FormDivider()
+                        personRow(person)
+                    }
+                    FormDivider()
+                    forgetAllRow
+                }
             }
         }
         .sheet(isPresented: Binding(get: { speakers.consentShown }, set: { speakers.consentShown = $0 })) {

@@ -562,6 +562,7 @@ runSpeakerNamesTests()
 runSpeakerNameOriginTests()  // VKS-4: откуда имя и кандидаты speaker_hints — SpeakerNameOriginTests.swift
 runVoiceMemorySettingsTests()
 runMenuBarPanelTests()
+runDayGroupsTests()  // список встреч по дням — DayGroupsTests.swift
 runMeetingMenuTests()  // запись встречи в строке меню вместо окошка внизу экрана — MeetingMenuTests.swift
 runHUDPositionTests()  // плашку диктовки можно перетащить — HUDPositionTests.swift
 runMeetingLiveTests()

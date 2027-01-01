@@ -180,7 +180,7 @@ struct LearnSuggestionsSection: View {
     var body: some View {
         if !learning.suggestions.isEmpty {
             VStack(alignment: .leading, spacing: DS.Space.xs) {
-                GroupLabel(text: L("Предложения из ваших правок", "Suggestions from your edits"),
+                GroupLabel(text: L("Вы поправили это дважды", "You corrected these twice"),
                            trailing: "\(learning.suggestions.count)")
                 VStack(spacing: 0) {
                     ForEach(Array(learning.suggestions.enumerated()), id: \.element.id) { i, s in
@@ -194,9 +194,6 @@ struct LearnSuggestionsSection: View {
                                 .frame(width: GlossaryColumns.first, alignment: .leading)
                             Text(s.heard).font(TType.callout).foregroundStyle(Palette.inkSecondary)
                             Spacer(minLength: DS.Space.s)
-                            Text(L10n.plural(s.count, ru: "правка", "правки", "правок", en: "edit", "edits"))
-                                .font(TType.figure(11, .regular))
-                                .foregroundStyle(Palette.inkTertiary)
                             Button(L("Нет", "No")) { learning.onDecide(s, false) }
                                 .buttonStyle(.mostik(.quiet, compact: true))
                             Button(L("Своё…", "Fix…")) { withAnimation(Motion.quick) { startEditing(s) } }
@@ -215,10 +212,10 @@ struct LearnSuggestionsSection: View {
                 }
                 .padding(DS.Space.xxs)
                 .background(Palette.accentSoft, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
-                Text(L("Одну и ту же правку вы сделали дважды. Пока не нажмёте «Запомнить», словарь не меняется.",
-                       "You made the same edit twice. The glossary changes only when you press Remember."))
+                Text(L("Пока не нажмёте «Запомнить», словарь не меняется.",
+                       "The glossary changes only when you press Remember."))
                     .font(TType.caption)
-                    .foregroundStyle(Palette.inkTertiary)
+                    .foregroundStyle(Palette.inkSecondary)
             }
         }
     }
@@ -226,29 +223,53 @@ struct LearnSuggestionsSection: View {
 
 // MARK: - Импорт (L6)
 
-struct GlossaryImportSection: View {
+/// «Перенести из…»: источники списком в окошке, а не рядом кнопок внизу страницы.
+struct GlossaryImportButton: View {
     @ObservedObject var learning: GlossaryLearningModel
+    @Binding var open: Bool
+
+    private var items: [PopoverAction] {
+        func item(_ id: String, _ title: String, _ symbol: String, hint: String? = nil) -> PopoverAction {
+            PopoverAction(id: id, title: title, hint: hint, symbol: symbol) { open = false; learning.onImport(id) }
+        }
+        var list: [PopoverAction] = []
+        if learning.detected["handy"] == true { list.append(item("handy", "Handy", "app.badge")) }
+        if learning.detected["wispr"] == true { list.append(item("wispr", "Wispr Flow", "app.badge")) }
+        list.append(item("csv", L("CSV-файл…", "CSV file…"), "tablecells"))
+        list.append(item("lines", L("Буфер обмена", "Clipboard"), "doc.on.clipboard",
+                         hint: L("По одному слову в строке", "One word per line")))
+        return list
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.Space.xs) {
-            GroupLabel(text: L("Перенести слова", "Import words"))
-            FlowLayout(spacing: DS.Space.xs) {
-                if learning.detected["handy"] == true {
-                    Button(L("Из Handy", "From Handy")) { learning.onImport("handy") }.buttonStyle(.mostikSecondary)
-                }
-                if learning.detected["wispr"] == true {
-                    Button(L("Из Wispr Flow", "From Wispr Flow")) { learning.onImport("wispr") }.buttonStyle(.mostikSecondary)
-                }
-                Button(L("Из CSV-файла…", "From CSV file…")) { learning.onImport("csv") }.buttonStyle(.mostikSecondary)
-                Button(L("Из буфера, построчно", "From clipboard, line by line")) { learning.onImport("lines") }
-                    .buttonStyle(.mostikSecondary)
+        Button { open = true } label: {
+            HStack(spacing: 6) {
+                Text(L("Перенести из…", "Import from…"))
+                Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Palette.inkSecondary)
+                    .accessibilityHidden(true)
             }
-            .disabled(learning.importBusy)
-            if let error = learning.importError {
-                Text(error).font(TType.callout).foregroundStyle(Palette.record)
-            }
-            if let preview = learning.importPreview { previewCard(preview) }
         }
+        .buttonStyle(.mostikSecondary)
+        .fixedSize()
+        .disabled(learning.importBusy)
+        .help(L("Перенести слова из другой программы или файла", "Bring your words from another app or a file"))
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            PopoverActionList(items: items).frame(width: 240)
+        }
+    }
+}
+
+/// Что нашлось при переносе или почему не вышло — сразу под заголовком, рядом с кнопкой.
+struct GlossaryImportResult: View {
+    @ObservedObject var learning: GlossaryLearningModel
+
+    @ViewBuilder var body: some View {
+        if let error = learning.importError {
+            Text(error).font(TType.callout).foregroundStyle(Palette.record)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if let preview = learning.importPreview { previewCard(preview) }
     }
 
     private func sourceName(_ source: String) -> String {

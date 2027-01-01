@@ -93,6 +93,13 @@ func runCancelledDictationTests() {
     do {
         let entry = HistoryEntry(id: "e", text: "черновик", insertedText: "", outcome: HistoryEntry.cancelledOutcome, verifier: "off")
         check(entry.isCancelled, "отменена")
+        var missed = HistoryEntry(id: "missed", text: "текст")
+        check(!missed.notDelivered, "вставленная — без пометки «не вставлено»")
+        missed.pasteCheck = PasteCheck.notInserted.rawValue
+        check(missed.notDelivered, "проверка не нашла текст в поле — «не вставлено»")
+        missed.outcome = HistoryEntry.cancelledOutcome
+        check(!missed.notDelivered, "у отменённой одна пометка: «отменена»")
+        check(HistoryEntry(id: "failed", text: "текст", outcome: "failed").notDelivered, "сорвавшаяся — «не вставлено»")
         equal(entry.deliverableText, "черновик", "вставляется текст записи")
         let back = entry.restoredFromCancel()
         equal(back.outcome, HistoryEntry.restoredOutcome, "вернули в историю")

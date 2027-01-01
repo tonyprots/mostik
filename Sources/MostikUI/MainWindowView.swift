@@ -75,7 +75,7 @@ public struct MainWindowView: View {
     }
 
     /// Приложение меню-бара живёт без строки меню, поэтому привычные сочетания окна
-    /// заданы здесь: ⌘, — вкладка Настроек, ⌘1…⌘3 — вкладки, ⌘W — закрыть окно.
+    /// заданы здесь: ⌘, — вкладка Настроек, ⌘1…⌘3 — вкладки, ⌘K — вопрос по встречам, ⌘W — закрыть окно.
     private var keyboardShortcuts: some View {
         let tabs: [(AppModel.Tab, KeyEquivalent)] = [(.dictation, "1"), (.meetings, "2"), (.glossary, "3")]
         return ZStack {
@@ -91,6 +91,9 @@ public struct MainWindowView: View {
                 else { NSApp.keyWindow?.performClose(nil) }
             }
                 .keyboardShortcut("w", modifiers: .command)
+            // Поле вопроса стоит во «Встречах»; сочетание открывает то же окно с любой вкладки.
+            Button("") { model.lookupScope = model.lookupScope == nil ? .archive : nil }
+                .keyboardShortcut("k", modifiers: .command)
         }
         .buttonStyle(.plain)
         .opacity(0)
@@ -106,16 +109,6 @@ public struct MainWindowView: View {
             (.settings, L("Настройки", "Settings")),
         ], selection: $model.selectedTab)
         .frame(maxWidth: .infinity)
-        .overlay(alignment: .trailing) {
-            Button { model.lookupScope = model.lookupScope == nil ? .archive : nil } label: {
-                Image(systemName: "text.bubble")
-            }
-            .buttonStyle(.mostik(.secondary, compact: true))
-            .keyboardShortcut("k", modifiers: .command)
-            .accessibilityLabel(L("Спросить про встречи", "Ask about your meetings"))
-            .help(L("Спросить про встречи (⌘K)", "Ask about your meetings (⌘K)"))
-            .padding(.trailing, DS.Space.m)
-        }
         .padding(.vertical, DS.Space.s)
     }
 }
@@ -249,6 +242,12 @@ struct HistoryRow: View {
                 if entry.isCancelled {
                     // Решение 6: отменённая диктовка видна в истории, пока её можно вернуть.
                     DoubtChip(text: L("отменена", "cancelled"), tone: Palette.inkSecondary)
+                }
+                if entry.notDelivered {
+                    DoubtChip(text: L("не вставлено", "not inserted"), tone: Palette.doubtStrong)
+                        .accessibilityLabel(L("не вставлено", "not inserted"))
+                        .help(L("Текст не попал в поле. Он здесь, его можно вставить или скопировать",
+                                "The text didn’t reach the field. It is here: paste or copy it"))
                 }
                 if !entry.doubts.isEmpty {
                     DoubtChip(text: L("\(entry.doubts.count) под вопросом", "\(entry.doubts.count) unsure"),

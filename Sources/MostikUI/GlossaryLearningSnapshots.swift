@@ -35,12 +35,12 @@ extension Snapshots {
                 source: "wispr", total: 14, duplicates: 3, newCount: 11,
                 items: [.init(canonical: "Kubernetes", heard: L("кубернетис", "cooper netties")), .init(canonical: "Telemost"),
                         .init(canonical: "Postgres", heard: L("постгрес", "post grace")), .init(canonical: "Kafka")])
-            write(MainWindowView(model: model, entry: nil, source: "personal:" + L("Личный словарь", "Personal glossary")),
+            write(MainWindowView(model: model, entry: nil, source: "personal"),
                   "main-glossary-learning" + suffix(dark), dir, width: 1080, height: 1020, dark: dark)
             // «Своё…»: предложенное написание неверно, человек вводит правильное.
             if !dark {
                 model.glossaryLearning.editingSuggestionID = model.glossaryLearning.suggestions[1].id
-                write(MainWindowView(model: model, entry: nil, source: "personal:" + L("Личный словарь", "Personal glossary")),
+                write(MainWindowView(model: model, entry: nil, source: "personal"),
                       "main-glossary-learning-custom", dir, width: 1080, height: 1020)
             }
         }
