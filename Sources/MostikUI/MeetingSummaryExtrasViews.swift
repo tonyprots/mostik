@@ -9,10 +9,12 @@ import MostikCore
 
 struct MeetingSummaryBody: View {
     let result: MeetingAIResult
+    /// Строки задач рисует `MeetingAISection`: у них правка и меню.
+    var tasks: AnyView? = nil
     let refChips: ([Int]) -> AnyView
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DS.Space.m) {
+        VStack(alignment: .leading, spacing: DS.Space.l) {
             if !result.overview.isEmpty {
                 Text(result.overview)
                     .font(TType.reading)
@@ -22,23 +24,32 @@ struct MeetingSummaryBody: View {
             }
             if result.isProtocol {
                 protocolView
+                if let tasks { tasks }
             } else {
-                ForEach(Array(result.groupedPoints.enumerated()), id: \.offset) { _, group in
-                    VStack(alignment: .leading, spacing: DS.Space.xs) {
-                        if let title = group.title {
-                            Text(title)
-                                .font(TType.bodyStrong)
-                                .foregroundStyle(Palette.ink)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        ForEach(Array(group.points.enumerated()), id: \.offset) { _, point in pointRow(point) }
-                    }
-                }
+                // Сначала договорённости: что делать и что решили, потом о чём говорили.
+                if let tasks { tasks }
                 if !result.decisions.isEmpty {
                     VStack(alignment: .leading, spacing: DS.Space.xs) {
-                        GroupLabel(text: L("Решения", "Decisions"))
+                        MeetingBlockTitle(L("Решения", "Decisions"))
                         ForEach(Array(result.decisions.enumerated()), id: \.offset) { _, point in
-                            pointRow(point, symbol: "checkmark.seal")
+                            pointRow(point, symbol: "checkmark")
+                        }
+                    }
+                }
+                let groups = result.groupedPoints
+                if !groups.isEmpty {
+                    VStack(alignment: .leading, spacing: DS.Space.s) {
+                        MeetingBlockTitle(L("О чём говорили", "What was discussed"))
+                        ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+                            VStack(alignment: .leading, spacing: DS.Space.xs) {
+                                if let title = group.title {
+                                    Text(title)
+                                        .font(TType.bodyStrong)
+                                        .foregroundStyle(Palette.ink)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                ForEach(Array(group.points.enumerated()), id: \.offset) { _, point in pointRow(point) }
+                            }
                         }
                     }
                 }
@@ -147,10 +158,10 @@ struct MeetingSummaryWarning: View {
     }
 }
 
-// MARK: - Вид сводки: одно меню в строке разделов (R3a)
+// MARK: - Вид сводки: одно меню под сводкой (R3a)
 
 /// «Вид сводки ▾»: подробно или кратко, другие виды (протокол, для руководителя, только решения, свои),
-/// «Своя…» и шаблон пересказа — одним системным меню вместо четырёх рядов переключателей.
+/// «Своя…» и шаблон пересказа — одним списком вместо четырёх рядов переключателей.
 /// Что ещё не сделано, помечено «…»: выбор запускает модель через то же согласие.
 struct MeetingSummaryViewMenu: View {
     @ObservedObject var ai: MeetingAIModel
@@ -159,37 +170,22 @@ struct MeetingSummaryViewMenu: View {
     /// Переключить «Подробно / Кратко» основной сводки (недостающий режим строится сразу).
     let switchMode: (MeetingAIMode) -> Void
     let start: (_ action: @escaping () -> Void) -> Void
-    @Environment(\.mostikSnapshot) private var snapshot
 
     private var file: MeetingAIFile? { ai.files[meeting] }
     private var shown: String { ai.shownView(for: meeting) }
 
     var body: some View {
-        Group {
-            if snapshot {
-                // `ImageRenderer` системное меню не рисует — в снимке его кнопка.
-                label
-            } else {
-                Menu { items } label: { label }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-            }
-        }
-        .help(L("Вид сводки: подробно, кратко, протокол, для руководителя или свой",
-                "Summary view: detailed, brief, minutes, for the boss or your own"))
-        .accessibilityLabel(L("Вид сводки: ", "Summary view: ") + currentName)
+        ActionList(help: L("Вид сводки: ", "Summary view: ") + currentName) { items } label: { _ in label }
+            .buttonStyle(.plain)
+            .fixedSize()
     }
 
     // MARK: кнопка меню
 
     private var label: some View {
         HStack(spacing: 6) {
-            Text(L("Вид сводки", "Summary view"))
-                .foregroundStyle(Palette.inkSecondary)
             Text(currentName)
-                .fontWeight(.semibold)
-                .foregroundStyle(Palette.ink)
+                .foregroundStyle(Palette.accent)
             if working(shown) {
                 Image(systemName: "hourglass").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.inkSecondary)
             }
@@ -197,12 +193,9 @@ struct MeetingSummaryViewMenu: View {
                 .font(.system(size: 9, weight: .semibold))
                 .foregroundStyle(Palette.inkSecondary)
         }
-        .font(TType.callout)
+        .font(TType.bodyStrong)
         .lineLimit(1)
-        .padding(.horizontal, 10)
-        .frame(minHeight: 24)
-        .background(Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous).strokeBorder(Palette.edgeStrong))
+        .padding(.horizontal, DS.Space.xs)
         .frame(minHeight: DS.hit)
         .contentShape(Rectangle())
     }
@@ -217,26 +210,36 @@ struct MeetingSummaryViewMenu: View {
     // MARK: пункты
 
     @ViewBuilder private var items: some View {
-        Section(L("Основная сводка", "Main summary")) {
-            Toggle(L("Подробно", "Detailed"), isOn: modeBinding(.detailed))
-            Toggle(L("Кратко", "Brief"), isOn: modeBinding(.brief))
-        }
-        Section(L("Другие виды — основная сводка не меняется", "Other views — the main summary stays")) {
+        MoreSection(L("Основная сводка", "Main summary"))
+        modeChoice(L("Подробно", "Detailed"), .detailed)
+        modeChoice(L("Кратко", "Brief"), .brief)
+        Divider()
+        MoreSection(L("Другие виды — основная сводка не меняется", "Other views — the main summary stays"))
+        scrolled(extraViews.count) {
             ForEach(extraViews, id: \.0) { key, name in
-                Toggle(itemTitle(key, name), isOn: viewBinding(key))
+                MoreItem(itemTitle(key, String(name.prefix(48))), nil, checked: shown == key) { choose(key) }
             }
-            Button(L("Своя…", "Custom…")) { ai.customFor = meeting }
         }
+        MoreItem(L("Своя…", "Custom…"), nil) { ai.customFor = meeting }
         if !regularTemplates.isEmpty {
-            Section(L("Шаблон сводки — прежний сохранится в папке встречи", "Summary template — the old one stays in the meeting folder")) {
-                Toggle(L("Сам по событию", "From the event") + (autoTemplate ? " · " + usedTemplateName : ""),
-                       isOn: templateBinding(nil))
+            Divider()
+            MoreSection(L("Шаблон сводки — прежний сохранится в папке встречи", "Summary template — the old one stays in the meeting folder"))
+            templateChoice(L("Сам по событию", "From the event") + (autoTemplate ? " · " + usedTemplateName : ""), nil)
+            scrolled(regularTemplates.count) {
                 ForEach(regularTemplates) { template in
-                    Toggle(template.title(russian: L10n.isRussian) + (template.source == "user" ? L(" · мой", " · mine") : ""),
-                           isOn: templateBinding(template.id))
+                    templateChoice(template.title(russian: L10n.isRussian) + (template.source == "user" ? L(" · мой", " · mine") : ""), template.id)
                 }
-                Button(L("Свои шаблоны…", "My templates…")) { ai.onOpenTemplatesFolder() }
             }
+            MoreItem(L("Свои шаблоны…", "My templates…"), nil) { ai.onOpenTemplatesFolder() }
+        }
+    }
+
+    /// Своих видов и шаблонов бывает много: длинная часть списка прокручивается, а не уходит за экран.
+    @ViewBuilder private func scrolled<Rows: View>(_ count: Int, @ViewBuilder rows: () -> Rows) -> some View {
+        if count > 8 {
+            ScrollView { VStack(alignment: .leading, spacing: 2) { rows() } }.frame(height: 8.5 * (DS.hit + 2))
+        } else {
+            rows()
         }
     }
 
@@ -246,28 +249,25 @@ struct MeetingSummaryViewMenu: View {
         return file?.variants[key] != nil ? name : name + "…"
     }
 
-    private func modeBinding(_ value: MeetingAIMode) -> Binding<Bool> {
-        Binding(get: { shown == MeetingAIVariant.main && mode == value },
-                set: { _ in
-                    ai.view[meeting] = MeetingAIVariant.main
-                    if mode != value { switchMode(value) }
-                })
+    private func modeChoice(_ title: String, _ value: MeetingAIMode) -> some View {
+        MoreItem(title, nil, checked: shown == MeetingAIVariant.main && mode == value) {
+            ai.view[meeting] = MeetingAIVariant.main
+            if mode != value { switchMode(value) }
+        }
     }
 
-    private func viewBinding(_ key: String) -> Binding<Bool> {
-        Binding(get: { shown == key },
-                set: { _ in
-                    if file?.variants[key] != nil || working(key) {
-                        ai.view[meeting] = key
-                    } else {
-                        start { ai.onRunVariant(meeting, key, nil) }
-                    }
-                })
+    private func choose(_ key: String) {
+        if file?.variants[key] != nil || working(key) {
+            ai.view[meeting] = key
+        } else {
+            start { ai.onRunVariant(meeting, key, nil) }
+        }
     }
 
-    private func templateBinding(_ id: String?) -> Binding<Bool> {
-        Binding(get: { id == nil ? autoTemplate : (!autoTemplate && usedTemplate == id) },
-                set: { _ in start { ai.onChooseTemplate(meeting, id) } })
+    private func templateChoice(_ title: String, _ id: String?) -> some View {
+        MoreItem(title, nil, checked: id == nil ? autoTemplate : (!autoTemplate && usedTemplate == id)) {
+            start { ai.onChooseTemplate(meeting, id) }
+        }
     }
 
     private func working(_ key: String) -> Bool {
@@ -306,7 +306,7 @@ struct MeetingSummaryViewMenu: View {
     }
 }
 
-/// «Своя…»: сводка по описанию словами; появляется под строкой разделов, пока открыта.
+/// «Своя…»: сводка по описанию словами; появляется над меню вида, пока открыта.
 struct MeetingSummaryCustomField: View {
     @ObservedObject var ai: MeetingAIModel
     let meeting: String
@@ -332,117 +332,6 @@ struct MeetingSummaryCustomField: View {
         custom = ""
         ai.customFor = nil
         start { ai.onRunVariant(meeting, "custom", text) }
-    }
-}
-
-// MARK: - Свои записи и картинки (W23)
-
-struct MeetingInputsStrip: View {
-    @ObservedObject var model: AppModel
-    @ObservedObject var ai: MeetingAIModel
-    let meeting: String
-    let used: MeetingAIInputs?
-
-    private var info: MeetingAIModel.MeetingInputsInfo { ai.inputs[meeting] ?? .init(notesChars: 0, images: []) }
-
-    /// Учитывать нечего (R3a): ни записей, ни картинок, ни повестки — переключатель неактивен.
-    private var empty: Bool { info.notesChars == 0 && info.images.isEmpty && (used?.agenda ?? 0) == 0 }
-
-    private var label: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(L("Учитывать мои заметки и картинки", "Use my notes and images"))
-                .font(TType.body).foregroundStyle(empty ? Palette.inkSecondary : Palette.ink)
-            Text(summaryLine)
-                .font(TType.callout).foregroundStyle(Palette.inkSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DS.Space.xs) {
-            if empty {
-                // Выключатель погашен и не нажимается, пока материалов нет; включённая настройка не теряется.
-                HStack(spacing: DS.Space.s) {
-                    label
-                    Spacer(minLength: DS.Space.s)
-                    Capsule(style: .continuous)
-                        .fill(Palette.edgeStrong.opacity(0.55))
-                        .frame(width: 32, height: 18)
-                        .overlay(alignment: .leading) {
-                            Circle().fill(Palette.surface).frame(width: 14, height: 14).padding(2)
-                        }
-                }
-                .frame(minHeight: DS.hit)
-                .accessibilityRepresentation {
-                    Toggle(isOn: .constant(false)) { label }.disabled(true)
-                }
-            } else {
-                Toggle(isOn: Binding(get: { model.settings.meetingNotes.useMyNotes }, set: { ai.onUseNotes($0) })) { label }
-                    .toggleStyle(MostikToggleStyle())
-            }
-            HStack(spacing: DS.Space.xs) {
-                Button { ai.onOpenNotes(meeting) } label: {
-                    Label(L("Мои заметки", "My notes"), systemImage: "square.and.pencil")
-                }
-                .buttonStyle(.mostik(.quiet, compact: true))
-                Button { ai.onAddImages(meeting) } label: {
-                    Label(L("Добавить картинку…", "Add image…"), systemImage: "photo.badge.plus")
-                }
-                .buttonStyle(.mostik(.quiet, compact: true))
-                .help(L("Скриншот слайда или доски: текст распознаётся на этом Mac, в модель уходят подпись и этот текст.",
-                        "A slide or whiteboard shot: its text is read on this Mac; the model gets the caption and that text."))
-            }
-        }
-    }
-
-    private var summaryLine: String {
-        var parts: [String] = []
-        if info.notesChars > 0 { parts.append(L("заметки — \(info.notesChars) зн.", "notes — \(info.notesChars) chars")) }
-        if !info.images.isEmpty {
-            parts.append(L10n.plural(info.images.count, ru: "картинка", "картинки", "картинок", en: "image", "images"))
-        }
-        var line = parts.isEmpty ? L("Станет доступно, когда у встречи появятся повестка, ваши записи или скриншоты: они пойдут в сводку отдельно от расшифровки.",
-                                     "Available once the meeting has an agenda, your notes or screenshots: they go in separately from the transcript.")
-                                 : L("Во встрече: ", "In this meeting: ") + parts.joined(separator: ", ")
-        if let used, used.used, used.notesChars + used.images + used.agenda > 0 {
-            line += L(". В текущей сводке учтены.", ". Used in this summary.")
-        }
-        return line
-    }
-}
-
-// MARK: - После встречи: рецепты и следующие шаги
-
-struct MeetingAfterActions: View {
-    @ObservedObject var ai: MeetingAIModel
-    @ObservedObject var extras: MeetingExtrasModel
-    let meeting: String
-    let sensitive: Bool
-    let start: (_ action: @escaping () -> Void) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DS.Space.xs) {
-            GroupLabel(text: L("После встречи", "After the meeting"))
-            if sensitive {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: "lock").font(.system(size: 11, weight: .medium))
-                    Text(L("Письмо, задачи и событие по встрече недоступны: она только для этого Mac.",
-                           "Email, tasks and event are unavailable: this meeting is for this Mac only."))
-                        .font(TType.callout).fixedSize(horizontal: false, vertical: true)
-                }
-                .foregroundStyle(Palette.inkSecondary)
-                MeetingUnlockButton(extras: extras, meeting: meeting)
-            } else {
-                FlowLayout(spacing: DS.Space.xs) {
-                    Button { ai.onOpenNextSteps(meeting) } label: {
-                        Label(L("Следующие шаги…", "Next steps…"), systemImage: "arrow.turn.down.right")
-                    }
-                    .buttonStyle(.mostik(.secondary, compact: true))
-                    .help(L("Письмо, задачи и событие черновиками: ничего не отправляется само",
-                            "Email, tasks and an event as drafts: nothing is sent on its own"))
-                }
-            }
-        }
     }
 }
 

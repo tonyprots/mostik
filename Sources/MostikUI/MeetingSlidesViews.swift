@@ -19,11 +19,14 @@ struct MeetingSlidesStrip: View {
     @ObservedObject var assist: MeetingAssistModel
     @ObservedObject var live: MeetingLiveModel
     let meeting: AppModel.MeetingItem
+    /// В «Итоге» лента — свой блок с заголовком, над расшифровкой — строка при ней.
+    let titled: Bool
     /// Слайд, который был на экране в звучащую секунду записи.
     @State private var current: URL?
     @Environment(\.mostikSnapshot) private var snapshot
 
-    init(model: AppModel, meeting: AppModel.MeetingItem) {
+    init(model: AppModel, meeting: AppModel.MeetingItem, titled: Bool = false) {
+        self.titled = titled
         self.model = model
         self.assist = model.meetingAssist
         self.live = model.meetingLive
@@ -35,7 +38,12 @@ struct MeetingSlidesStrip: View {
         if let first = slides.first {
             VStack(alignment: .leading, spacing: DS.Space.xs) {
                 HStack(alignment: .firstTextBaseline, spacing: DS.Space.xs) {
-                    GroupLabel(text: Self.count(slides.count))
+                    if titled {
+                        MeetingBlockTitle(L("Слайды", "Slides"))
+                        Spacer(minLength: 0)
+                    } else {
+                        GroupLabel(text: Self.count(slides.count))
+                    }
                     Button { model.onRevealInFinder(first.url) } label: {
                         Label(L("Папка слайдов", "Slides folder"), systemImage: "folder")
                     }
@@ -62,7 +70,8 @@ struct MeetingSlidesStrip: View {
                 LazyHStack(alignment: .top, spacing: DS.Space.s) { thumbs(slides) }
                     .padding(.bottom, DS.Space.xs)
             }
-            .frame(height: MeetingSlideThumb.height + DS.Space.xs)
+            // С мышью полоса прокрутки видна всегда и занимает место: без запаса она закрывала время под слайдами.
+            .frame(height: MeetingSlideThumb.height + DS.Space.xs + (NSScroller.preferredScrollerStyle == .legacy ? 16 : 0))
             // Позиция приходит десять раз в секунду; лента перерисовывается, только когда сменился слайд.
             .onReceive(live.playerClock.$position) { position in
                 let playing = live.player?.meeting == meeting.id && (position > 0 || live.isPlaying(meeting.id))

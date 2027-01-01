@@ -2,9 +2,10 @@ import Foundation
 import SwiftUI
 import MostikCore
 
-/// Разделы окна готовой встречи (П9-B): сводка сразу под заголовком, задачи, расшифровка.
+/// Разделы окна готовой встречи со сводкой: итог (сводка, задачи, решения, слайды, заметки) и расшифровка.
+/// Без сводки разделов нет: плашка «почему» и сразу расшифровка.
 public enum MeetingSection: String, Hashable, Sendable, CaseIterable {
-    case summary, tasks, transcript
+    case summary, transcript
 }
 
 /// Заметки, сводка и задачи встреч (M5–M7). Наполняет `MeetingAIController`, рисуют `MeetingAIViews`.
@@ -148,6 +149,12 @@ public final class MeetingAIModel: ObservableObject {
     private var nonce = 0
 
     public init() {}
+
+    /// Есть что показать в «Итоге»: хотя бы одна удавшаяся сводка или её дополнительный вид.
+    public func hasSummary(_ meeting: String) -> Bool {
+        guard let file = files[meeting] else { return false }
+        return !file.variants.isEmpty || file.results.values.contains { $0.status != .failed }
+    }
 
     public func mode(for meeting: String) -> MeetingAIMode {
         modes[meeting] ?? files[meeting]?.lastMode ?? .detailed

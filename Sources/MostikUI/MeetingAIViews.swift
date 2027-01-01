@@ -7,24 +7,18 @@ import MostikCore
 // MARK: - Секция в карточке встречи
 
 struct MeetingAISection: View {
-    /// Что рисовать (П9-B): сводку с заметками, задачи (свой раздел окна) или органы управления
-    /// для строки разделов (R3a): у сводки — меню «Вид сводки ▾» и «Пересобрать», у задач — только «Пересобрать».
-    enum Part { case summary, tasks, controls, taskControls }
-
     @ObservedObject var model: AppModel
     @ObservedObject var ai: MeetingAIModel
     let meeting: AppModel.MeetingItem
-    var part: Part = .summary
     @State private var editing: Int? = nil
     @State private var draft = ""
     @State private var editingTask: Int? = nil
     @State private var taskDraft = ""
 
-    init(model: AppModel, meeting: AppModel.MeetingItem, part: Part = .summary) {
+    init(model: AppModel, meeting: AppModel.MeetingItem) {
         self.model = model
         self.ai = model.meetingAI
         self.meeting = meeting
-        self.part = part
     }
 
     private var id: String { meeting.id }
@@ -50,49 +44,66 @@ struct MeetingAISection: View {
         (model.meetingTranscripts[id] ?? []).filter { !$0.isMark }.map(\.start)
     }
 
-    // Без внешней рамки (П9-B): раздел окна — сам по себе поверхность, карточка в карточке не нужна.
+    /// Сводка есть — итог встречи, под ним откуда он и чем пересобрать. Сводки нет — плашка: почему и что нажать.
     @ViewBuilder var body: some View {
-        switch part {
-        case .controls:
-            controls
-        case .taskControls:
-            HStack(spacing: DS.Space.xs) {
-                if let result, !result.tasks.isEmpty {
-                    if model.meetingExtras.sensitive.contains(id) {
-                        MeetingUnlockButton(extras: model.meetingExtras, meeting: id)
-                    } else {
-                        sendTasksButton
-                    }
-                }
-                rebuildButton
-            }
-        case .tasks:
-            tasksContent
-        case .summary:
-            VStack(alignment: .leading, spacing: DS.Space.m) {
-                // «Своя…» из меню «Вид сводки»: поле описания над сводкой.
-                if ai.customFor == id { MeetingSummaryCustomField(ai: ai, meeting: id, start: guarded) }
+        if ai.hasSummary(id) {
+            VStack(alignment: .leading, spacing: DS.Space.l) {
                 if shown == MeetingAIVariant.main { content } else { variantContent }
+                // Слайды и заметки — часть встречи, а не вида сводки: в протоколе, при сборке и после ошибки они на месте.
+                if !showsMainResult {
+                    MeetingSlidesStrip(model: model, meeting: meeting, titled: true)
+                    MeetingNotesBlock(notebooks: model.meetingNotebooks, folder: meeting.folder, count: 0) { EmptyView() }
+                }
+                VStack(alignment: .leading, spacing: DS.Space.xs) {
+                    Hairline()
+                    MeetingMetricsSlot(extras: model.meetingExtras, meeting: id)
+                    // «Своя…» из меню вида: поле описания рядом с меню.
+                    if ai.customFor == id { MeetingSummaryCustomField(ai: ai, meeting: id, start: guarded) }
+                    controls
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            content
+                .padding(DS.Space.m)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Palette.selection, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
         }
     }
 
-    // MARK: переключатель режима
+    // MARK: низ итога: кто написал сводку, её вид и «Пересобрать»
 
-    /// R3a: «Подробно/Кратко», другие виды, «Своя…» и шаблон — одно меню; рядом «Пересобрать».
     private var controls: some View {
-        HStack(alignment: .center, spacing: DS.Space.xs) {
-            if hasAnyResult || !(ai.files[id]?.variants.isEmpty ?? true) {
-                MeetingSummaryViewMenu(ai: ai, meeting: id, mode: mode, switchMode: switchMode, start: guarded)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: DS.Space.xs) {
+                author
+                Spacer(minLength: DS.Space.s)
+                viewControls
             }
+            VStack(alignment: .leading, spacing: DS.Space.xxs) {
+                author
+                viewControls
+            }
+        }
+    }
+
+    @ViewBuilder private var author: some View {
+        if let result = shown == MeetingAIVariant.main ? result : ai.files[id]?.variants[shown], result.status != .failed {
+            footer(result)
+        }
+    }
+
+    private var viewControls: some View {
+        HStack(spacing: DS.Space.xs) {
+            MeetingSummaryViewMenu(ai: ai, meeting: id, mode: mode, switchMode: switchMode, start: guarded)
             rebuildButton
         }
+        .fixedSize()
     }
 
-    /// «Пересобрать» основную сводку; у дополнительного вида своя кнопка — под ним.
+    /// «Пересобрать» показанную сводку: основную или дополнительный вид.
     @ViewBuilder private var rebuildButton: some View {
-        if hasAnyResult && shown == MeetingAIVariant.main {
+        if shown == MeetingAIVariant.main {
             Button { run(mode) } label: {
                 Label(L("Пересобрать", "Rebuild"), systemImage: "arrow.clockwise")
             }
@@ -100,19 +111,21 @@ struct MeetingAISection: View {
             .disabled(isWorking)
             .help(L("Заново сделать сводку, заметки и задачи в этом режиме",
                     "Redo the summary, notes and tasks in this mode"))
+        } else if ai.variantPhase(id, shown) == .idle, let result = ai.files[id]?.variants[shown] {
+            let key = shown
+            Button { guarded { ai.onRunVariant(id, MeetingAIVariant.isCustom(key) ? "custom" : key, result.instruction) } } label: {
+                Label(L("Пересобрать", "Rebuild"), systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(.mostik(.quiet, compact: true))
+            .help(L("Прежний вариант сохранится в history/", "The previous one is kept in history/"))
         }
     }
 
-    /// Раздел «Задачи»: из основной сводки; пока её нет — то же состояние, что в «Сводке».
-    @ViewBuilder private var tasksContent: some View {
-        if case .idle = phase, let result, result.status != .failed {
-            tasks(result, place: .mode(mode), label: false)
-        } else {
-            content
-        }
+    /// На экране основная сводка: слайды и заметки уже внутри неё (`resultView`).
+    private var showsMainResult: Bool {
+        guard shown == MeetingAIVariant.main, phase == .idle, let result else { return false }
+        return result.status != .failed
     }
-
-    private var hasAnyResult: Bool { !(ai.files[id]?.results.isEmpty ?? true) }
 
     private var isWorking: Bool {
         switch phase {
@@ -144,7 +157,7 @@ struct MeetingAISection: View {
 
     private func working(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: DS.Space.xs) {
-            Text(text).font(TType.bodyStrong).foregroundStyle(Palette.ink)
+            Text(text).font(TType.headline).foregroundStyle(Palette.ink)
             IndeterminateBar()
             Text(L("Расшифровка уже готова и не меняется. Диктовка в это время работает как обычно.",
                    "The transcript is ready and stays as is. Dictation keeps working meanwhile."))
@@ -158,8 +171,8 @@ struct MeetingAISection: View {
         VStack(alignment: .leading, spacing: DS.Space.xs) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "exclamationmark.circle").font(.system(size: 12, weight: .medium))
-                Text(L("Не удалось сделать заметки и сводку", "Couldn’t write the notes and summary"))
-                    .font(TType.bodyStrong)
+                Text(L("Сводка не получилась", "The summary didn’t work out"))
+                    .font(TType.headline)
             }
             .foregroundStyle(Palette.record)
             Text(L("Расшифровка на месте, её это не задело.", "The transcript is intact.")
@@ -168,9 +181,13 @@ struct MeetingAISection: View {
                 .foregroundStyle(Palette.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .lineLimit(4)
-            Button { run(mode) } label: { Label(L("Повторить", "Try again"), systemImage: "arrow.clockwise") }
-                .buttonStyle(.mostikSecondary)
-                .padding(.top, DS.Space.xxs)
+            HStack(spacing: DS.Space.xs) {
+                Button { run(mode) } label: { Label(L("Повторить", "Try again"), systemImage: "arrow.clockwise") }
+                    .buttonStyle(.mostikSecondary)
+                Button(L("Выбрать другую модель", "Choose another model")) { model.openSettings(.chooseMeetingModel) }
+                    .buttonStyle(.mostik(.quiet))
+            }
+            .padding(.top, DS.Space.xxs)
         }
     }
 
@@ -187,17 +204,16 @@ struct MeetingAISection: View {
                     .font(TType.callout)
                     .foregroundStyle(Palette.doubt)
             }
-            if !result.overview.isEmpty || !result.points.isEmpty || !result.agenda.isEmpty { summary(result) }
-            if !result.notes.isEmpty { notes(result) }
-            MeetingInputsStrip(model: model, ai: ai, meeting: id, used: result.inputs)
-            MeetingAfterActions(ai: ai, extras: model.meetingExtras, meeting: id, sensitive: sensitive, start: guarded)
-            footer(result)
+            summary(result, place: .mode(mode))
+            MeetingSlidesStrip(model: model, meeting: meeting, titled: true)
+            MeetingNotesBlock(notebooks: model.meetingNotebooks, folder: meeting.folder, count: result.notes.count) { notes(result) }
         }
     }
 
-    /// Разделы по темам или людям (M17), решения, протокол (W8).
-    private func summary(_ result: MeetingAIResult) -> some View {
-        MeetingSummaryBody(result: result, refChips: { AnyView(refChips($0)) })
+    /// Задачи, решения, разделы по темам или людям (M17), протокол (W8).
+    private func summary(_ result: MeetingAIResult, place: MeetingAITaskPlace) -> some View {
+        MeetingSummaryBody(result: result, tasks: result.tasks.isEmpty ? nil : AnyView(tasks(result, place: place)),
+                           refChips: { AnyView(refChips($0)) })
     }
 
     /// Дополнительный вид сводки (W22): ход, ошибка или сам вид — основная не меняется.
@@ -225,17 +241,7 @@ struct MeetingAISection: View {
                     if let instruction = result.instruction {
                         MeetingSummaryTag(text: "«" + instruction + "»", symbol: "text.cursor")
                     }
-                    summary(result)
-                    if !result.tasks.isEmpty { tasks(result, place: .variant(key)) }
-                    HStack {
-                        footer(result)
-                        Spacer()
-                        Button { guarded { ai.onRunVariant(id, MeetingAIVariant.isCustom(key) ? "custom" : key, result.instruction) } } label: {
-                            Label(L("Пересобрать", "Rebuild"), systemImage: "arrow.clockwise")
-                        }
-                        .buttonStyle(.mostik(.quiet, compact: true))
-                        .help(L("Прежний вариант сохранится в history/", "The previous one is kept in history/"))
-                    }
+                    summary(result, place: .variant(key))
                 }
             } else {
                 Text(L("Этой сводки ещё нет.", "This summary doesn’t exist yet."))
@@ -246,12 +252,9 @@ struct MeetingAISection: View {
 
     private func notes(_ result: MeetingAIResult) -> some View {
         let marks = ai.marks[id] ?? []
-        return VStack(alignment: .leading, spacing: DS.Space.s) {
-            GroupLabel(text: L("Заметки по пометкам", "Notes from your marks"), trailing: Fmt.marks(result.notes.count))
-            ForEach(Array(result.notes.enumerated()), id: \.offset) { _, note in
-                noteRow(note, stale: !marks.isEmpty && MeetingAILink.isStale(note, marks: marks),
-                        current: marks.indices.contains(note.markIndex) ? marks[note.markIndex].text : nil)
-            }
+        return ForEach(Array(result.notes.enumerated()), id: \.offset) { _, note in
+            noteRow(note, stale: !marks.isEmpty && MeetingAILink.isStale(note, marks: marks),
+                    current: marks.indices.contains(note.markIndex) ? marks[note.markIndex].text : nil)
         }
     }
 
@@ -388,33 +391,13 @@ struct MeetingAISection: View {
         ai.onEditMark(id, note.markIndex, text)
     }
 
-    @ViewBuilder private func tasks(_ result: MeetingAIResult, place: MeetingAITaskPlace, label: Bool = true) -> some View {
-        VStack(alignment: .leading, spacing: DS.Space.m) {
-            if label {
-                GroupLabel(text: L("Задачи", "Tasks"), trailing: result.tasks.isEmpty ? nil : MeetingAICopy.tasks(result.tasks.count))
-            }
-            if result.tasks.isEmpty {
-                Text(L("Поручений и обещаний во встрече не нашлось.", "No assignments or promises found."))
-                    .font(TType.callout)
-                    .foregroundStyle(Palette.inkSecondary)
-            }
+    private func tasks(_ result: MeetingAIResult, place: MeetingAITaskPlace) -> some View {
+        VStack(alignment: .leading, spacing: DS.Space.s) {
+            MeetingBlockTitle(L("Задачи", "Tasks"))
             ForEach(Array(result.tasks.enumerated()), id: \.offset) { index, task in
                 taskRow(task, place: place, index: index)
             }
         }
-    }
-
-    /// «Отправить…» у раздела задач: вкладка «Задачи» в «Следующих шагах» — копия для трекера, `.md`, письмо.
-    private var sendTasksButton: some View {
-        Button {
-            ai.onOpenNextSteps(id)
-            ai.nextSteps?.tab = .tasks
-        } label: {
-            Label(L("Отправить…", "Send…"), systemImage: "paperplane")
-        }
-        .buttonStyle(.mostik(.quiet, compact: true))
-        .help(L("Задачи для трекера, файлом или письмом — черновиком, ничего не уходит само",
-                "Tasks for a tracker, as a file or by email — as a draft, nothing is sent on its own"))
     }
 
     private func taskRow(_ task: MeetingAITask, place: MeetingAITaskPlace, index: Int) -> some View {
@@ -514,14 +497,26 @@ struct MeetingAISection: View {
         RefColumn(model: model, ai: ai, meeting: id, refs: refs, starts: turnStarts)
     }
 
+    /// Кто написал сводку; точное имя модели, время и число частей — в подсказке.
     private func footer(_ result: MeetingAIResult) -> some View {
-        var parts = [result.backend == "mlx" ? L("Локальная модель", "Local model") : "Claude/Codex"]
-        if let model = result.model { parts[0] += " " + model }
+        var text: String
+        switch result.backend {
+        case "mlx": text = L("Сводку написала модель на этом Mac", "Written by the model on this Mac")
+        case "claude": text = L("Сводку написал Claude", "Written by Claude")
+        case "codex": text = L("Сводку написал Codex", "Written by Codex")
+        default: text = L("Сводку написал Claude/Codex", "Written by Claude/Codex")
+        }
+        if let used = result.inputs, used.used, used.notesChars + used.images + used.agenda > 0 {
+            text += L(" с учётом ваших материалов", " using your own materials")
+        }
+        var parts: [String] = []
+        if let model = result.model { parts.append(model) }
         if result.seconds > 0 { parts.append(String(format: L("%.0f с", "%.0f s"), result.seconds)) }
         if result.chunks > 1 { parts.append(MeetingAICopy.parts(result.chunks)) }
-        return Text(parts.joined(separator: "  ·  "))
-            .font(TType.figure(11, .regular))
-            .foregroundStyle(Palette.inkTertiary)
+        return Text(text)
+            .font(TType.callout)
+            .foregroundStyle(Palette.inkSecondary)
+            .help(parts.joined(separator: "  ·  "))
     }
 
     // MARK: действия
@@ -582,6 +577,7 @@ private struct MeetingAIEmpty: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.s) {
+            Text(L("Сводки пока нет", "No summary yet")).font(TType.headline).foregroundStyle(Palette.ink)
             switch gate {
             case .noBackend: noModel
             case .sensitiveCloud, .nothingLeaves:
@@ -640,8 +636,13 @@ private struct MeetingAIEmpty: View {
                 }
                 .buttonStyle(.mostikPrimary)
             }
-            Button(L("Выбрать модель", "Choose a model")) { model.openSettings(.chooseMeetingModel) }
-                .buttonStyle(.mostikSecondary)
+            if llm == nil {
+                Button(L("Выбрать модель", "Choose a model")) { model.openSettings(.chooseMeetingModel) }
+                    .buttonStyle(.mostikPrimary)
+            } else {
+                Button(L("Выбрать другую модель", "Choose another model")) { model.openSettings(.chooseMeetingModel) }
+                    .buttonStyle(.mostik(.quiet))
+            }
         }
         if llm != nil, let gb = MemoryProfile.lowGigabytes() {
             Text(L("На Mac с \(gb) ГБ памяти модели тесно: пока она пишет сводку, Mac может тормозить.",
@@ -656,13 +657,14 @@ private struct MeetingAIEmpty: View {
     private func reason(_ text: String) -> some View {
         Text(text)
             .font(TType.body)
-            .foregroundStyle(Palette.ink)
+            .foregroundStyle(Palette.inkSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 
     /// «Скачать модель · 3,6 ГБ», а во время загрузки — сколько уже скачано.
     @ViewBuilder private func download(_ row: ModelRow) -> some View {
         if models.scheduled(row.key) {
+            if let p = models.progress[row.key], p.total > 0 { ProgressBar(value: Double(p.done) / Double(p.total)) }
             Text(progressText(row))
                 .font(TType.callout.monospacedDigit())
                 .foregroundStyle(Palette.inkSecondary)
@@ -900,8 +902,8 @@ enum MeetingAICopy {
     }
 
     static var noModel: String {
-        L("Встреча расшифрована, но сводки нет: для встреч не выбрана языковая модель.",
-          "The meeting is transcribed, but there is no summary: no language model is chosen for meetings.")
+        L("Для встреч не выбрана языковая модель.",
+          "No language model is chosen for meetings.")
     }
 
     static var localOffer: String {
@@ -915,11 +917,10 @@ enum MeetingAICopy {
     }
 
     static var notDownloaded: String {
-        L("Встреча расшифрована. Сводку сделает модель на этом Mac, но она ещё не скачана.",
-          "The meeting is transcribed. The model on this Mac will write the summary, but it isn’t downloaded yet.")
+        L("Её напишет модель на этом Mac, но она ещё не скачана.",
+          "The model on this Mac will write it, but it isn’t downloaded yet.")
     }
 
-    static func tasks(_ n: Int) -> String { L10n.plural(n, ru: "задача", "задачи", "задач", en: "task", "tasks") }
     static func parts(_ n: Int) -> String { L10n.plural(n, ru: "часть", "части", "частей", en: "part", "parts") }
 }
 
@@ -1016,5 +1017,34 @@ struct MeetingAIConsentOverlay: View {
         .animation(Motion.spring, value: ai.consentFor)
         .animation(Motion.spring, value: ai.recipePreview)
         .animation(Motion.spring, value: ai.nextSteps?.meeting)
+    }
+}
+
+/// Заголовок блока на странице встречи.
+struct MeetingBlockTitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(TType.headline).foregroundStyle(Palette.ink).accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// «Мои заметки» одним списком: пометки по ходу записи (`rows`, с текстом из сводки) и заметки,
+/// написанные после встречи. Нет ни тех, ни других — нет и блока.
+struct MeetingNotesBlock<Rows: View>: View {
+    @ObservedObject var notebooks: MeetingNotebookModel
+    let folder: URL
+    let count: Int
+    @ViewBuilder let rows: Rows
+
+    var body: some View {
+        let personal = notebooks.books[folder]?.personalNotes ?? []
+        if count + personal.count > 0 {
+            VStack(alignment: .leading, spacing: DS.Space.s) {
+                MeetingBlockTitle(L("Мои заметки", "My notes"))
+                rows
+                ForEach(personal.indices, id: \.self) { i in MarkLine(at: personal[i].at, text: personal[i].text) }
+            }
+        }
     }
 }

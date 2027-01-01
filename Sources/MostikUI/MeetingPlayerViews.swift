@@ -6,10 +6,12 @@ import SwiftUI
 // идёт за звуком, пока включено «Следить за текстом». Звук — `MeetingPlayer` (MostikKit),
 // арифметика — `MeetingPlayback` (MostikCore).
 
-/// Полоса проигрывателя внизу готовой встречи. Звука нет (удалён, «только текст») — полосы нет.
+/// Полоса внизу готовой встречи: проигрыватель и «Заметка».
+/// Звука нет (удалён, «только текст») — остаётся одна «Заметка», без неё полосы нет.
 struct MeetingPlayerBar: View {
     @ObservedObject var live: MeetingLiveModel
     let meeting: String
+    var note: MeetingNoteButton? = nil
 
     var body: some View {
         if let duration = live.playerAudio[meeting], duration > 0 {
@@ -45,6 +47,19 @@ struct MeetingPlayerBar: View {
                     .help(L("Следить за текстом: расшифровка прокручивается за звуком",
                             "Follow along: the transcript scrolls with the audio"))
                     .accessibilityLabel(L("Следить за текстом", "Follow along"))
+
+                    if let note { note }
+                }
+                .padding(.horizontal, DS.Space.xl - DS.Space.xs)
+                .padding(.vertical, DS.Space.xs)
+            }
+            .background(Palette.surface)
+        } else if let note {
+            VStack(spacing: 0) {
+                Hairline()
+                HStack {
+                    Spacer()
+                    note
                 }
                 .padding(.horizontal, DS.Space.xl - DS.Space.xs)
                 .padding(.vertical, DS.Space.xs)
@@ -71,29 +86,22 @@ struct MeetingPlayerBar: View {
     }
 
     private func rateMenu(_ rate: Float) -> some View {
-        Menu {
+        ActionList(help: L("Скорость: голос не меняет высоту", "Speed: voices keep their pitch")) {
             ForEach(MeetingPlayback.rates, id: \.self) { value in
-                Button {
+                MoreItem(MeetingPlayback.rateLabel(value, russian: L10n.isRussian), nil, checked: value == rate) {
                     if live.player?.meeting != meeting { live.onPlayerPrepare(meeting) }
                     live.onPlayerRate(value)
-                } label: {
-                    if value == rate {
-                        Label(MeetingPlayback.rateLabel(value, russian: L10n.isRussian), systemImage: "checkmark")
-                    } else {
-                        Text(MeetingPlayback.rateLabel(value, russian: L10n.isRussian))
-                    }
                 }
             }
-        } label: {
+        } label: { _ in
             Text(MeetingPlayback.rateLabel(rate, russian: L10n.isRussian))
                 .font(TType.figure(12, .medium))
                 .foregroundStyle(Palette.ink)
                 .frame(minWidth: 40, minHeight: DS.hit)
+                .contentShape(Rectangle())
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
         .fixedSize()
-        .help(L("Скорость: голос не меняет высоту", "Speed: voices keep their pitch"))
     }
 }
 
