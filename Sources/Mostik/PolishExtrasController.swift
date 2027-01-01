@@ -350,6 +350,23 @@ final class PolishExtrasController {
         let settings = ClaudeHooks.load(try? Data(contentsOf: claudeSettings)) ?? [:]
         model.polishExtras.queueHooksInstalled = QueueHooks.isInstalled(settings)
             && FileManager.default.isExecutableFile(atPath: installedScript.path)
+        if model.polishExtras.queueHooksInstalled { updateInstalledScript() }
+    }
+
+    /// Хуки указывают на копию скрипта в папке Mostik: после обновления приложения копия обновляется сама.
+    /// Настройки Claude Code не трогаются. Замена — переименованием: работающий хук не увидит половину файла.
+    private func updateInstalledScript() {
+        let fm = FileManager.default
+        guard let source = bundledScript, let fresh = try? Data(contentsOf: source),
+              (try? Data(contentsOf: installedScript)) != fresh else { return }
+        let tmp = installedScript.deletingLastPathComponent().appendingPathComponent(".\(QueueHooks.scriptName).new")
+        do {
+            try fresh.write(to: tmp)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tmp.path)
+            _ = try fm.replaceItemAt(installedScript, withItemAt: tmp, options: .usingNewMetadataOnly)
+        } catch {
+            try? fm.removeItem(at: tmp)
+        }
     }
 
     private func backupURL() -> URL {

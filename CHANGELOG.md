@@ -1,14 +1,21 @@
 # Журнал изменений / Changelog
 
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
-English summary follows each release.
+English text follows each release.
 
 ## Не выпущено
 
-### Установка
+### Языки
 - В окне установки больше нет подписи на русском и английском: остались значок, стрелка и папка, понятные на любом языке.
+- Сообщение, надиктованное Claude Code посреди его работы, приходит с пояснением на английском, а не на русском. Отвечать Мостик просит на языке самого сообщения. Если очередь уже подключена, её скрипт обновится сам.
+- Страница выпуска на GitHub начинается с полного английского текста, русский под ним.
+- «Приватность» и «Безопасность» теперь есть целиком на английском и отдельно на русском.
 
-English: The installer window no longer has a caption in Russian and English: just the icon, the arrow and the folder.
+English:
+- The installer window no longer has a caption in Russian and English: just the icon, the arrow and the folder, clear in any language.
+- A message you dictate to Claude Code while it is working now arrives with a note in English instead of Russian, asking it to reply in the language of the message. If the queue is already connected, its script updates itself.
+- The release page on GitHub now opens with the full text in English, with Russian below.
+- The Privacy and Security pages are now available in full in English, and separately in Russian.
 
 ## 0.1.20 — 2027-01-01
 

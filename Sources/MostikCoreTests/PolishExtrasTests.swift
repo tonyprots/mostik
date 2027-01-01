@@ -251,7 +251,10 @@ func runPolishExtrasTests() {
         let tool = run("tool", #"{"session_id":"s-1","cwd":"/tmp/p"}"#)
         let parsed = (try? JSONSerialization.jsonObject(with: Data(tool.utf8))) as? [String: Any]
         let ctx = (parsed?["hookSpecificOutput"] as? [String: Any])?["additionalContext"] as? String
-        check(ctx?.hasSuffix("Ещё \"тесты\" на 100%") == true, "сообщение дошло после инструмента")
+        check(ctx?.hasSuffix(":\n\nЕщё \"тесты\" на 100%") == true, "сообщение дошло после инструмента")
+        let lead = ctx?.components(separatedBy: "\n\n").first ?? ""
+        check(lead.contains("Mostik") && lead.range(of: "[А-Яа-яЁё]", options: .regularExpression) == nil,
+              "пояснение агенту не по-русски: язык диктовки любой")
         equal((try? fm.contentsOfDirectory(atPath: queue.path))?.count, 0, "отданное убрано из очереди")
         try? AgentQueue.encodeMessage("Последнее").write(to: queue.appendingPathComponent("2-b.msg"), atomically: true, encoding: .utf8)
         let stop = (try? JSONSerialization.jsonObject(with: Data(run("stop", #"{"session_id":"s-1"}"#).utf8))) as? [String: Any]

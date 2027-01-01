@@ -146,17 +146,10 @@ else
   warn "Settings → Pages → Deploy from a branch → gh-pages, / (root). docs/release.md, «Публикация»"
 fi
 
-# --- 5. Текст страницы выпуска: первая установка + раздел журнала изменений.
+# --- 5. Текст страницы выпуска: английский первым, русский под ним; «что нового» — из журнала изменений.
 NOTES="$(mktemp /tmp/mostik-notes.XXXXXX)"
 trap 'rm -f "$NOTES"' EXIT
-sed "s/{{VERSION}}/$VERSION/g" "$ROOT/release/release-notes.md" > "$NOTES"
-python3 -I - "$ROOT/CHANGELOG.md" "$VERSION" >> "$NOTES" <<'PY'
-import re, sys
-text = open(sys.argv[1], encoding="utf-8").read()
-m = re.search(rf"^## \[?{re.escape(sys.argv[2])}\]?.*?$(.*?)(?=^## |\Z)", text, re.M | re.S)
-if m:
-    print("\n## Что нового\n" + m.group(1).strip())
-PY
+python3 -I "$ROOT/scripts/release_notes.py" "$VERSION" > "$NOTES" || die "текст страницы выпуска не собран"
 step "Страница выпуска (текст)"
 sed 's/^/  | /' "$NOTES"
 

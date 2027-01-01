@@ -1,4 +1,41 @@
+Mostik {{VERSION}} for macOS 14.2 and later, Apple silicon. По-русски — ниже.
+
+## What’s new
+
+{{WHATS_NEW_EN}}
+
+## Install with one command
+
+```bash
+curl -fsSL https://tonyprots.github.io/mostik/install.sh | bash
+```
+
+The command downloads the `.dmg` below, checks that the app is signed with the “Mostik Release” certificate, puts it in Applications and opens it. There will be no “could not verify the developer” window. You can also ask an agent: “Install Mostik: curl -fsSL https://tonyprots.github.io/mostik/install.sh | bash”.
+
+## Install from the .dmg
+
+Mostik is signed with the project’s own certificate, not an Apple Developer one, so macOS stops the first launch from a `.dmg` downloaded in a browser. You need to do this once:
+
+1. Open the `.dmg` and drag Mostik to Applications.
+2. Launch Mostik. macOS will say it cannot verify the developer. Click Done.
+3. Open System Settings → Privacy & Security, scroll to Security and click “Open Anyway” next to Mostik. Confirm with your password or Touch ID.
+4. Mostik opens and asks for permissions: Microphone, Accessibility (inserting text) and, for meetings, System Audio Recording and Screen Recording.
+
+On macOS 15 Sequoia and later, Control-click no longer works for this; System Settings is the only way.
+
+## Updates
+
+Mostik checks for a new version once an hour, downloads it in the background and installs it when you are away from the Mac and nothing is being recorded, or right away when you click Update. Mostik downloads the update itself, so the macOS warning from step 2 does not come back, and your permissions stay: all versions are signed with the same certificate.
+
+---
+
+# По-русски
+
 Mostik {{VERSION}} для macOS 14.2 и новее, Apple silicon.
+
+## Что нового
+
+{{WHATS_NEW_RU}}
 
 ## Установка одной командой
 
@@ -22,7 +59,3 @@ Mostik подписан собственным сертификатом прое
 ## Обновления
 
 Mostik раз в час проверяет, не вышла ли новая версия, скачивает её в фоне и ставит, когда вы отошли от Mac и ничего не записывается, или сразу по кнопке «Обновить». Обновление скачивает сам Mostik, поэтому предупреждения macOS из шага 2 больше не будет, а разрешения сохранятся: все версии подписаны одним сертификатом.
-
----
-
-**English.** Mostik {{VERSION}} for macOS 14.2+, Apple silicon. Install with one command: `curl -fsSL https://tonyprots.github.io/mostik/install.sh | bash` — it downloads the `.dmg` below, checks the app is signed by the “Mostik Release” certificate, installs it to Applications and opens it, with no Gatekeeper prompt. Or install by hand: Mostik is signed with the project’s own certificate, not an Apple Developer ID, so macOS blocks the first launch: open the `.dmg`, drag Mostik to Applications, launch it, click Done, then go to System Settings → Privacy & Security → Security and click “Open Anyway” next to Mostik. On macOS 15 Sequoia and later Control-click no longer works — use System Settings. Updates are checked once an hour, downloaded in the background and installed when you are away and nothing is being recorded, or when you click Update; they keep your permissions and don’t trigger the warning again.

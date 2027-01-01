@@ -235,8 +235,7 @@ REPO = Path(__file__).resolve().parent.parent.parent
 
 
 def _privacy_halves() -> tuple[str, str]:
-    text = (REPO / "PRIVACY.md").read_text(encoding="utf-8")
-    ru, en = text.split("\n---\n", 1)
+    ru, en = ((REPO / name).read_text(encoding="utf-8") for name in ("PRIVACY.ru.md", "PRIVACY.md"))
     return ru, en
 
 

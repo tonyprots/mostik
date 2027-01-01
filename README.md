@@ -91,7 +91,7 @@ Want it stricter? Download a second model: it rechecks English or Russian speech
 
 macOS itself blocks network access for speech recognition: that process cannot open any connection, and Mostik checks the block at every launch. “Send nothing” in Settings pauses Claude and Codex, agents, online calendars and your after-meeting command with one switch.
 
-Mostik never types into password fields. [PRIVACY.md](PRIVACY.md) (in Russian) has the full list of what is stored where and what leaves the Mac.
+Mostik never types into password fields. [PRIVACY.md](PRIVACY.md) has the full list of what is stored where and what leaves the Mac.
 
 ## If you work with an agent
 
