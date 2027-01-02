@@ -45,22 +45,25 @@ def test_cosine_and_normalize():
 def test_stub_is_deterministic_and_distinct():
     a, b = v.StubEmbedder.vector("Иван"), v.StubEmbedder.vector("Мария")
     assert a == v.StubEmbedder.vector("Иван")
-    assert v.cosine(a, b) < v.MATCH_THRESHOLD
+    assert v.cosine(a, b) < v.FLUID_LIMITS.match
 
 
-def test_match_thresholds_like_heed(tmp_path):
+def test_match_thresholds(tmp_path):
     s = store(tmp_path)
-    assert s.match(vec(1, 0, 0), "m") is None  # никого нет
+    assert s.match({"m": vec(1, 0, 0)}) is None  # никого нет
     s.add_sample("Иван", vec(1, 0, 0), model="m", seconds=10, meeting="a")
-    found = s.match(vec(0.9, 0.3, 0), "m")
+    found = s.match({"m": vec(0.9, 0.3, 0)})
     assert found and found["name"] == "Иван" and found["score"] >= 0.62 and found["second"] == 0
-    # Ниже 0,62 — не подсказка.
-    assert s.match(vec(0.6, 0.8, 0), "m") is None
+    # Ниже 0,62 — не подсказка; приглашённому хватает 0,55.
+    assert s.match({"m": vec(0.58, 0.815, 0)}) is None
+    assert s.match({"m": vec(0.5, 0.866, 0)}, attendees=["Иван"]) is None
+    assert s.match({"m": vec(0.58, 0.815, 0)}, attendees=["Иван"])["confidence"] == 0.7
+    assert s.match({"m": vec(0.58, 0.815, 0)}, attendees=["Мария"]) is None
     # Зазор до второго меньше 0,08 — не подсказка.
     s.add_sample("Пётр", vec(0.95, 0.31, 0), model="m", seconds=10, meeting="a")
-    assert s.match(vec(0.97, 0.24, 0), "m") is None
+    assert s.match({"m": vec(0.97, 0.24, 0)}) is None
     # Векторы другой модели несравнимы.
-    assert s.match(vec(1, 0, 0), "другая") is None
+    assert s.match({"другая": vec(1, 0, 0)}) is None
 
 
 def test_samples_capped_at_ten_and_same_meeting_replaced(tmp_path):
@@ -489,6 +492,35 @@ def test_wipe_after_voices_before_transcript_written_leaves_no_suggestions(tmp_p
     monkeypatch.setattr(m, "render_markdown", rendering)
     _, data = run(mostik_home / "meetings", monkeypatch, "2026-10-12-100000", taught)
     _assert_no_prints(mostik_home, data)
+
+
+@pytest.mark.parametrize("wiped", [False, True])
+def test_wipe_before_write_also_undoes_what_voice_decided(tmp_path, monkeypatch, mostik_home, taught, wiped):
+    """Голос снял имя из календаря; память стёрли до записи — имя решают без голоса, следов сверки нет."""
+    ivan = v.VoiceStore().find("Иван")["samples"][0]
+    v.VoiceStore().add_sample("Иван", ivan["vector"], model=ivan["model"], seconds=60, meeting="ещё одна")
+    turns = [seg(4.0, 30.0, "Про сроки релиза.", ["speaker_0"])]
+    monkeypatch.setitem(SEGMENTS, "system", turns)
+    real = m.render_markdown
+
+    def rendering(*args, **kwargs):
+        if wiped:
+            _wipe_now(mostik_home)
+        return real(*args, **kwargs)
+
+    other = [-x for x in ivan["vector"]]
+    monkeypatch.setattr(v.StubEmbedder, "embed", lambda self, audio, spans: {label: other for label in spans})
+    monkeypatch.setattr(m, "render_markdown", rendering)
+    from mostik_engine import name_evidence, speaker_timeline
+    monkeypatch.setattr(speaker_timeline, "resolve", lambda *a, **k: speaker_timeline.Resolution({}, {},
+        clues=[name_evidence.evidence("Собеседник 1", "Иван", "calendar", 0.9)]))
+    out, data = run(mostik_home / "meetings", monkeypatch, "2026-10-12-100000", taught)
+    voice = [item for item in data["speaker_evidence"] if item["source"] == "voice"]
+    if wiped:
+        assert data["speaker_names"] == {"Собеседник 1": "Иван"} and voice == [] and "voices" not in data
+        assert "Иван" in (out / "transcript.md").read_text(encoding="utf-8")
+    else:
+        assert data["speaker_names"] == {} and voice[0]["denies"]
 
 
 def test_memory_off_during_transcription_keeps_new_prints_out(tmp_path, monkeypatch, mostik_home, taught):

@@ -31,6 +31,7 @@ final class ModelsController {
         guard let rows = try? await engine().models() else { return [] }
         model.models.update(rows)
         resumeAfterRelaunch(rows)
+        completeVoiceMemory(rows)
         return model.models.missing
     }
 
@@ -53,6 +54,18 @@ final class ModelsController {
         let keys = ModelDownloadQueue.resumable(saved, rows: rows)
         if !keys.isEmpty { model.models.start(keys) }
     }
+
+    /// Память на голоса включили до того, как у неё появилась своя модель: докачиваем сами, один раз за запуск.
+    /// Пока нет обязательных моделей, не мешаем: их предлагает скачать главный экран.
+    private func completeVoiceMemory(_ rows: [ModelRow]) {
+        let settings = model.settings
+        guard settings.voiceMemory, settings.voiceMemoryConsent, !voiceMemoryCompleted, model.models.missing.isEmpty else { return }
+        voiceMemoryCompleted = true
+        let keys = ModelCatalog.missingForVoiceMemory(rows).filter { $0.purpose == "voice" }.map(\.key)
+        if !keys.isEmpty { model.models.start(keys) }
+    }
+
+    private var voiceMemoryCompleted = false
 
     /// Текст статуса движка, пока моделей нет: что нужно и где скачать.
     func blockedText(_ missing: [ModelRow]) -> String {

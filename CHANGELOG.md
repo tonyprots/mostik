@@ -13,6 +13,9 @@ English text follows each release.
 - Гость, который подписан одним словом («Мария»), тоже узнаётся. Зелёный фон плитки без видео больше не принимается за рамку говорящего.
 - Teams: Мостик узнаёт, кто говорит, по окну звонка. Включать субтитры для этого больше не обязательно. Способ взят из открытых разборов Teams, на своих звонках ещё не проверен; если имена не появились, включите субтитры, как раньше.
 - Если источники называют разных людей, например в окне звонка один, а в календаре другой, Мостик оставляет «Собеседник 1» и показывает оба имени как возможные. Раньше побеждало имя из календаря. Имя, которое вы убрали, само больше не вернётся.
+- Мостик лучше узнаёт знакомых по голосу: с другим микрофоном, в шуме и после одного короткого разговора. Имя по-прежнему только предлагается. Новая модель, 19 МБ, скачается сама, если «Узнавать собеседников по голосу» включено. Людей, которых Мостик уже помнит, он узнаёт и дальше.
+- Голос проверяет имена из календаря и окна звонка. Если имя знакомое, а голос точно другой, останется «Собеседник 1».
+- У имени, которое Мостик поставил сам, появилась кнопка «Запомнить голос». Нажмите, и на следующих встречах он узнает этого человека по голосу. Сам Мостик голоса по-прежнему не запоминает.
 - Имя из календаря на встрече один на один ставится осторожнее. Если в это время шли две встречи, запись началась не вместе с событием или людей в звонке больше, чем приглашено, Мостик только предлагает имя: «Возможно: …».
 - Бот-протоколист среди приглашённых больше не мешает узнать собеседника, а почта вида petr.ivanov@… показывается именем.
 - Когда называете говорящего, под полем есть приглашённые из календаря: имя ставится одним нажатием. Если выбрать для встречи другое событие, имя единственного собеседника обновится.
@@ -32,6 +35,9 @@ English:
 - A guest shown with a single word (“Maria”) is recognised too, and a green tile without video is no longer mistaken for the speaker’s frame.
 - Teams: Mostik can now tell who is speaking from the call window, so captions are no longer required. The method comes from published teardowns of Teams and hasn’t been tried on our own calls yet; if names don’t appear, turn captions on as before.
 - When sources disagree, for example the call window shows one person and the calendar another, Mostik keeps “Speaker 1” and lists both names as possible. The calendar name used to win. A name you removed no longer comes back by itself.
+- Mostik recognises familiar voices better: with a different microphone, in noise and after a single short conversation. It still only suggests the name. The new 19 MB model downloads by itself if “Recognise people by voice” is on. People Mostik already remembers are still recognised.
+- The voice now checks names taken from the calendar and the call window. If the name is familiar but the voice is clearly someone else’s, the line stays “Speaker 1”.
+- Names that Mostik filled in by itself now have a “Remember voice” button. Click it, and at later meetings Mostik will recognise that person by voice. It still never remembers voices on its own.
 - On one-on-one calls the calendar name is applied more carefully. If two meetings overlapped, the recording didn’t start together with the event, or more people joined than were invited, Mostik only suggests the name: “Maybe: …”.
 - A note-taking bot among the invitees no longer prevents Mostik from naming the other person, and an email like petr.ivanov@… is shown as a name.
 - When you name a speaker, the calendar invitees are listed under the field, one click each. If you pick another event for a meeting, the only other speaker’s name is updated.
