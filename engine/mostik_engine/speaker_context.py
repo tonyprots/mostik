@@ -23,6 +23,7 @@ from typing import Any, Callable
 
 from . import meeting_folder as folder_contract
 from . import meeting_speakers
+from . import name_evidence
 from .voices import ME
 
 VERSION = 1
@@ -127,29 +128,33 @@ def self_intro(text: str) -> str | None:
 
 # --- что знаем о встрече -----------------------------------------------------------------
 
-def _people(document: dict[str, Any], manifest: dict[str, Any]) -> tuple[list[str], set[str]]:
+def people(document: dict[str, Any], manifest: dict[str, Any]) -> tuple[list[str], list[str]]:
     """Приглашённые (без меня) и мои имена — из манифеста и расшифровки."""
-    mine: set[str] = set()
+    mine: list[str] = []
     invited: list[str] = []
     for item in manifest.get("attendees") or []:
         name = " ".join(str(item.get("name") if isinstance(item, dict) else item or "").split())
         if not name:
             continue
         if isinstance(item, dict) and item.get("self"):
-            mine.add(name.casefold())
+            mine.append(name)
         elif name not in invited:
-            invited.append(name)
-    for name in document.get("attendees") or []:
-        name = " ".join(str(name or "").split())
-        if name and name not in invited and name.casefold() not in mine:
             invited.append(name)
     owner = manifest.get("owner") or document.get("owner")
     if owner:
-        mine.add(str(owner).casefold())
-    mine_stems = set().union(*(stems(name) for name in mine)) if mine else set()
+        mine.append(" ".join(str(owner).split()))
+    keys = {name.casefold() for name in mine}
+    for name in document.get("attendees") or []:
+        name = " ".join(str(name or "").split())
+        if name and name not in invited:
+            invited.append(name)
     # Себя в календаре без пометки self узнаём по совпадению с владельцем.
-    invited = [name for name in invited if name.casefold() not in mine]
-    return invited, mine_stems
+    return [name for name in invited if name.casefold() not in keys], mine
+
+
+def _people(document: dict[str, Any], manifest: dict[str, Any]) -> tuple[list[str], set[str]]:
+    invited, mine = people(document, manifest)
+    return invited, set().union(*(stems(name) for name in mine)) if mine else set()
 
 
 def unnamed_labels(document: dict[str, Any]) -> list[str]:
@@ -359,14 +364,13 @@ def identify(folder: Path, caller: Any, *, model: str | None = None, force: bool
     answer = caller.json(SYSTEM, build_prompt(document, invited, labels, excerpt))
     proposals = parse(answer)
     apply, suggest, dropped = validate(proposals, document, invited, mine_stems)
-    applied = []
-    for entry in apply:
-        try:
-            with folder_contract.transcript_lock(folder):
-                meeting_speakers.rename(folder, entry["label"], entry["name"], remember=False, source="context")
-            applied.append(entry)
-        except meeting_speakers.SpeakerEditError as error:
-            dropped.append({**entry, "reason": str(error)})
+    decision = name_evidence.submit(folder, [
+        name_evidence.evidence(entry["label"], entry["name"], SOURCE, level)
+        for level, entries in (("high", apply), ("medium", suggest)) for entry in entries])
+    # Имя ставит общее правило: вместе с календарём и голосом средняя догадка может стать именем, а спорная — нет.
+    applied = [entry for entry in [*apply, *suggest] if entry["label"] in decision.named
+               and decision.named[entry["label"]].name == entry["name"]]
+    suggest = [entry for entry in [*apply, *suggest] if entry not in applied]
     document = meeting_speakers.load(folder)
     voices = meeting_speakers._voices(document)
     current = voices.get("suggestions") or []
