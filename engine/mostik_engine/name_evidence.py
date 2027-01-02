@@ -278,12 +278,13 @@ def submit(folder: Path, items: Iterable[NameEvidence], *, attendees: Iterable[s
             del document["speaker_hints"]
         # Имена ставим все разом и без слияния меток (`rename` слил бы тёзок): решение можно пересмотреть.
         names = dict(names)
-        voices = meeting_speakers._voices(document)
+        voices = document.get("voices") if isinstance(document.get("voices"), dict) else {}
         for label in sorted({item.label for item in every} - final):
             chosen = decision.named.get(label)
             if chosen:
                 names[label] = chosen.name
-                voices["suggestions"] = [s for s in voices.get("suggestions") or [] if s.get("label") != label]
+                if voices.get("suggestions"):
+                    voices["suggestions"] = [s for s in voices["suggestions"] if s.get("label") != label]
             else:
                 names.pop(label, None)
             document["speaker_names"] = names

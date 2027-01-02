@@ -105,5 +105,5 @@ def test_submit_swaps_names_without_merging_labels(tmp_path):
     submit(folder, [evidence(A, "Ксения Орлова", "zoom"), evidence(B, "Тимур Белов", "zoom")])
     document = load(folder)
     assert document["speaker_names"] == {A: "Ксения Орлова", B: "Тимур Белов"}
-    assert [t["label"] for t in document["turns"][1:4]] == [A, "Я", B]
+    assert [meeting_speakers.turn_label(t) for t in document["turns"][1:4]] == [A, "Я", B]
     assert document["turns"][3]["speaker"] == "Тимур Белов"
