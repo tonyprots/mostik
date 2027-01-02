@@ -9,9 +9,12 @@
 """
 from __future__ import annotations
 
+import gzip
 import re
 from functools import lru_cache
 from pathlib import Path
+
+from .textnorm import stem_ru
 
 # Служебные имена кода и общие слова из программистского английского: их
 # диктуют как обычную речь, сомнением они быть не должны.
@@ -153,6 +156,31 @@ def is_natural_word(word: str) -> bool:
     return word.casefold() in NATURAL
 
 
+_RUSSIAN_STEMS = Path(__file__).parent / "lexicon" / "ru_stems.gz"
+
+
+@lru_cache(maxsize=1)
+def _russian_stems() -> bytes:
+    # Одной строкой байтов, а не множеством: 2 МБ памяти вместо 12, поиск — доли миллисекунды.
+    try:
+        return gzip.decompress(_RUSSIAN_STEMS.read_bytes())
+    except (OSError, EOFError):
+        return b""
+
+
+@lru_cache(maxsize=4096)
+def is_russian_word(word: str) -> bool:
+    """Есть ли слово в словаре русской орфографии в любой форме: «редис», «вороны», «сканером».
+
+    Имён собственных и заимствований вроде «снэпшот» или «гитхаб» там нет. Список основ собирает
+    `scripts/build_ru_stems.py`, лицензия — `lexicon/LICENSE-ru_RU.txt`.
+    """
+    if not _CYRILLIC_WORD.fullmatch(word):
+        return False
+    return f"\n{stem_ru(word)}\n".encode() in _russian_stems()
+
+
+_CYRILLIC_WORD = re.compile(r"[А-Яа-яЁё]+")
 _ENGLISH_WORDS = Path("/usr/share/dict/words")
 _LOWER_LATIN = re.compile(r"[a-z]+")
 
