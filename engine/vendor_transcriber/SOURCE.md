@@ -52,6 +52,10 @@
   на Parakeet без проверяющей. Тесты — `engine/tests/test_languages.py`.
 - Лишняя «x» после последней точки и `<unk>` у моделей onnx_asr (2026-12-29): в `backends.py` добавлена
   `clean_onnx_text`, через неё проходит текст каждого окна. Тесты — `engine/tests/test_onnx_tail.py`.
+- Лишние собеседники из-за тишины (2027-01-02): в `audio.py` добавлена `add_noise_floor`, в
+  `diarization_worker.py` FluidAudio получает копию дорожки с тихим шумом вместо полной тишины, копия сразу
+  стирается. Замер — `docs/bench-meetings.md`, тесты — `engine/tests/test_noise_floor.py`. Когда бинарник
+  обновится до FluidAudio с исправлением #988, правку можно снять, но только после нового замера.
 
 ## Как обновить
 

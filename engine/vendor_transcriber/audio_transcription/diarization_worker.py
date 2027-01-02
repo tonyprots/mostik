@@ -10,6 +10,7 @@ import wave
 from pathlib import Path
 from typing import Any
 
+from .audio import add_noise_floor
 from .backends import BackendMissing, _PinnedLoad, load_with_hub_fallback
 from .catalog import bundled_binary_problem, fluidaudio_binary_path
 from .diarization import partition_turns
@@ -133,10 +134,12 @@ def _run_fluidaudio(
         ensure_fluid_models(offline=bool(config.get("offline", False)))
     except ModelsUnavailable as error:
         raise BackendMissing(str(error)) from error
+    # Правка Mostik: полная тишина между репликами дробит один голос на несколько.
+    noisy_path = result_path.with_name("fluidaudio-input.wav")
     command = [
         str(binary),
         "process",
-        str(audio_path),
+        str(add_noise_floor(audio_path, noisy_path)),
         "--mode",
         "offline",
         "--threshold",
@@ -183,6 +186,8 @@ def _run_fluidaudio(
             except subprocess.TimeoutExpired:
                 process.kill()
         raise
+    finally:
+        noisy_path.unlink(missing_ok=True)
     if process.returncode != 0:
         detail = stderr.strip() or stdout.strip() or f"код {process.returncode}"
         raise RuntimeError(f"FluidAudio завершился с ошибкой: {detail}")

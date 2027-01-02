@@ -121,6 +121,49 @@ def _prepare_wav(source: Path, prepared: Path, params: tuple[int, int, int, int]
         target.writeframes(pcm.tobytes())
 
 
+# --- шум вместо полной тишины (правка Mostik) ---------------------------------------------------
+# В дорожке звонка между репликами стоят нули. FluidAudio вычитает из признаков среднее по окну,
+# и нули сдвигают его так, что отпечаток голоса зависит от доли тишины, а не от голоса: одного
+# человека он делит на несколько. Ровный шум на 40 дБ тише речи это снимает.
+# Замер — docs/bench-meetings.md, «Лишние собеседники».
+NOISE_BELOW_SPEECH_DB = 40.0
+_NOISE_BLOCK = SAMPLE_RATE // 10
+
+
+def add_noise_floor(source: Path, target: Path) -> Path:
+    """Копия PCM16 mono 16 кГц с тихим шумом; другой формат или нет звука — путь к исходному файлу."""
+    import numpy as np
+
+    if native_wav(source) is None:
+        return source
+    step = _NOISE_BLOCK * 600  # минута: час записи не держим в памяти целиком
+    with wave.open(str(source), "rb") as handle:
+        if (handle.getnchannels(), handle.getsampwidth(), handle.getframerate()) != (1, 2, SAMPLE_RATE):
+            return source
+        levels = []
+        while frames := handle.readframes(step):
+            part = np.frombuffer(frames, dtype="<i2").astype(np.float32)
+            part = part[: len(part) - len(part) % _NOISE_BLOCK].reshape(-1, _NOISE_BLOCK)
+            levels.append(np.sqrt(np.mean(np.square(part), axis=1)))
+        level = np.concatenate(levels) if levels else np.zeros(0, np.float32)
+        # Громкость речи — верхние блоки среди тех, где звук вообще есть (шум в пару единиц не в счёт).
+        level = level[level > 4.0]
+        if not len(level):
+            return source
+        sigma = max(1.0, float(np.quantile(level, 0.75)) * 10 ** (-NOISE_BELOW_SPEECH_DB / 20))
+        noise = np.random.default_rng(0)  # одна и та же запись — один и тот же результат
+        handle.rewind()
+        with wave.open(str(target), "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(SAMPLE_RATE)
+            while frames := handle.readframes(step):
+                part = np.frombuffer(frames, dtype="<i2").astype(np.float32)
+                part += noise.standard_normal(len(part), dtype=np.float32) * sigma
+                out.writeframes(np.clip(np.round(part), -32768, 32767).astype("<i2").tobytes())
+    return target
+
+
 def _sha256(source: Path) -> str:
     digest = hashlib.sha256()
     with source.open("rb") as stream_handle:
