@@ -36,6 +36,24 @@ func runCalendarCorrectionTests() {
         let pick = CalendarMatch.choose([planning], at: at(0), call: .init(urls: ["https://zoom.us/j/91234567890"]))
         equal(pick?.event.id, "p"); equal(pick?.method, .time, "другой сервис — событие остаётся")
     }
+    // Встречи подряд: на следующую зашли за две минуты до начала — берём её, а не ту, что заканчивается.
+    do {
+        let first = CalendarEvent(id: "1", title: "Первая", start: at(-28), end: at(2), attendees: ["Я", "Ада Условная"])
+        let second = CalendarEvent(id: "2", title: "Вторая", start: at(2), end: at(32), attendees: ["Я", "Ян Пример"])
+        let pick = CalendarMatch.choose([first, second], at: at(0), call: .init())
+        equal(pick?.event.id, "2", "следующая встреча"); equal(pick?.event.rivals, 0, "подряд — не спор")
+        equal(CalendarMatch.choose([first, second], at: at(-10), call: .init())?.event.id, "1", "до конца ещё 12 минут")
+        equal(CalendarMatch.choose([first], at: at(0), call: .init())?.event.id, "1", "следующей нет")
+    }
+    // Две встречи в одно время: выбор по времени неоднозначный, и это видно движку в манифесте.
+    do {
+        let twin = CalendarEvent(id: "t", title: "Ещё один разговор", start: at(-5), end: at(25), attendees: ["Я", "Зоя Тестова"])
+        let pick = CalendarMatch.choose([bare, twin], at: at(0), call: .init())
+        equal(pick?.event.rivals, 1)
+        equal(pick.flatMap { CalendarRematch.calendarValue($0.event, match: $0.method)["rivals"] as? Int }, 1)
+        check(CalendarRematch.calendarValue(bare, match: .time)["rivals"] == nil, "одна — поля нет")
+        check(CalendarRematch.calendarValue(bare, match: .callID, replacing: true)["rivals"] is NSNull, "новое событие стирает прежнее число")
+    }
     // Личная комната на нескольких событиях: тот же номер — это совпадение, а не конфликт.
     do {
         let room = "https://telemost.yandex.ru/j/11111111111"
@@ -189,12 +207,14 @@ func runCalendarCorrectionTests() {
         equal(pick.state, .attached(second, .time), "следующее, ещё не записанное событие")
         equal(CalendarRepeat.select([first], at: at(0), call: .init(), priors: [prior], currentID: "now", started: at(0)).state,
               .suggested(first), "других нет — вопрос «Это …?»")
+        // Вторая начинается через минуту и пересекается с первой: выбор по времени помечен спорным.
+        var disputed = first; disputed.rivals = 1
         var both = prior; both.id = "2026-12-22-095900"; both.eventID = "b"; both.eventStart = second.start; both.started = at(-1)
         equal(CalendarRepeat.select([first, second], at: at(0), call: .init(), priors: [prior, both], currentID: "now",
                                     started: at(0)).state,
-              .suggested(first), "записаны оба — вопрос про выигравшее по времени")
+              .suggested(disputed), "записаны оба — вопрос про выигравшее по времени")
         equal(CalendarRepeat.select([first, second], at: at(0), call: .init(), priors: [], currentID: "now", started: at(0)).state,
-              .attached(first, .time), "без прежних записей — как раньше, идущее событие")
+              .attached(disputed, .time), "без прежних записей — как раньше, идущее событие")
     }
 
     // Продолжение записи: решённое в манифесте событие при остановке заново не подбирается.
