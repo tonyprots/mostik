@@ -14,8 +14,10 @@ public struct MeetingAssistSettings: Codable, Equatable, Sendable {
     /// W26: снимать слайды звонка в каждой встрече. Выключено по умолчанию; в самой встрече можно выключить.
     public var slides: Bool = false
 
-    public static let defaultFrameInterval = 10
-    public static let frameIntervals = [5, 10, 20, 30]
+    /// До 0.1.22 было 10 с: короткие слайды проскакивали. Сохранённая десятка — прежнее умолчание,
+    /// а не выбор, поэтому её нет в списке и она читается как новое.
+    public static let defaultFrameInterval = 3
+    public static let frameIntervals = [3, 5, 20, 30]
 
     public init() {}
 
@@ -211,24 +213,134 @@ public enum FrameDecision: Equatable, Sendable {
     }
 }
 
-/// Заметная смена кадра по уменьшенной копии в оттенках серого (64×36).
+/// Какое окно снимать. Чужое окно в слайдах хуже пропущенного слайда: нет уверенности, что в окне
+/// звонок, — не снимаем ничего (2027-01-02: пока Телемост был на другом рабочем столе, снимался
+/// мессенджер рядом).
+public enum CallWindow {
+    public enum Kind: Equatable, Sendable {
+        /// Приложение для встреч (Zoom, Телемост): его окно и есть звонок.
+        case meeting
+        /// Мессенджер со звонками: главное окно — переписка, звонок — только окно с таким заголовком.
+        case messenger
+        /// Браузер: звонок — только окно, где сейчас открыта вкладка звонка.
+        case browser
+    }
+
+    /// Звуковой процесс известного приложения.
+    public struct App: Equatable, Sendable {
+        public var name: String
+        public var kind: Kind
+        public var input: Bool
+        public var output: Bool
+        public init(name: String, kind: Kind, input: Bool, output: Bool) {
+            self.name = name; self.kind = kind; self.input = input; self.output = output
+        }
+    }
+
+    public struct Window: Equatable, Sendable {
+        public var id: UInt32
+        public var app: String
+        public var title: String
+        public var area: Double
+        /// false — окно свёрнуто или на другом рабочем столе.
+        public var onScreen: Bool
+        public init(id: UInt32, app: String, title: String, area: Double, onScreen: Bool) {
+            self.id = id; self.app = app; self.title = title; self.area = area; self.onScreen = onScreen
+        }
+    }
+
+    /// Приложение звонка. `current` — чьё окно уже снимали в этой встрече: пока оно звучит, звонок его,
+    /// даже если микрофон взял кто-то ещё (голосовое в мессенджере) или его отпустили кнопкой «без звука».
+    public static func app(_ apps: [App], current: String?) -> App? {
+        let own = apps.filter { $0.name == current }
+        let inputs = apps.filter(\.input)
+        return own.first(where: \.input)
+            ?? inputs.first { $0.kind == .meeting }
+            ?? own.first(where: \.output)
+            ?? inputs.first { $0.kind == .messenger }
+            ?? inputs.first
+            ?? apps.first { $0.kind == .meeting && $0.output }
+    }
+
+    /// Окно звонка среди окон приложения, в том числе на другом рабочем столе. `remembered` — окно,
+    /// которое уже снимали: уйдя на другой стол, звонок оставляет на виду лишь маленькое окошко.
+    public static func pick(_ windows: [Window], app: App, remembered: UInt32?) -> Window? {
+        let own = windows.filter { $0.app == app.name && isCall($0.title, kind: app.kind) }
+        let visible = own.filter(\.onScreen).max { $0.area < $1.area }
+        if let known = own.first(where: { $0.id == remembered }), visible.map({ $0.area < known.area / 2 }) ?? true {
+            return known
+        }
+        // Невидимое окно без заголовка — служебное, а не звонок.
+        return visible ?? own.filter { !$0.title.isEmpty }.max { $0.area < $1.area }
+    }
+
+    /// Может ли в окне с таким заголовком идти звонок.
+    public static func isCall(_ title: String, kind: Kind) -> Bool {
+        let lower = title.lowercased().trimmingCharacters(in: .whitespaces)
+        switch kind {
+        case .meeting:
+            // Главные окна Zoom и Teams: там переписка и календарь, встреча — в отдельном окне.
+            let section = lower.components(separatedBy: " | ").first ?? lower
+            if lower.contains("microsoft teams") && teamsSections.contains(section) { return false }
+            return lower != "zoom workplace"
+        case .messenger:
+            return messengerCalls.contains { lower.hasPrefix($0) }
+        case .browser:
+            return CallServiceName.name(windowTitles: [title]) != nil
+        }
+    }
+
+    static let teamsSections: Set<String> = ["chat", "чат", "activity", "действия", "calendar", "календарь", "teams",
+                                             "команды", "calls", "звонки", "files", "файлы", "microsoft teams"]
+    static let messengerCalls = ["huddle", "хадл", "video call", "voice call", "video chat", "voice chat",
+                                 "видеозвонок", "аудиозвонок", "видеочат"]
+}
+
+/// Заметная смена кадра по уменьшенной копии в оттенках серого (`thumbWidth` × `thumbHeight`).
 ///
 /// Кадр сохраняется, если он (1) заметно отличается от последнего сохранённого и (2) устоялся —
-/// почти не изменился с прошлого взгляда. Второе отсекает видео лиц: оно меняется на каждом
-/// взгляде, а слайд стоит. Маленькое окошко видео рядом со слайдом укладывается в допуск.
+/// почти не изменился с прошлого взгляда. Ячейки, которые меняются раз за разом, — видео лиц:
+/// они не мешают кадру устояться и сами сменой слайда не считаются.
+///
+/// Мелкой смене и смене на кадре с видео одной картинки мало: так выглядит и повернувшееся лицо.
+/// Там решает текст: на новом слайде он другой, у лиц — те же имена (`accept`).
 public struct FrameDelta: Equatable, Sendable {
+    public static let thumbWidth = 96
+    public static let thumbHeight = 54
     /// Ячейка «изменилась», если яркость сдвинулась больше чем на столько из 255.
-    public static let cellThreshold = 24
-    /// Доля изменившихся ячеек, начиная с которой кадр — новый (смена слайда).
-    public static let changed = 0.15
+    public static let cellThreshold = 20
+    /// Доля изменившихся ячеек, начиная с которой кадр — новый. Слайды на одном шаблоне делят фон,
+    /// шапку и поля: меняется только текст.
+    public static let changed = 0.04
+    /// Доля, начиная с которой смена очевидна и без сверки текста, — если по кадру не гуляет видео.
+    public static let obvious = 0.15
+    /// Доля, которая сменилась за один взгляд, а потом замерла: так меняется картинка на весь слайд,
+    /// даже когда слайды листают быстро. Лица так разом не двигаются.
+    public static let jump = 0.30
+    /// Доля часто меняющихся ячеек, начиная с которой по кадру гуляет видео.
+    public static let busy = 0.15
     /// Доля, до которой кадр считается устоявшимся.
     public static let stable = 0.10
     /// Больше кадров за встречу не снимаем.
     public static let maxFrames = 300
 
-    public private(set) var saved: [UInt8]?
+    public enum Verdict: Equatable, Sendable {
+        case skip
+        /// Смена очевидна.
+        case fresh
+        /// Похоже на смену: сохранять, только если текст стал другим.
+        case checkText
+    }
+
+    /// Последний кадр, который сочли сменой: с ним сравнивается следующий.
+    public private(set) var base: [UInt8]?
     public private(set) var previous: [UInt8]?
     public private(set) var count = 0
+    /// По ячейке: менялась ли она в каждый из последних 16 взглядов, младший бит — последний.
+    private var history: [UInt16] = []
+    private var text = ""
+    /// После последнего кадра был взгляд, за который сменилось не меньше `jump`.
+    private var jumped = false
 
     public init() {}
 
@@ -236,20 +348,67 @@ public struct FrameDelta: Equatable, Sendable {
     public static func difference(_ a: [UInt8], _ b: [UInt8]) -> Double {
         guard a.count == b.count, !a.isEmpty else { return 1 }
         var changed = 0
-        for i in 0..<a.count where abs(Int(a[i]) - Int(b[i])) > cellThreshold { changed += 1 }
+        for i in 0..<a.count where differs(a[i], b[i]) { changed += 1 }
         return Double(changed) / Double(a.count)
     }
 
-    /// Очередной взгляд на окно; true — этот кадр сохранить.
-    public mutating func observe(_ thumbnail: [UInt8]) -> Bool {
+    private static func differs(_ a: UInt8, _ b: UInt8) -> Bool { abs(Int(a) - Int(b)) > cellThreshold }
+
+    /// Видео меняется взгляд за взглядом; смена слайда — один раз, потом ячейка стоит.
+    private static func isVideo(_ history: UInt16) -> Bool {
+        (history & (history << 1)).nonzeroBitCount >= 2
+    }
+
+    /// Часто меняется, хоть и не подряд: лицо то замрёт, то повернётся — или слайды листают быстро.
+    /// Такую ячейку не отбрасываем, но одной картинке тут не верим.
+    private static func isLively(_ history: UInt16) -> Bool { history.nonzeroBitCount >= 2 }
+
+    /// Очередной взгляд на окно. Не `skip` — распознать текст кадра и спросить `accept`.
+    public mutating func observe(_ thumbnail: [UInt8]) -> Verdict {
         defer { previous = thumbnail }
-        guard count < Self.maxFrames else { return false }
-        let steady = previous.map { Self.difference($0, thumbnail) <= Self.stable } ?? false
-        let fresh = saved.map { Self.difference($0, thumbnail) >= Self.changed } ?? true
-        guard steady && fresh else { return false }
-        saved = thumbnail
+        guard count < Self.maxFrames, !thumbnail.isEmpty else { return .skip }
+        guard let previous, previous.count == thumbnail.count else { history = []; return .skip }
+        if history.count != thumbnail.count { history = Array(repeating: 0, count: thumbnail.count) }
+        let known = base?.count == thumbnail.count ? base : nil
+        var video = 0, lively = 0, moving = 0, fresh = 0
+        for i in 0..<thumbnail.count {
+            let moved = Self.differs(previous[i], thumbnail[i])
+            history[i] = history[i] << 1 | (moved ? 1 : 0)
+            if Self.isLively(history[i]) { lively += 1 }
+            if Self.isVideo(history[i]) { video += 1 } else if moved { moving += 1 }
+            else if known.map({ Self.differs($0[i], thumbnail[i]) }) ?? true { fresh += 1 }
+        }
+        let total = Double(thumbnail.count), still = total - Double(video)
+        if Double(moving) / total >= Self.jump { jumped = true }
+        guard still > 0, Double(moving) / still <= Self.stable else { return .skip }
+        let share = Double(fresh) / total
+        guard share >= Self.changed else { return .skip }
+        let first = base == nil
+        base = thumbnail
+        let calm = Double(lively) / total <= Self.busy || (jumped && Double(moving) / total < 0.01)
+        jumped = false
+        return first || (share >= Self.obvious && calm) ? .fresh : .checkText
+    }
+
+    /// Сохранить ли кадр, когда его текст распознан.
+    public mutating func accept(_ verdict: Verdict, text: String) -> Bool {
+        guard verdict != .skip, count < Self.maxFrames,
+              verdict == .fresh || Self.textChanged(from: self.text, to: text) else { return false }
+        self.text = text
         count += 1
         return true
+    }
+
+    /// Другой ли это слайд по словам. Часы и таймер звонка не в счёт; пара слов — ошибка распознавания
+    /// или имя нового говорящего.
+    public static func textChanged(from old: String, to new: String) -> Bool {
+        func words(_ text: String) -> Set<String> {
+            Set(text.lowercased().split { !($0.isLetter || $0.isNumber || $0 == ":") }.map(String.init)
+                .filter { $0.count > 1 && !$0.contains(":") })
+        }
+        let a = words(old), b = words(new)
+        let different = a.symmetricDifference(b).count
+        return different >= 5 && Double(different) >= 0.15 * Double(a.union(b).count)
     }
 
     /// Имя файла кадра — время от начала встречи: `001235.jpg` = 00:12:35.
@@ -307,6 +466,18 @@ public enum MeetingSlides {
         return names.compactMap { name in
             seconds(fileName: name).map { MeetingSlide(url: frames.appendingPathComponent(name), at: $0) }
         }.sorted { ($0.at, $0.url.lastPathComponent) < ($1.at, $1.url.lastPathComponent) }
+    }
+
+    /// Файлы слайда: картинка и её распознанный текст. Текст первым: сорвётся удаление — останется
+    /// слайд, который можно удалить ещё раз, а не невидимый текст в поиске.
+    public static func files(_ slide: MeetingSlide) -> [URL] {
+        [FrameStore.sidecar(for: slide.url), slide.url].filter { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    /// Слайд, который открыть вместо удалённого: следующий, у последнего — предыдущий.
+    public static func neighbour(of url: URL, in slides: [MeetingSlide]) -> MeetingSlide? {
+        guard let index = slides.firstIndex(where: { $0.url == url }) else { return nil }
+        return index + 1 < slides.count ? slides[index + 1] : (index > 0 ? slides[index - 1] : nil)
     }
 
     /// Слайд, который был на экране в `position`: снятый последним к этой секунде.

@@ -26,7 +26,11 @@ final class MeetingAssistController {
     private var delta = FrameDelta()
     private var frameTimer: Timer?
     private var capturing = false
-    private var loggedFirstFrame = false
+    /// Приложение и окно, которые уже снимали в этой встрече (`CallWindow`).
+    private var callApp: String?
+    private var callWindow: CGWindowID?
+    /// Итог съёмки встречи для журнала: сколько раз смотрели и почему не снялось.
+    private var looks = (captured: 0, noWindow: 0, failed: 0)
     /// Остановленные встречи, чей журнал пересчитать по готовой расшифровке.
     private var awaitingTranscript: Set<String> = []
 
@@ -59,6 +63,7 @@ final class MeetingAssistController {
         assist.onOpenCheckup = { [weak self] in self?.model.openSettings(.fullCheckup) }
         assist.onLoadJournal = { [weak self] id in self?.loadJournal(id) }
         assist.onLoadSlides = { [weak self] id in self?.loadSlides(id) }
+        assist.onDeleteSlide = { [weak self] id, slide in self?.deleteSlide(slide, meeting: id) }
         assist.onOpenFrames = { [weak self] in
             guard let folder = self?.folder else { return }
             NSWorkspace.shared.open(folder.appendingPathComponent(FrameDelta.folderName, isDirectory: true))
@@ -90,7 +95,9 @@ final class MeetingAssistController {
         assist.hint = nil
         assist.judgeNote = nil
         assist.framesCount = 0
-        loggedFirstFrame = false
+        callApp = nil
+        callWindow = nil
+        looks = (0, 0, 0)
         // Слайды — из Настроек; выключенные посреди встречи снова включатся в следующей.
         assist.framesConsent = model.settings.meetingAssist.slides
         assist.framesState = assist.framesConsent ? .watching : .off
@@ -104,6 +111,9 @@ final class MeetingAssistController {
     private func recordingStopped(_ id: String, folder: URL) {
         frameTimer?.invalidate()
         frameTimer = nil
+        if looks != (0, 0, 0) {
+            AppLog.shared.event("frames", "done: saved=\(delta.count) looks=\(looks.captured) no window=\(looks.noWindow) failed=\(looks.failed)")
+        }
         meetingID = nil
         session = nil
         self.folder = nil
@@ -181,6 +191,20 @@ final class MeetingAssistController {
         }
     }
 
+    /// Слайд и его текст — в Корзину: передумать можно, а из поиска текст уйдёт со следующим обновлением индекса.
+    private func deleteSlide(_ slide: MeetingSlide, meeting id: String) {
+        do {
+            for file in MeetingSlides.files(slide) { try FileManager.default.trashItem(at: file, resultingItemURL: nil) }
+        } catch {
+            AppLog.shared.event("frames", "delete failed: \(error.localizedDescription)")
+            NSSound.beep()
+            loadSlides(id)
+            return
+        }
+        // Лента обновляется сразу: пока диск перечитывается, удалённый слайд не должен мелькать.
+        assist.slides[id]?.removeAll { $0.url == slide.url }
+    }
+
     // MARK: M9 — подсказки
 
     private func requestHint(_ question: MeetingQuestion, folder: URL) {
@@ -247,48 +271,66 @@ final class MeetingAssistController {
         guard !capturing else { return }
         capturing = true
         let at = model.meetingElapsed
+        let current = callApp, remembered = callWindow
         Task { [weak self] in
             defer { self?.capturing = false }
             let lookup: MeetingFrameCapture.WindowLookup
             do {
-                lookup = try await MeetingFrameCapture.findCallWindow()
+                lookup = try await MeetingFrameCapture.findCallWindow(current: current, remembered: remembered)
             } catch {
                 AppLog.shared.event("frames", "window list failed: \(error.localizedDescription)")
-                self?.assist.framesState = .noWindow
+                self?.noCallWindow(folder: folder)
                 return
             }
-            guard let window = lookup.window else {
+            guard let window = lookup.window, let app = lookup.app else {
                 if self?.assist.framesState != .noWindow {
-                    AppLog.shared.event("frames", "no call window: mic=\(lookup.micApp ?? "none") candidates=\(lookup.candidates)")
+                    AppLog.shared.event("frames", "no call window: app=\(lookup.app?.name ?? "none") windows=\(lookup.candidates)")
                 }
-                self?.assist.framesState = .noWindow
+                self?.noCallWindow(folder: folder)
                 return
             }
             do {
                 let image = try await MeetingFrameCapture.capture(window)
-                if self?.assist.framesCount == 0, self?.loggedFirstFrame != true {
-                    self?.loggedFirstFrame = true
-                    AppLog.shared.event("frames", "capturing \(window.owningApplication?.applicationName ?? "?") (\(lookup.rule))")
+                // Пока шёл снимок, в окне браузера могли открыть другую вкладку.
+                if app.kind != .meeting {
+                    let after = try await MeetingFrameCapture.findCallWindow(current: app.name, remembered: window.windowID)
+                    guard after.window?.windowID == window.windowID else { self?.noCallWindow(folder: folder); return }
                 }
-                self?.frameCaptured(image, at: at, folder: folder)
+                await self?.frameCaptured(image, at: at, folder: folder, app: app.name, window: window.windowID)
             } catch {
-                AppLog.shared.event("frames", "capture failed: \(error.localizedDescription)")
+                guard self?.folder == folder else { return }
+                // Сбой на каждом взгляде журнал не забивает: полный счёт — в строке «done».
+                if self?.looks.failed == 0 { AppLog.shared.event("frames", "capture failed: \(error.localizedDescription)") }
+                self?.looks.failed += 1
             }
         }
     }
 
-    private func frameCaptured(_ image: CGImage, at: Double, folder: URL) {
+    private func noCallWindow(folder: URL) {
+        guard folder == self.folder, assist.framesConsent else { return }
+        looks.noWindow += 1
+        assist.framesState = .noWindow
+    }
+
+    private func frameCaptured(_ image: CGImage, at: Double, folder: URL, app: String, window: CGWindowID) async {
         // Встреча кончилась или согласие сняли, пока шёл снимок, — кадр не пишем.
         guard folder == self.folder, assist.framesConsent, meetingID != nil else { return }
         assist.framesState = .watching
-        guard delta.observe(MeetingFrameCapture.thumbnail(image)) else { return }
+        looks.captured += 1
+        if callApp != app { AppLog.shared.event("frames", "capturing \(app)") }
+        callApp = app
+        callWindow = window
+        let verdict = delta.observe(MeetingFrameCapture.thumbnail(image))
+        guard verdict != .skip else { return }
+        // Текст кадра — локально через Vision; в индекс и сводку идёт только он и путь.
+        let text = await Task.detached(priority: .utility) { ImageOCR.recognize(image) }.value
+        // Пока распознавали, встреча могла кончиться или согласие снять.
+        guard folder == self.folder, assist.framesConsent, delta.accept(verdict, text: text) else { return }
         assist.framesCount = delta.count
         let url = folder.appendingPathComponent(FrameDelta.folderName, isDirectory: true)
             .appendingPathComponent(FrameDelta.fileName(at: at))
         Task.detached(priority: .utility) {
-            // Текст кадра — локально через Vision; в индекс и сводку идёт только он и путь.
-            FrameStore.save(to: url, write: { MeetingFrameCapture.writeJPEG(image, to: $0) },
-                            ocr: { ImageOCR.recognize($0) })
+            FrameStore.save(to: url, write: { MeetingFrameCapture.writeJPEG(image, to: $0) }, ocr: { _ in text })
         }
     }
 }

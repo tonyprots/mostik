@@ -1432,11 +1432,15 @@ def load_inputs(folder: Path) -> Inputs:
     # Кадры окна встречи (W26) — только с распознанным текстом: модели идут путь и текст, не картинка.
     frames = folder / FRAMES_DIR
     if frames.is_dir():
-        for path in sorted(frames.iterdir()):
-            relative = f"{FRAMES_DIR}/{path.name}"
-            if path.suffix.lower() in IMAGE_EXT and relative not in seen and ocr_sidecar(path).exists():
-                seen.add(relative)
-                inputs.images.append({"path": relative, "caption": "кадр окна встречи", "_file": str(path)})
+        slides = [path for path in sorted(frames.iterdir())
+                  if path.suffix.lower() in IMAGE_EXT and f"{FRAMES_DIR}/{path.name}" not in seen
+                  and ocr_sidecar(path).exists()]
+        # Слайдов бывает больше, чем влезает: берём по всей встрече, а не первые подряд.
+        room = MAX_IMAGES - len(inputs.images)
+        if len(slides) > room > 0:
+            slides = [slides[index * len(slides) // room] for index in range(room)]
+        for path in slides:
+            inputs.images.append({"path": f"{FRAMES_DIR}/{path.name}", "caption": "кадр окна встречи", "_file": str(path)})
     inputs.images = inputs.images[:MAX_IMAGES]
     for image in inputs.images:
         sidecar = ocr_sidecar(Path(image.pop("_file")))
