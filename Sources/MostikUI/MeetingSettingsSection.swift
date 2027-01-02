@@ -40,8 +40,8 @@ struct MeetingSettingsSection: View {
             ArchiveSettingsSection(model: model, part: .brief)
             FormDivider()
             FormToggle(title: L("Брать встречи из календаря", "Use your calendar"),
-                       hint: calendar ? L("Mostik возьмёт оттуда название встречи, участников и ссылку на звонок. Выберите, из каких календарей:",
-                                          "Mostik takes the meeting title, attendees and call link from it. Choose which calendars:")
+                       hint: calendar ? L("Mostik возьмёт оттуда название, участников и ссылку на звонок.",
+                                          "Mostik takes the meeting title, attendees and call link from it.")
                                       : L("Тогда записи сами получат название и участников, а перед встречей придут напоминание и справка.",
                                           "Recordings then get a title and attendees by themselves, and you get a reminder and a brief before the meeting."),
                        details: L("Mostik только читает события и только из календарей, которые вы подключите. Имена участников ещё и пополняют словарь, чтобы фамилии писались правильно.",
@@ -86,6 +86,7 @@ struct MeetingSettingsSection: View {
                        details: L("Mostik раз в \(model.settings.meetingAssist.frameInterval) с смотрит на окно звонка и сохраняет кадр, когда слайд сменился. Другие приложения не снимаются, а окно мессенджера — только когда звонок идёт в нём самом. Текст слайдов распознаётся на Mac и попадает в сводку встречи. Встречи «Только текст» не снимаются; у встреч «Только на этом Mac» кадры, как и расшифровка, не уходят в облако и агентам. В самой встрече съёмку можно выключить.",
                                   "Every \(model.settings.meetingAssist.frameInterval) s Mostik looks at the call window and saves a frame when the slide changes. Other apps are never captured, and a messenger’s window only while the call is in that messenger. Slide text is recognised on the Mac and goes into the meeting summary. “Text only” meetings are never captured; for “This Mac only” meetings frames, like the transcript, never go to the cloud or agents. You can turn it off during a meeting."),
                        warning: slidesBlocked,
+                       action: slidesBlocked ? (L("Дать доступ", "Allow access"), { model.onRequestPermission(.screenCapture) }) : nil,
                        isOn: Binding(get: { model.settings.meetingAssist.slides },
                                      set: { on in
                                          var s = model.settings
@@ -93,14 +94,6 @@ struct MeetingSettingsSection: View {
                                          model.onUpdateSettings(s)
                                          if on { model.meetingAssist.onEnableSlides() }
                                      }))
-            if slidesBlocked {
-                FormSub {
-                    FormRow(title: L("Доступ «Запись экрана»", "Screen Recording access"), hint: nil) {
-                        Button(L("Открыть настройки", "Open Settings")) { model.onRequestPermission(.screenCapture) }
-                            .buttonStyle(.mostik(.secondary, compact: true))
-                    }
-                }
-            }
             FormDivider()
             MeetingAssistSettingsSection(model: model)  // П7: подсказки во время встречи
             FormDivider()

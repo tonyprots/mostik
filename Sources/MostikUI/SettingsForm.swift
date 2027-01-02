@@ -179,27 +179,34 @@ struct FormToggle: View {
     var hint: String? = nil
     var details: String? = nil
     var warning = false
+    /// Чего не хватает, чтобы настройка заработала («Дать доступ») — кнопкой рядом с переключателем.
+    var action: (title: String, perform: () -> Void)? = nil
     @Binding var isOn: Bool
     var enabled = true
 
     var body: some View {
         FormRow(title: title, keys: keys, hint: hint, details: details, warning: warning, enabled: enabled) {
-            FormSwitch(isOn: $isOn, label: title)
+            HStack(spacing: DS.Space.s) {
+                if let action {
+                    Button(action.title, action: action.perform).buttonStyle(.mostik(.secondary, compact: true))
+                }
+                FormSwitch(isOn: $isOn, label: title)
+            }
         }
     }
 }
 
-/// Подпункты настройки: строки с отступом и чертой слева, чтобы было видно, к чему они относятся.
+/// Подпункты настройки: утопленная карточка прямо под своей строкой, на всю её ширину.
+/// Одной кнопке карточка не нужна: действие ставится в саму строку (`FormToggle.action`).
 struct FormSub<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) { content }
-            .padding(.leading, DS.Space.m)
-            .overlay(alignment: .leading) {
-                Rectangle().fill(Palette.edge).frame(width: 2).padding(.vertical, DS.Space.xs)
-            }
-            .padding(.leading, DS.Space.xxs)
+            .padding(.horizontal, DS.Space.s)
+            .background(Palette.sunken, in: RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous).strokeBorder(Palette.edge))
+            .padding(.top, 2)
             .padding(.bottom, DS.Space.s)
     }
 }
