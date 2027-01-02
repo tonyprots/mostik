@@ -61,7 +61,7 @@ extension Snapshots {
             // Слайды не снимаются — причина словами: во время записи и на странице встречи.
             let browser = "Google Chrome"
             write(VStack(alignment: .leading, spacing: DS.Space.s) {
-                ForEach(Array([CallWindow.Missing.tab(app: browser), .messenger(app: "Telegram"), .window(app: "Zoom"), .noCall].enumerated()),
+                ForEach(Array([CallWindow.Missing.tab(app: browser), .messenger(app: "Telegram"), .chats(app: "Telegram"), .window(app: "Zoom"), .noCall].enumerated()),
                         id: \.offset) { _, reason in
                     let missing = MeetingAssistModel()
                     let _ = missing.framesState = .noWindow(reason)

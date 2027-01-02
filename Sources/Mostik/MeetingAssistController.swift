@@ -36,6 +36,9 @@ final class MeetingAssistController {
     private var lookInterval: TimeInterval = 0
     /// Мессенджер, из чьего окна сохранён хотя бы один кадр.
     private var chatApp: String?
+    /// Слайды включили посреди этой встречи: выбор явный, но только на неё.
+    private var chatsThisMeeting = false
+    private var chatsAllowed: Bool { model.settings.meetingAssist.messengerWindow || chatsThisMeeting }
     /// Остановленные встречи, чей журнал пересчитать по готовой расшифровке.
     private var awaitingTranscript: Set<String> = []
 
@@ -68,6 +71,13 @@ final class MeetingAssistController {
         assist.onOpenCheckup = { [weak self] in self?.model.openSettings(.fullCheckup) }
         assist.onLoadJournal = { [weak self] id in self?.loadJournal(id) }
         assist.onLoadSlides = { [weak self] id in self?.loadSlides(id) }
+        assist.onAllowMessenger = { [weak self] in
+            guard let self else { return }
+            var settings = model.settings
+            settings.meetingAssist.messengerWindow = true
+            model.onUpdateSettings(settings)
+            frameTick()
+        }
         assist.onDeleteSlide = { [weak self] id, slide in self?.deleteSlide(slide, meeting: id) }
         assist.onOpenFrames = { [weak self] in
             guard let folder = self?.folder else { return }
@@ -105,6 +115,7 @@ final class MeetingAssistController {
         looks = (0, 0, 0)
         missed = [:]
         chatApp = nil
+        chatsThisMeeting = false
         assist.framesChatApp = nil
         // Слайды — из Настроек; выключенные посреди встречи снова включатся в следующей.
         assist.framesConsent = model.settings.meetingAssist.slides
@@ -262,6 +273,7 @@ final class MeetingAssistController {
 
     private func toggleFrames() {
         assist.framesConsent.toggle()
+        chatsThisMeeting = assist.framesConsent
         // Включили без разрешения — сразу вносим Mostik в «Запись экрана», иначе счётчик молча стоит на нуле.
         if assist.framesConsent, !MeetingFrameCapture.permissionGranted { Permissions.openScreenCapture() }
         if meetingID != nil {
@@ -307,12 +319,16 @@ final class MeetingAssistController {
                 self?.noCallWindow(reason, folder: folder)
                 return
             }
+            guard !lookup.chats || self?.chatsAllowed == true else {
+                self?.noCallWindow(.chats(app: app.name), folder: folder)
+                return
+            }
             do {
                 let image = try await MeetingFrameCapture.capture(window)
                 // Пока шёл снимок, в окне браузера могли открыть другую вкладку.
                 if app.kind != .meeting {
                     let after = try await MeetingFrameCapture.findCallWindow(current: app.name, remembered: window.windowID)
-                    guard after.window?.windowID == window.windowID else {
+                    guard after.window?.windowID == window.windowID, after.chats == lookup.chats else {
                         self?.noCallWindow(CallWindow.missing(app), folder: folder)
                         return
                     }
@@ -341,7 +357,7 @@ final class MeetingAssistController {
     private func frameCaptured(_ image: CGImage, at: Double, folder: URL, app: String, window: CGWindowID,
                                chats: Bool) async {
         // Встреча кончилась или согласие сняли, пока шёл снимок, — кадр не пишем.
-        guard folder == self.folder, assist.framesConsent, meetingID != nil else { return }
+        guard folder == self.folder, assist.framesConsent, meetingID != nil, !chats || chatsAllowed else { return }
         assist.framesState = .watching
         looks.captured += 1
         if callApp != app { AppLog.shared.event("frames", "capturing \(app)") }
@@ -354,7 +370,7 @@ final class MeetingAssistController {
         // Текст кадра — локально через Vision; в индекс и сводку идёт только он и путь.
         let text = await Task.detached(priority: .utility) { ImageOCR.recognize(image) }.value
         // Пока распознавали, встреча могла кончиться или согласие снять.
-        guard folder == self.folder, assist.framesConsent, delta.accept(verdict, text: text) else { return }
+        guard folder == self.folder, assist.framesConsent, !chats || chatsAllowed, delta.accept(verdict, text: text) else { return }
         assist.framesCount = delta.count
         if chats { chatApp = app }
         let url = folder.appendingPathComponent(FrameDelta.folderName, isDirectory: true)

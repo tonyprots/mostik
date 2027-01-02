@@ -63,6 +63,8 @@ public final class MeetingAssistModel: ObservableObject {
     /// Слайды включили в Настройках: нет разрешения «Запись экрана» — внести Mostik в список и открыть его.
     public var onEnableSlides: () -> Void = {}
     /// «Проверка» в Настройках Mostik.
+    /// «Снимать и здесь»: окно мессенджера с перепиской — с согласия человека.
+    public var onAllowMessenger: () -> Void = {}
     public var onOpenCheckup: () -> Void = {}
     public var onLoadJournal: (String) -> Void = { _ in }
     public var onOpenFrames: () -> Void = {}
@@ -95,6 +97,12 @@ public final class MeetingAssistModel: ObservableObject {
                 ? L("Слайдов нет: не слышно было, что звонок идёт в \(app).", "No slides: Mostik couldn’t tell that the call was in \(app).")
                 : L("Часть слайдов могла пропасть: \(time) не слышно было, что звонок идёт в \(app).",
                     "Some slides may be missing: for \(time) Mostik couldn’t tell that the call was in \(app).")
+        case .chats(let app):
+            return none
+                ? L("Слайдов нет: звонок шёл в \(app), а снимать его окно с перепиской вы не разрешали.",
+                    "No slides: the call was in \(app), and you haven’t allowed capturing its window with your chats.")
+                : L("Часть слайдов могла пропасть: \(time) звонок шёл в \(app), а снимать его окно вы не разрешали.",
+                    "Some slides may be missing: for \(time) the call was in \(app), and you hadn’t allowed capturing its window.")
         case .window(let app):
             return none
                 ? L("Слайдов нет: окно звонка в \(app) не нашлось.", "No slides: no call window was found in \(app).")
@@ -130,6 +138,9 @@ public final class MeetingAssistModel: ObservableObject {
         case .noWindow(.messenger(let app)):
             return L("Слайды не снимаются: не слышно, что звонок идёт в \(app). Начнутся, когда там будут и микрофон, и звук.",
                      "No slides now: can’t tell that the call is in \(app). They start once it uses both the microphone and sound.")
+        case .noWindow(.chats(let app)):
+            return L("Слайды не снимаются: звонок в \(app), а в его окне видна переписка.",
+                     "No slides: the call is in \(app), and its window shows your chats.")
         case .noWindow(.window(let app)):
             return L("Слайды не снимаются: окно звонка в \(app) не найдено. Откройте его.",
                      "No slides now: no call window found in \(app). Open it.")

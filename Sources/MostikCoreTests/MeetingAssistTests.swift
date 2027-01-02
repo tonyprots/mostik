@@ -13,6 +13,12 @@ func runMeetingAssistTests() {
         equal(bad?.frameInterval, MeetingAssistSettings.defaultFrameInterval, "шаг вне списка — по умолчанию")
         let ten = try? JSONDecoder().decode(MeetingAssistSettings.self, from: Data(#"{"frameInterval":10}"#.utf8))
         equal(ten?.frameInterval, 3, "прежнее умолчание 10 с — теперь 3 с")
+        func assist(_ json: String) -> MeetingAssistSettings? { try? JSONDecoder().decode(MeetingAssistSettings.self, from: Data(json.utf8)) }
+        equal(assist("{}")?.messengerWindow, false, "новый человек ничего не выбирал — переписку не снимаем")
+        equal(assist(#"{"slides":true}"#)?.messengerWindow, true, "слайды включил сам ещё до умолчания — выбор явный")
+        equal(assist(#"{"slides":false}"#)?.messengerWindow, false)
+        let fresh = (try? JSONEncoder().encode(MeetingAssistSettings())).flatMap { String(data: $0, encoding: .utf8) }
+        equal(assist(fresh ?? "")?.messengerWindow, false, "сохранённое умолчание выбором не становится")
         var s = MostikSettings()
         s.meetingAssist.hints = true
         s.meetingAssist.frameInterval = 20
@@ -288,7 +294,7 @@ func runMeetingAssistTests() {
         equal(SlidesMissed(tally: [.tab(app: "Safari"): 19], interval: 3), nil, "меньше минуты — не пропажа")
         let note = SlidesMissed(tally: [.noCall: 90, .tab(app: "Safari"): 40, .window(app: "Zoom"): 21], interval: 3)
         equal(note, SlidesMissed(reason: .tab(app: "Safari"), seconds: 120))
-        for reason in [CallWindow.Missing.tab(app: "Safari"), .messenger(app: "Telegram"), .window(app: "Zoom")] {
+        for reason in [CallWindow.Missing.tab(app: "Safari"), .messenger(app: "Telegram"), .chats(app: "Telegram"), .window(app: "Zoom")] {
             let value = SlidesMissed(reason: reason, seconds: 90)
             equal(SlidesMissed(manifest: [SlidesMissed.manifestKey: value.manifestValue]), value, "манифест читается обратно")
         }

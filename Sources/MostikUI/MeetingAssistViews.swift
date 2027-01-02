@@ -114,6 +114,11 @@ struct FramesStatusRow: View {
                         .buttonStyle(.mostik(.quiet, compact: true))
                     Button(L("Системные настройки…", "System Settings…")) { assist.onOpenScreenSettings() }
                         .buttonStyle(.mostik(.secondary, compact: true))
+                } else if case .noWindow(.chats) = assist.framesState {
+                    Button(L("Снимать и здесь", "Capture here too")) { assist.onAllowMessenger() }
+                        .buttonStyle(.mostik(.secondary, compact: true))
+                        .help(L("Снимать окно мессенджера в этом и следующих звонках. Переписка на экране попадёт в слайды. Отменить: выключите слайды в Настройках.",
+                                "Capture the messenger window in this and later calls. Chats on screen will get into the slides. To undo, turn slides off in Settings."))
                 } else if assist.framesCount > 0 {
                     Button(L("Папка слайдов", "Slides folder")) { assist.onOpenFrames() }
                         .buttonStyle(.mostik(.quiet, compact: true))
