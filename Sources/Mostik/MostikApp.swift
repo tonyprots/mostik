@@ -175,9 +175,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
                 MainActor.assumeIsolated { self?.hudChanged(phase) }
             }
         guard let model else { return }
-        hudControlsCancellable = model.$verifyProgress.map { $0 != nil }.removeDuplicates()
-            .combineLatest(model.$verifyStage)
-            .map { $0 && $1 != "asr" }.removeDuplicates()
+        hudControlsCancellable = model.$canInsertNow.removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
                 guard let self, let panel = self.hudPanel else { return }
@@ -206,7 +204,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
         case .recording:
             panel.ignoresMouseEvents = model.voiceEdit.isShowing
         case .transcribing:
-            panel.ignoresMouseEvents = model.voiceEdit.isShowing || model.verifyProgress == nil || model.verifyStage == "asr"
+            panel.ignoresMouseEvents = model.voiceEdit.isShowing || !model.canInsertNow
         default:
             panel.ignoresMouseEvents = true
         }

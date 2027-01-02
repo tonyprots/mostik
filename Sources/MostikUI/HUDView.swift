@@ -5,7 +5,6 @@ import MostikCore
 /// Запись → расшифровка → итог; состояния сменяются пружиной без отскока.
 public struct HUDView: View {
     @ObservedObject var model: AppModel
-    @Environment(\.mostikSnapshot) private var snapshot
 
     /// Размер самой пилюли; панель вокруг шире — под тень.
     public static let size = CGSize(width: 400, height: 44)
@@ -64,14 +63,14 @@ public struct HUDView: View {
                     model.onHUDDrag(.ended)
                 }
         )
-        // VoiceOver читает пилюлю одной фразой: «Идёт запись, уровень звука, 0:42, Стоп — правый Option…, RU».
+        // VoiceOver читает пилюлю одной фразой: «Идёт запись, уровень звука, 0:42, Стоп — правый Option…».
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.updatesFrequently)
     }
 
     // MARK: Состояния
 
-    /// Точка · волна до таймера · таймер · через 2 с «Отпустите правый ⌥ · Отмена esc» капсулами · язык с шевроном.
+    /// Точка · волна до таймера · таймер · через 2 с «Отпустите правый ⌥ · Отмена esc» капсулами.
     private var recording: some View {
         HStack(spacing: 0) {
             RecordingDot(paused: model.dictationPaused, toggle: model.onToggleDictationPause)
@@ -120,52 +119,42 @@ public struct HUDView: View {
                 }
                 .animation(Motion.spring, value: clock.elapsed >= HUDHint.delay)
             }
-            languageChip
-                .padding(.leading, 6)
         }
         .padding(.leading, 18)
         .padding(.trailing, 16)
     }
 
-    /// Микрофон уже выключен: вместо волны — индикатор обработки, без подписи «микрофон выключен» (R3b).
-    @ViewBuilder private var transcribing: some View {
-        if let progress = model.verifyProgress { verifying(progress) } else { transcribingPlain }
-    }
-
-    /// Полоса одна на все этапы, меняется только подпись. `asr` — основная модель догоняет речь: без кнопки,
-    /// вставлять ещё нечего. Сверка второй моделью и причёсывание — с выходом «Вставить сразу».
-    private func verifying(_ progress: DictationProgress) -> some View {
-        let catchingUp = model.verifyStage == "asr"
-        return HStack(spacing: 0) {
+    /// Микрофон уже выключен: вместо волны — одна надпись и одна полоса до готового текста. Распознавание, сверка
+    /// и причёсывание человеку не различны: этапы не подписываем, раскладка от них не меняется. Место под
+    /// «Вставить сразу» занято с самого начала, поэтому полоса не сдвигается, когда кнопка появляется.
+    private var transcribing: some View {
+        HStack(spacing: DS.Space.m) {
             if model.busyHint {
                 busyHintText
+                Spacer(minLength: 0)
             } else {
-                Text(catchingUp ? L("Распознаю", "Transcribing")
-                     : model.verifyStage == "polish" ? L("Причёсываю", "Polishing") : L("Сверяю", "Checking"))
+                Text(L("Расшифровка", "Transcribing"))
                     .font(TType.bodyStrong)
                     .lineLimit(1)
                     .fixedSize()
                     .foregroundStyle(Palette.inkSecondary)
-                    .padding(.trailing, DS.Space.s)
-                RunningProgress(progress: progress).frame(width: 72)
+                RunningProgress(progress: model.dictationProgress)
             }
-            Spacer(minLength: DS.Space.s)
-            if catchingUp {
-                languageLabel  // кнопки нет — справа язык, как в обычной расшифровке
-            } else {
-                Button(L("Вставить сразу", "Insert now")) { model.onInsertFast() }
-                    .buttonStyle(.mostik(.secondary, compact: true))
-                    .help(model.verifyStage == "polish"
-                          ? L("Вставить текст без причёсывания, не дожидаясь модели", "Insert the text unpolished, without waiting for the model")
-                          : L("Вставить текст первой модели, не дожидаясь сверки второй",
-                              "Insert the first model’s text without waiting for the second check"))
-            }
+            Button(L("Вставить сразу", "Insert now")) { model.onInsertFast() }
+                .buttonStyle(.mostik(.secondary, compact: true))
+                .fixedSize()
+                .help(L("Вставить текст как есть, не дожидаясь проверки и причёсывания",
+                        "Insert the text as it is, without waiting for the recheck and polishing"))
+                .opacity(model.canInsertNow ? 1 : 0)
+                .disabled(!model.canInsertNow)
+                .accessibilityHidden(!model.canInsertNow)
+                .animation(Motion.quick, value: model.canInsertNow)
         }
         .padding(.leading, 18)
-        .padding(.trailing, catchingUp ? 16 : 6)
+        .padding(.trailing, 6)
     }
 
-    /// Нажатие во время расшифровки новую запись не начинает — говорим это вместо подписи этапа.
+    /// Нажатие во время расшифровки новую запись не начинает — говорим это вместо полосы.
     private var busyHintText: some View {
         Text(L("После вставки нажмите ещё раз", "Press again after the text is pasted"))
             .font(TType.bodyStrong)
@@ -173,27 +162,6 @@ public struct HUDView: View {
             .minimumScaleFactor(0.85)
             .foregroundStyle(Palette.ink)
             .accessibilityAddTraits(.updatesFrequently)
-    }
-
-    private var transcribingPlain: some View {
-        HStack(spacing: 0) {
-            WorkingArc()
-                .frame(width: 14, height: 14)
-                .padding(.trailing, 10)
-            if model.busyHint {
-                busyHintText
-            } else {
-                Text(L("Расшифровка…", "Transcribing…"))
-                    .font(TType.bodyStrong)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .foregroundStyle(Palette.inkSecondary)
-            }
-            Spacer(minLength: DS.Space.s)
-            languageLabel
-        }
-        .padding(.leading, 18)
-        .padding(.trailing, 16)
     }
 
     /// Итог. С сомнениями — ссылка в историю: «Вставлено · 2 слова под вопросом ›».
@@ -295,62 +263,6 @@ public struct HUDView: View {
     }
 
     // MARK: Части
-
-    /// Язык при расшифровке — подпись: менять его уже поздно.
-    private var languageLabel: some View {
-        Text((model.recordingLanguage ?? model.settings.language).uppercased())
-            .font(TType.captionStrong)
-            .foregroundStyle(Palette.inkSecondary)
-            .fixedSize()
-            .accessibilityLabel(L("Язык: ", "Language: ") + (model.recordingLanguage ?? model.settings.language).uppercased())
-    }
-
-    /// Язык во время записи — кнопка-меню с шевроном (R3b): «RU ⌄» читается как выбор, а не как ярлык.
-    /// Панель не активирует приложение, поэтому меню открывается без кражи фокуса у поля ввода.
-    /// В снимке `ImageRenderer` меню AppKit не рисует — там тот же ярлык.
-    @ViewBuilder private var languageChip: some View {
-        let chip = HStack(spacing: 3) {
-            Text((model.recordingLanguage ?? model.settings.language).uppercased())
-                .font(TType.captionStrong)
-            Image(systemName: "chevron.down")
-                .font(.system(size: 8, weight: .bold))
-        }
-        .foregroundStyle(Palette.inkSecondary)
-        .padding(.horizontal, 6)
-        .frame(height: 22)
-        .background(Capsule(style: .continuous).strokeBorder(Palette.edgeStrong, lineWidth: 1))
-        .frame(minWidth: 40, minHeight: 40)
-        .contentShape(Rectangle())
-        .fixedSize()
-        if snapshot {
-            chip.accessibilityLabel(L("Язык: ", "Language: ") + (model.recordingLanguage ?? model.settings.language).uppercased())
-        } else {
-            Menu {
-                Text(L("Для следующей диктовки", "For the next dictation"))
-                // Свои языки и языки Mac — сразу, остальные полсотни — подменю.
-                let first = DictationLanguages.suggested(chosen: model.usedLanguages)
-                ForEach(first, id: \.self) { languageItem($0) }
-                Menu(L("Другие языки", "Other languages")) {
-                    ForEach(DictationLanguages.others(except: first), id: \.self) { languageItem($0) }
-                }
-            } label: { chip }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(L("Выбрать язык следующей диктовки", "Choose the language for the next dictation"))
-            .accessibilityLabel(L("Выбрать язык следующей диктовки", "Choose the language for the next dictation"))
-        }
-    }
-
-    private func languageItem(_ code: String) -> some View {
-        let name = DictationLanguages.name(code)
-        return Button {
-            model.changeSettings { LanguageChoice.setMain(code, in: &$0) }
-        } label: {
-            if model.settings.language == code { Label(name, systemImage: "checkmark") } else { Text(name) }
-        }
-    }
 
     /// Видимая строка короткая: «· 2 слова под вопросом». Что спросит агент — в подсказке и для VoiceOver,
     /// иначе русская строка не помещается в 400 pt.
@@ -454,32 +366,6 @@ private struct RunningProgress: View {
             }
             .accessibilityValue(Text(verbatim: "\(Int((progress.shown(at: Date()) * 100).rounded())) %"))
         }
-    }
-}
-
-/// Индикатор обработки: дуга, которая вращается; в снимке неподвижна.
-private struct WorkingArc: View {
-    @Environment(\.mostikSnapshot) private var snapshot
-
-    var body: some View {
-        if snapshot {
-            arc(0)
-        } else {
-            TimelineView(.animation) { context in
-                let t = context.date.timeIntervalSinceReferenceDate
-                arc(t.truncatingRemainder(dividingBy: 0.9) / 0.9 * 360)
-            }
-        }
-    }
-
-    private func arc(_ degrees: Double) -> some View {
-        ZStack {
-            Circle().stroke(Palette.edgeStrong, lineWidth: 2)
-            Circle().trim(from: 0, to: 0.28)
-                .stroke(Palette.ink, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                .rotationEffect(.degrees(degrees - 90))
-        }
-        .accessibilityLabel(L("Идёт расшифровка", "Transcribing"))
     }
 }
 

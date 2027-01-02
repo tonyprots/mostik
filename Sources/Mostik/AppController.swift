@@ -747,9 +747,9 @@ final class AppController {
             // Клавишу отпустили: полоса в плашке, а пока ждём вторую модель или причёсывание — и «Вставить сразу».
             if task == "dictation" {
                 if let progressSession, progressSession == session?.processingID, model.hud == .transcribing, total > 0 {
-                    model.verifyStage = stage
-                    let now = Date()
-                    model.verifyProgress = (model.verifyProgress ?? DictationProgress(at: now)).expecting(eta, at: now)
+                    // `asr` — основная модель догоняет речь: вставлять ещё нечего.
+                    if stage != "asr", !model.canInsertNow { model.canInsertNow = true }
+                    model.dictationProgress = model.dictationProgress.expecting(eta, at: Date())
                 }
                 return
             }
@@ -1108,7 +1108,6 @@ final class AppController {
         recorder.onPCM = { pcm in gate.push(pcm) }
         session = Session(id: id, frontBundleID: bundleID, agentAtStart: false, wav: wav, language: settings.language, project: nil,
                           sources: settings.extraSources, polish: nil)
-        model.recordingLanguage = settings.language
         session?.menuTarget = pendingMenuTarget
         pendingMenuTarget = nil
         perf?.begin("recorder.start")
@@ -1200,7 +1199,6 @@ final class AppController {
         // Движок слушает stdin по порядку: `start` уходит раньше первого `audio` — шлюз открываем после.
         let engine = self.engine
         let language = polishPlan.language ?? current.language
-        model.recordingLanguage = language
         engine.startSession(id, language: language, project: project,
                             verify: settings.verify, agent: agent, sources: settings.extraSources, polish: polish,
                             languages: polishPlan.language != nil ? [] : LanguageChoice.request(settings: settings, preferred: Locale.preferredLanguages),
@@ -1427,7 +1425,7 @@ final class AppController {
             guard self.machine.currentSession == id else { return }
             self.session?.result = result
             // Текст готов: полоса добегает до конца, пока идёт вставка (DictationProgress).
-            self.model.verifyProgress = self.model.verifyProgress?.finished(at: Date())
+            self.model.dictationProgress = self.model.dictationProgress.finished(at: Date())
             self.apply(self.machine.handle(.resultReady))
         }
     }
@@ -1871,7 +1869,7 @@ final class AppController {
             // Правка словаря без сомнений — «поправить слово ›» в той же плашке (L2), не отдельная карточка.
             let spelling = LearnPromptPolicy.showsSpellingChip(doubts: shownDoubts, corrections: result.corrections.count) ? id : nil
             // Полная полоса видна мгновение, прежде чем плашка сменится итогом.
-            if model.verifyProgress != nil { try? await Task.sleep(for: .seconds(DictationProgress.finishHold)) }
+            if model.hud == .transcribing { try? await Task.sleep(for: .seconds(DictationProgress.finishHold)) }
             if ownsHUD(id) { model.hud = .done(summary: summary, doubts: shownDoubts, agent: agent, spelling: spelling) }
         case .clipboard(let reason) where reason == DeliveryReason.notInserted.rawValue:
             // R2: поле не изменилось — карточка, текст в буфере и в истории.

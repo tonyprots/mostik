@@ -110,7 +110,6 @@ public final class AppModel: ObservableObject {
     // Состояние
     @Published public var engineStatus: EngineStatus = .starting
     public private(set) var hudSession = HUDSession()
-    @Published public var recordingLanguage: String?
 
     public func beginHUDSession(_ id: String) {
         hudSession.begin(id)
@@ -134,17 +133,21 @@ public final class AppModel: ObservableObject {
             case .transcribing: menuIcon.set(.transcribing)
             default: menuIcon.set(.idle)
             }
-            if hud != .transcribing { verifyProgress = nil; verifyStage = "verify"; busyHint = false }
+            // Сбрасываем на входе, а не на выходе: пока плашка гаснет, полоса остаётся как была.
+            if hud == .transcribing, oldValue != .transcribing {
+                dictationProgress = DictationProgress()
+                canInsertNow = false
+                busyHint = false
+            }
         }
     }
-    /// Полоса после отпускания клавиши, одна на все этапы до готового текста; nil — движок ещё не ответил.
-    @Published public var verifyProgress: DictationProgress? = nil
-    /// Чего ждём под полосой: `verify` — вторую модель, `polish` — причёсывание (кнопка обрывает и его),
-    /// `asr` — основная модель догоняет речь после отпускания клавиши (кнопки нет: без неё текста нет).
-    @Published public var verifyStage: String = "verify"
+    /// Полоса после отпускания клавиши, одна на все этапы до готового текста; идёт сразу, прогноз движка её уточняет.
+    @Published public var dictationProgress = DictationProgress()
+    /// Основная модель договорила, ждём только проверку или причёсывание: текст уже можно вставить как есть.
+    @Published public var canInsertNow = false
     /// Клавишу нажали, пока идёт расшифровка: новая запись не началась — плашка говорит об этом пару секунд.
     @Published public var busyHint = false
-    /// «Вставить сразу»: не ждать вторую модель, вставить текст первой.
+    /// «Вставить сразу»: не ждать проверку и причёсывание.
     public var onInsertFast: () -> Void = {}
     /// Живые данные записи — в своих объектах (шаг 2, п. 8): `AppModel` смотрят ~80 видов,
     /// и уровень 20 раз в секунду не должен перерисовывать их все.
