@@ -424,7 +424,7 @@ struct QuotePreview: ViewModifier {
                 if let line { model.meetingLive.cue[meeting] = line.start }
             })
             .popover(isPresented: $shown, arrowEdge: .bottom) {
-                if let line { QuoteCard(model: model, meeting: meeting, line: line) }
+                if let line { QuoteCard(model: model, meeting: meeting, line: line).quietFocusWhenOpenedByMouse() }
             }
     }
 }

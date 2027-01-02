@@ -757,7 +757,7 @@ struct RefColumn: View {
                     .buttonStyle(.plain)
                     .help(L("Ещё реплики к этому пункту", "More turns for this point"))
                     .accessibilityLabel(L("Ещё реплики: \(refs.count - 1)", "More turns: \(refs.count - 1)"))
-                    .popover(isPresented: $showMore, arrowEdge: .trailing) { morePopover }
+                    .popover(isPresented: $showMore, arrowEdge: .trailing) { morePopover.quietFocusWhenOpenedByMouse() }
                 } else {
                     Color.clear.frame(height: 1)
                 }
