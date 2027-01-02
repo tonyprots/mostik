@@ -291,8 +291,7 @@ struct SettingsTab: View {
     private var localModelMissing: some View {
         Observing(object: model.models) {
             if let row = localModelRow, !row.installed {
-                FormDivider()
-                ModelDownloadRow(models: model.models, row: row)
+                FormSub { ModelDownloadRow(models: model.models, row: row) }
             }
         }
     }
@@ -603,7 +602,7 @@ struct SettingsTab: View {
     /// Нужную самой диктовке модель показывает группа «Модели» ниже.
     @ViewBuilder private func modelDownload(_ row: ModelRow?, on: Bool) -> some View {
         if on, let row, !model.models.missing.contains(where: { $0.key == row.key }) {
-            ModelDownloadRow(models: model.models, row: row)
+            FormSub { ModelDownloadRow(models: model.models, row: row) }
         }
     }
 
