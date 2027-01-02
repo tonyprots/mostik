@@ -494,6 +494,35 @@ def test_wipe_after_voices_before_transcript_written_leaves_no_suggestions(tmp_p
     _assert_no_prints(mostik_home, data)
 
 
+@pytest.mark.parametrize("wiped", [False, True])
+def test_wipe_before_write_also_undoes_what_voice_decided(tmp_path, monkeypatch, mostik_home, taught, wiped):
+    """Голос снял имя из календаря; память стёрли до записи — имя решают без голоса, следов сверки нет."""
+    ivan = v.VoiceStore().find("Иван")["samples"][0]
+    v.VoiceStore().add_sample("Иван", ivan["vector"], model=ivan["model"], seconds=60, meeting="ещё одна")
+    turns = [seg(4.0, 30.0, "Про сроки релиза.", ["speaker_0"])]
+    monkeypatch.setitem(SEGMENTS, "system", turns)
+    real = m.render_markdown
+
+    def rendering(*args, **kwargs):
+        if wiped:
+            _wipe_now(mostik_home)
+        return real(*args, **kwargs)
+
+    other = [-x for x in ivan["vector"]]
+    monkeypatch.setattr(v.StubEmbedder, "embed", lambda self, audio, spans: {label: other for label in spans})
+    monkeypatch.setattr(m, "render_markdown", rendering)
+    from mostik_engine import name_evidence, speaker_timeline
+    monkeypatch.setattr(speaker_timeline, "resolve", lambda *a, **k: speaker_timeline.Resolution({}, {},
+        clues=[name_evidence.evidence("Собеседник 1", "Иван", "calendar", 0.9)]))
+    out, data = run(mostik_home / "meetings", monkeypatch, "2026-10-12-100000", taught)
+    voice = [item for item in data["speaker_evidence"] if item["source"] == "voice"]
+    if wiped:
+        assert data["speaker_names"] == {"Собеседник 1": "Иван"} and voice == [] and "voices" not in data
+        assert "Иван" in (out / "transcript.md").read_text(encoding="utf-8")
+    else:
+        assert data["speaker_names"] == {} and voice[0]["denies"]
+
+
 def test_memory_off_during_transcription_keeps_new_prints_out(tmp_path, monkeypatch, mostik_home, taught):
     """«Выключить» без стирания: старые отпечатки остаются, новых от идущей встречи нет."""
     from mostik_engine.server import Engine

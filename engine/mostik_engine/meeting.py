@@ -1378,11 +1378,18 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
         with _voices_lock(voices_block):
             # Р2 Н7: стирание, пришедшее после расчёта голосов, но до записи, — подсказки не пишем;
             # пришедшее после записи уберёт их само (стирание и запись — под одним замком).
-            if voices_block is not None and _voice_memory_current(payload):
+            remembered = _voice_memory_current(payload)
+            if voices_block is not None and remembered:
                 document["voices"] = voices_block
+            # Сверка имён голосом — тоже след памяти: без неё имена решаем заново.
+            heard_clues = not remembered and _drop_voice_evidence(document)
             json_path.write_text(json.dumps(document, ensure_ascii=False, indent=2), encoding="utf-8")
         from . import meeting_speakers
 
+        if heard_clues:
+            name_evidence.submit(out_dir, [], attendees=others_invited, own=own)
+            document = meeting_speakers.load(out_dir)
+            others = [name for name in document.get("participants") or [] if name != ME]
         meeting_speakers.clear_undo(out_dir)
         # Контракт папки (M10): манифест, notes.md с пометками, meeting.md с YAML-шапкой.
         folder_contract.after_transcript(out_dir, {**payload, "attendees": attendees}, document)
@@ -1460,6 +1467,21 @@ def _keep_voices(payload: dict[str, Any], heard: Any, named: dict[str, name_evid
         return None
     except Exception as error:  # noqa: BLE001
         return _voice_failure(error)
+
+
+def _drop_voice_evidence(document: dict[str, Any]) -> bool:
+    """Убрать подсказки голоса из `speaker_evidence`; были ли они."""
+    from .voices import SOURCE
+
+    items = document.get("speaker_evidence") or []
+    kept = [item for item in items if item.get("source") != SOURCE]
+    if len(kept) == len(items):
+        return False
+    if kept:
+        document["speaker_evidence"] = kept
+    else:
+        del document["speaker_evidence"]
+    return True
 
 
 def _voices_lock(voices_block: dict[str, Any] | None) -> Any:

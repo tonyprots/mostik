@@ -155,6 +155,24 @@ def test_wipe_removes_the_offer(tmp_path):
     assert json.loads(path.read_text(encoding="utf-8"))["voices"]["offer"] == []
 
 
+@pytest.mark.parametrize("merge", [False, True])
+def test_forget_after_rename_finds_old_clues(store, tmp_path, merge):
+    teach(store)
+    if merge:
+        store.add_sample("Иван Сидоров", vec(0.2), model=NEW, seconds=60, meeting="x")
+    person = next(p for p in store.people() if p["name"] == "Иван Петров")
+    path = tmp_path / "m" / "transcript.json"
+    path.parent.mkdir()
+    voice = heard(0.95)
+    clues = v.clues(voice, [], store)
+    path.write_text(json.dumps({"voices": v.keep(voice, store), "speaker_evidence": [c.to_dict() for c in clues]}), encoding="utf-8")
+    result = store.rename(person["id"], "Иван Сидоров")
+    v.rename_person_suggestions(tmp_path, person["id"], "Иван Петров", result["person_id"], result["name"])
+    v.drop_person_suggestions(tmp_path, result["person_id"], result["name"])
+    document = json.loads(path.read_text(encoding="utf-8"))
+    assert document["voices"]["suggestions"] == [] and document["speaker_evidence"] == []
+
+
 # --- прежняя модель --------------------------------------------------------------
 
 

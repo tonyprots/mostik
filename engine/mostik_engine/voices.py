@@ -840,6 +840,19 @@ def wipe(meetings_root: Path, store: VoiceStore | None = None) -> tuple[int, int
         return forgotten, drop_person_suggestions(meetings_root, None)
 
 
+def _speaker_documents(meetings_root: Path) -> Iterable[tuple[Path, dict[str, Any]]]:
+    """Расшифровки встреч и снимки для «Отменить правку»."""
+    if not meetings_root.is_dir():
+        return
+    for path in [*meetings_root.glob("*/transcript.json"), *meetings_root.glob("*/history/speakers-*.json")]:
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(document, dict):
+            yield path, document
+
+
 def drop_person_suggestions(meetings_root: Path, person_id: str | None = None, name: str = "") -> int:
     """Убрать подсказки забытого человека (`person_id` и его `name`) или всех из `transcript.json` встреч и снимков для «Отменить правку».
 
@@ -847,16 +860,8 @@ def drop_person_suggestions(meetings_root: Path, person_id: str | None = None, n
     """
     changed = 0
     forgotten = clean_name(name).casefold()
-    if not meetings_root.is_dir():
-        return 0
-    for path in [*meetings_root.glob("*/transcript.json"), *meetings_root.glob("*/history/speakers-*.json")]:
-        try:
-            document = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        voices = document.get("voices") if isinstance(document, dict) else None
-        if not isinstance(voices, dict):
-            continue
+    for path, document in _speaker_documents(meetings_root):
+        voices = document.get("voices") if isinstance(document.get("voices"), dict) else {}
         suggestions = voices.get("suggestions") or []
         kept = [s for s in suggestions if person_id is not None and s.get("person_id") != person_id]
         # Сверка голоса с именами из других источников — тоже след памяти.
@@ -866,15 +871,33 @@ def drop_person_suggestions(meetings_root: Path, person_id: str | None = None, n
         offered = person_id is None and bool(voices.get("offer"))
         if len(kept) == len(suggestions) and len(clean) == len(evidence) and not offered:
             continue
-        voices["suggestions"] = kept
+        if voices:
+            voices["suggestions"] = kept
+            if person_id is None:
+                voices["pending"] = []
+                voices["offer"] = []
         if evidence:
             document["speaker_evidence"] = clean
-        if person_id is None:
-            voices["pending"] = []
-            voices["offer"] = []
         _write_json(path, document)
         changed += path.name == "transcript.json"
     return changed
+
+
+def rename_person_suggestions(meetings_root: Path, person_id: str, old: str, new_id: str, new: str) -> None:
+    """Человека переименовали или слили с другим: его подсказки и сверка голоса во встречах — под новым
+    именем. Иначе «Забыть» их потом не найдёт."""
+    before = clean_name(old).casefold()
+    for path, document in _speaker_documents(meetings_root):
+        voices = document.get("voices") if isinstance(document.get("voices"), dict) else {}
+        suggestions = [s for s in voices.get("suggestions") or [] if s.get("person_id") == person_id]
+        evidence = [item for item in document.get("speaker_evidence") or []
+                    if item.get("source") == SOURCE and clean_name(item.get("name")).casefold() == before]
+        for item in suggestions:
+            item["person_id"], item["name"] = new_id, new
+        for item in evidence:
+            item["name"] = new
+        if suggestions or evidence:
+            _write_json(path, document)
 
 
 def _write_json(path: Path, data: Any) -> None:
