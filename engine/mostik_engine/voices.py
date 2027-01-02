@@ -232,6 +232,10 @@ class FluidAudioEmbedder:
         if binary is None:
             raise RuntimeError(f"модель голоса недоступна: {detail}")
         from . import fluid_offline, isolation, privacy
+        from . import paths
+
+        paths.setup_import_path()
+        from audio_transcription.audio import add_noise_floor  # type: ignore
 
         with tempfile.TemporaryDirectory(prefix="mostik-voices-") as scratch:
             # Р3 Н-2: занятую папку `wipe` не трогает, брошенные убитым движком — стирает.
@@ -242,8 +246,9 @@ class FluidAudioEmbedder:
                 # ASR-3: запасной путь, когда векторов основного прогона нет (дорожка из прошлой
                 # попытки). Порог тот же, что у диаризации встречи (0,7), число голосов не навязываем:
                 # иначе свой прогон делил бы голоса иначе, чем метки расшифровки.
+                source = add_noise_floor(Path(audio), Path(scratch) / "input.wav")
                 command = fluid_offline.no_network_prefix() + [
-                    str(binary), "process", str(audio), "--mode", "offline", "--threshold", str(MAIN_THRESHOLD),
+                    str(binary), "process", str(source), "--mode", "offline", "--threshold", str(MAIN_THRESHOLD),
                     "--output", str(output), "--compute-units", "cpu-only"]
                 # Р4-1: системные утилиты — полным путём, не из PATH.
                 prefix = (["/usr/bin/nice", "-n", "10"] if os.path.exists("/usr/bin/nice") else []) + (

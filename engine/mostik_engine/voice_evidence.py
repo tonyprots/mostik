@@ -183,13 +183,16 @@ def recompute(audio: Path, target: Path, *, timeout: float = 900.0,
         binary, detail = FluidAudioEmbedder()._resolve()
         if binary is None:
             raise RuntimeError(f"voice model unavailable: {detail}")
+        from audio_transcription.audio import add_noise_floor  # type: ignore
         from audio_transcription.diarization_worker import write_embeddings  # type: ignore
 
         target = Path(target)
         output, exported = target.with_name("fluid-recompute.json"), target.with_name("fluid-recompute-windows.json")
+        noisy = target.with_name("fluid-recompute.wav")
         command = fluid_offline.no_network_prefix() + [
-            str(binary), "process", str(audio), "--mode", "offline", "--threshold", str(MAIN_THRESHOLD),
-            "--output", str(output), "--export-embeddings", str(exported), "--compute-units", "cpu-only"]
+            str(binary), "process", str(add_noise_floor(Path(audio), noisy)), "--mode", "offline",
+            "--threshold", str(MAIN_THRESHOLD), "--output", str(output), "--export-embeddings", str(exported),
+            "--compute-units", "cpu-only"]
         prefix = (["/usr/bin/nice", "-n", "10"] if os.path.exists("/usr/bin/nice") else []) + (
             ["/usr/sbin/taskpolicy", "-b"] if os.path.exists("/usr/sbin/taskpolicy") else [])
         env = isolation.child_env(privacy.offline_env())
@@ -200,6 +203,7 @@ def recompute(audio: Path, target: Path, *, timeout: float = 900.0,
         payload = json.loads(output.read_text(encoding="utf-8"))
         write_embeddings(target, payload, exported, MAIN_THRESHOLD)
         output.unlink(missing_ok=True)
+        noisy.unlink(missing_ok=True)
     except Exception as error:  # noqa: BLE001
         from . import crash_report
 
