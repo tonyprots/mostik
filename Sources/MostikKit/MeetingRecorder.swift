@@ -999,6 +999,8 @@ final class SystemAudioTap: @unchecked Sendable {
     private var procID: AudioDeviceIOProcID?
     private var converter: AVAudioConverter?
     private var sourceFormat: AVAudioFormat?
+    /// Различаются ли каналы звонка — под `state`; в журнал при остановке.
+    private var spread = StereoSpread()
     private var active = false
     private var follow = SystemTapFollow(bound: SystemTapBinding(outputUID: nil, rate: 0))
     private var rebuilds = 0
@@ -1053,6 +1055,11 @@ final class SystemAudioTap: @unchecked Sendable {
         pendingCheck = nil
         unlisten(&systemListeners)
         dismantle()
+        let summary = state.withLock { () -> String? in
+            defer { spread = StereoSpread() }
+            return spread.summary
+        }
+        if let summary { AppLog.shared.event("meeting", summary) }
     }
 
     /// Тап, агрегат, запуск — и привязка, под которую всё собрано.
@@ -1298,8 +1305,28 @@ final class SystemAudioTap: @unchecked Sendable {
               let buffer = AVAudioPCMBuffer(pcmFormat: format, bufferListNoCopy: inputData, deallocator: nil),
               buffer.frameLength > 0
         else { return }
+        measureSpread(buffer)
         guard let converted = MeetingAudio.convert(buffer, with: converter) else { return }
         sink(converted, hostTicks)
+    }
+
+    /// Энергия каналов и их разности по каждому четвёртому кадру, до сведения в моно.
+    private func measureSpread(_ buffer: AVAudioPCMBuffer) {
+        guard buffer.format.channelCount == 2, let channels = buffer.floatChannelData else { return }
+        let frames = Int(buffer.frameLength), stride = buffer.stride
+        var left: Float = 0, right: Float = 0, side: Float = 0, count: Float = 0
+        var frame = 0
+        while frame < frames {
+            let l = channels[0][frame * stride], r = channels[1][frame * stride]
+            left += l * l; right += r * r; side += (l - r) * (l - r)
+            count += 1
+            frame += 4
+        }
+        guard count > 0 else { return }
+        let seconds = Double(frames) / buffer.format.sampleRate
+        state.withLock {
+            spread.add(left: Double(left / count), right: Double(right / count), side: Double(side / count), seconds: seconds)
+        }
     }
 }
 
