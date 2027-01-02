@@ -19,4 +19,5 @@ for p in sorted(glob.glob('tracks/*.wav'))[shard::total]:
                 if o > 0: who[w] = round(who.get(w, 0) + o, 1)
         win = [w for w in d['windows'] if w['speaker'] == s]; step = max(1, len(win) // 10)
         print('ROW', json.dumps({'t': name, 's': s, 'sec': round(sec, 1), 'who': who, 'nw': len(win), 'c': b64(c), 'w': [[round(w['end'] - w['start'], 1), b64(w['vector'])] for w in win[::step][:10]]}), flush=True)
+    print('SEG', json.dumps({'t': name, 'seg': [[round(x['start'], 2), round(x['end'], 2), x['speaker']] for x in d['segments']]}), flush=True)
     print('DONE', name, round(time.time() - t), flush=True)
