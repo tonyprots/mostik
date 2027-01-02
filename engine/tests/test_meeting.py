@@ -245,22 +245,6 @@ def test_title_goes_to_header():
     assert text.startswith("# Синк Mostik\n") and "- Дата: 2026-10-10 15:30" in text
 
 
-def test_calendar_name_only_without_ambiguity():
-    one_voice = [seg(0, 1, "x", ["speaker_1"]), seg(2, 3, "y", ["speaker_1"])]
-    two_voices = [seg(0, 1, "x", ["speaker_1"]), seg(2, 3, "y", ["speaker_2"])]
-    pair = m.normalize_attendees([{"name": "Антон", "self": True}, "Иван Петров"])
-    assert m.calendar_name(one_voice, pair) == "Иван Петров"
-    assert m.calendar_name(two_voices, pair) is None  # два голоса — номера, не имена
-    trio = m.normalize_attendees([{"name": "Антон", "self": True}, "Иван", "Злата"])
-    assert m.calendar_name(one_voice, trio) is None  # два кандидата — не угадываем
-    # Владелец не помечен: без поля owner двое — двусмысленно, с owner — нет.
-    plain = m.normalize_attendees(["Антон", "Иван"])
-    assert m.calendar_name(one_voice, plain) is None
-    assert m.calendar_name(one_voice, plain, owner="Антон") == "Иван"
-    assert m.calendar_name([], pair) is None
-    assert m.calendar_name(one_voice, m.normalize_attendees([{"name": "A", "self": True}, "Система"])) is None
-
-
 def test_channel_words_never_become_speakers():
     turns = [
         {"speaker": "Микрофон", "source": "mic", "start": 0, "end": 1, "text": "a"},

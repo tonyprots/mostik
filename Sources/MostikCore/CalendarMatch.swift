@@ -137,6 +137,15 @@ public enum CalendarMatch {
         }
     }
 
+    /// Сколько событий спорят за тот же момент: идут вместе с выбранным или начинаются рядом с ним.
+    /// Встречи подряд не спорят: одна заканчивается там, где начинается другая.
+    static func rivals(of chosen: CalendarEvent, in events: [CalendarEvent], at now: Date) -> Int {
+        events.filter { e in
+            e.id != chosen.id && e.start < chosen.end && chosen.start < e.end
+                && e.start.addingTimeInterval(-CalendarLogic.handoff) <= now && now <= e.end
+        }.count
+    }
+
     /// Событие этой встречи и способ, которым оно найдено; nil — ни одно не подошло.
     public static func choose(_ events: [CalendarEvent], at now: Date, call: Call,
                               slack: TimeInterval = CalendarLogic.currentSlack) -> (event: CalendarEvent, method: Method)? {
@@ -178,7 +187,8 @@ public enum CalendarMatch {
                 }
             }
         }
-        let byTime = CalendarLogic.current(in: close, at: now, slack: slack)
+        var byTime = CalendarLogic.current(in: close, at: now, slack: slack)
+        if let chosen = byTime { byTime?.rivals = rivals(of: chosen, in: close, at: now) }
         return Report(event: byTime, method: byTime == nil ? nil : .time, excluded: excluded)
     }
 }

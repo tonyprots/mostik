@@ -709,6 +709,13 @@ final class MeetingFolderController {
         liveEventChanged(event, folder: folder, settled: true, agenda: agenda)
     }
 
+    /// Событие, найденное при остановке записи (встречу начали раньше времени в календаре).
+    func attachFound(_ event: CalendarEvent, method: CalendarMatch.Method, folder: URL) {
+        let source = MeetingFolder.readManifest(folder)?["title_source"] as? String
+        AppLog.shared.event("meeting", "calendar event matched by \(method.rawValue) at stop")
+        writeCalendarPatch(folder, CalendarRematch.patch(found: event, method: method, sameEvent: false, titleSource: source))
+    }
+
     private func renameMeeting(_ id: String, _ text: String) {
         guard let meeting = meetingItem(id), let patch = MeetingTitleSource.renamePatch(text) else { return }
         AppLog.shared.event("meeting", "meeting renamed by user")
