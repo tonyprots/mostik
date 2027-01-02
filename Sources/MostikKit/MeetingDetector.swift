@@ -279,6 +279,20 @@ public final class MeetingDetector: @unchecked Sendable {
         ("com.vivaldi.Vivaldi", "Vivaldi"),
     ] }
 
+    /// Мессенджеры из `meetingApps`: их главное окно — переписка, а не звонок (`CallWindow`).
+    static let messengerPrefixes = ["com.tinyspeck.slackmacgap", "com.hnc.Discord", "com.skype.", "ru.mail.messenger-biz",
+                                    "com.tdesktop.Telegram", "ru.keepcoder.Telegram", "net.whatsapp.WhatsApp"]
+
+    /// Известные приложения, у которых сейчас идёт звук, — из них `CallWindow.app` выбирает звонок.
+    static func callApps(excluding pid: pid_t = getpid()) -> [CallWindow.App] {
+        audioProcessStates(excluding: pid).compactMap { process in
+            guard process.input || process.output, let name = displayName(forBundleID: process.bundleID) else { return nil }
+            let kind: CallWindow.Kind = isBrowser(process.bundleID) ? .browser
+                : messengerPrefixes.contains(where: process.bundleID.hasPrefix) ? .messenger : .meeting
+            return CallWindow.App(name: name, kind: kind, input: process.input, output: process.output)
+        }
+    }
+
     static func displayName(forBundleID bundleID: String) -> String? {
         guard !bundleID.isEmpty else { return nil }
         for entry in meetingApps + browsers where bundleID.hasPrefix(entry.prefix) {

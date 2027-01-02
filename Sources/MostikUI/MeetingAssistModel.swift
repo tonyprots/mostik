@@ -44,6 +44,8 @@ public final class MeetingAssistModel: ObservableObject {
     // MARK: Намерения
 
     public var onLoadSlides: (String) -> Void = { _ in }
+    /// Слайд и его распознанный текст — в Корзину.
+    public var onDeleteSlide: (String, MeetingSlide) -> Void = { _, _ in }
 
     public var onToggleFrames: () -> Void = {}
     public var onDismissHint: () -> Void = {}
@@ -76,7 +78,7 @@ public final class MeetingAssistModel: ObservableObject {
                 ? L("Слайды звонка: ждём смены слайда.", "Call slides: waiting for a slide change.")
                 : L("Слайды звонка: снято \(framesCount).", "Call slides: \(framesCount) captured.")
         case .noWindow:
-            return L("Окно звонка не видно на экране — слайды не снимаются.", "The call window isn’t on screen, so no slides are captured.")
+            return L("Окно звонка не найдено — слайды не снимаются.", "No call window found, so no slides are captured.")
         case .blocked(let reason):
             switch reason {
             case .textOnly: return L("Звук не хранится — слайды тоже не сохраняются.", "Audio isn’t kept, so slides aren’t either.")

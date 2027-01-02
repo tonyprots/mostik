@@ -34,6 +34,10 @@ public enum ImageOCR {
     public static func recognize(_ url: URL, languages: [String]? = nil) -> String {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return "" }
+        return recognize(image, languages: languages)
+    }
+
+    public static func recognize(_ image: CGImage, languages: [String]? = nil) -> String {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true

@@ -11,6 +11,10 @@ English text follows each release.
 - Письмо, задачи и событие собраны в меню «Отправить». Файл расшифровки, ссылка на него и картинки для сводки — в меню «…». Предложения в словарь остались в левой колонке.
 - «Заметка» теперь кнопкой рядом с проигрывателем и встаёт на то место записи, где он стоит.
 - Слайды звонка теперь есть на странице встречи. Лента стоит в «Итоге» и «Расшифровке», кадры идут по времени записи. Щелчок увеличивает слайд, стрелки листают. Кнопки под ним включают запись с этой секунды или ведут к реплике в расшифровке. Во время прослушивания в ленте выделен слайд, который тогда был на экране.
+- Слайды снимаются чаще: Мостик смотрит на звонок раз в 3 секунды, а не в 10, и замечает новый слайд, даже если сменился только текст. Слайды идут и тогда, когда вы ушли со звонка на другой рабочий стол.
+- В слайды больше не попадают другие приложения. Раньше, пока Телемост был на другом рабочем столе, Мостик мог снять открытый мессенджер. Теперь снимается только окно звонка: в браузере — пока открыта вкладка звонка, в мессенджере — только отдельное окно звонка. Не нашлось такого окна — кадра нет.
+- Лишний слайд можно убрать в Корзину: откройте его и нажмите ⌫ или значок корзины. Его текст тоже уйдёт из поиска. Если он успел попасть в сводку, пересоберите её.
+- В сводку идут слайды со всей встречи, а не первые двенадцать.
 - Сводку по умолчанию делает модель на этом Mac, если она скачана, а другую вы не выбирали. Расшифровка никуда не уходит. Выключенную модель Мостик сам не включит, на Mac с 8 ГБ памяти — тоже.
 - Если сводки нет, у встречи написано почему, и рядом кнопка: «Сделать на этом Mac» или «Скачать модель». Когда модель скачается, сводка этой встречи начнётся сама.
 - Из встречи кнопка выбора модели ведёт в «Настройки → Встречи», сразу к строке «Модель для встреч», а не в «Текст». Если модель на этом Mac не скачана, её можно скачать там же.
@@ -39,6 +43,10 @@ English:
 - The email, tasks and calendar event are in one Send menu. The transcript file, its link and images for the summary are in the “…” menu. Glossary suggestions stay in the left column.
 - Note is now a button next to the player. The note lands at the point where the player is.
 - Slides captured during a call now show up on the meeting page, in time order, in both Summary and Transcript. Click a slide to enlarge it; the arrow keys switch slides. From there you can play the recording from that moment or jump to the transcript. While the recording plays, the slide that was on screen is highlighted.
+- Slides are captured more often: Mostik looks at the call every 3 seconds instead of 10 and notices a new slide even when only the text changed. It keeps going when you leave the call for another desktop.
+- Other apps no longer end up in the slides. Before, while the call was on another desktop, Mostik could capture a messenger you had open. Now only the call window is captured: in a browser while the call tab is open, in a messenger only a separate call window. No such window, no slide.
+- You can move an extra slide to the Trash: open it and press ⌫ or the trash icon. Its text leaves search too. If it already made it into the summary, rebuild the summary.
+- The summary uses slides from the whole meeting, not just the first twelve.
 - Summaries are now written by the model on this Mac by default, if it is downloaded and you have not chosen another one. The transcript stays on your Mac. Mostik never turns on a model you turned off, and does not do this by itself on Macs with 8 GB of memory.
 - When a meeting has no summary, it says why, with a button next to it: “Write on this Mac” or “Download the model”. Once the model is downloaded, the summary of that meeting starts by itself.
 - From a meeting, the button for choosing a model now opens Settings → Meetings right at “Model for meetings” instead of Text. If the on-device model is not downloaded, you can download it there.
