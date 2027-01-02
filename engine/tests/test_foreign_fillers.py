@@ -90,11 +90,11 @@ def _dictate(texts, language="ru"):
     (["Вариант", "Э лучше."], "Вариант Э лучше."),
     (["Okay."], "Okay."),  # кроме него ничего не сказано — это и есть диктовка
 ])
-def test_dictation(texts, expected):
+def test_dictation(texts, expected, windows_apart):
     final = _dictate(texts)
     assert final["text"] == expected
     assert final["raw_text"] == " ".join(texts)
 
 
-def test_english_dictation_keeps_okay():
+def test_english_dictation_keeps_okay(windows_apart):
     assert _dictate(["We are done.", "Okay."], "en")["text"] == "We are done. Okay."

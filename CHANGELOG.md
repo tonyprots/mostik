@@ -5,6 +5,9 @@ English text follows each release.
 
 ## Не выпущено
 
+### Диктовка
+- Посреди фразы больше не появляются внезапные точки, вопросительные знаки и заглавные буквы. Раньше каждая пауза раздумья выглядела для Мостика концом предложения. Теперь новый кусок речи он слушает вместе с концом предыдущего и по смыслу решает, кончилась ли фраза. Работает на всех языках, причёсывание для этого не нужно. Слова рядом с паузами тоже распознаются точнее.
+
 ### Встречи
 - Один собеседник теперь гораздо реже распадается на нескольких. Раньше полная тишина между репликами сбивала разделение по голосам, и на разговоре вдвоём появлялись лишние «Собеседник 2» и «Собеседник 3». Уже расшифрованные встречи не меняются.
 - Если источники называют разных людей, например в окне звонка один, а в календаре другой, Мостик оставляет «Собеседник 1» и показывает оба имени как возможные. Раньше побеждало имя из календаря. Имя, которое вы убрали, само больше не вернётся.
@@ -13,6 +16,7 @@ English text follows each release.
 - Список, открытый мышью, больше не обводит рамкой первый пункт. Управление с клавиатуры осталось: рамка появляется по первой клавише, а если список открыт с клавиатуры — сразу.
 
 English:
+- Stray periods, question marks and capital letters no longer show up in the middle of a sentence. Mostik used to treat every thinking pause as the end of a sentence. Now it listens to each new stretch of speech together with the end of the previous one and decides by meaning. It works in every language and does not need text polishing. Words next to pauses are recognized more accurately too.
 - One person on a call is now far less often split into several. Complete silence between phrases used to confuse speaker separation, so a one-on-one could end up with an extra “Speaker 2” and “Speaker 3”. Meetings that are already transcribed stay as they are.
 - When sources disagree, for example the call window shows one person and the calendar another, Mostik keeps “Speaker 1” and lists both names as possible. The calendar name used to win. A name you removed no longer comes back by itself.
 - A list opened with the mouse no longer shows a focus ring on its first item. Keyboard control still works: the ring appears on the first key press, or right away if you opened the list from the keyboard.

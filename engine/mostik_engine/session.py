@@ -24,7 +24,7 @@ from .language_detect import MIN_SHARE
 from .models import ModelMissing
 from .models import log as _log
 from .replace_rules import apply_rules
-from .seams import join_windows
+from .seams import join_windows, split_heard
 
 from audio_transcription.fillers import (  # noqa: E402
     fix_punctuation_spacing,
@@ -64,6 +64,13 @@ LONG_WAIT_SLACK_S = 10.0
 # процессор и память, а на 8 ГБ очередь росла до минут после отпускания клавиши.
 LAG_SHED_S = 20.0
 PACK_MAX_S = 24.0
+# Новое окно модель слышит вместе с последними секундами прошлых: без них она принимает паузу
+# раздумья за конец предложения — ставит точку или «?» и начинает с заглавной (docs/bench.md, «Стыки окон»).
+CONTEXT_S = 5.0
+# Контекст стоит времени. Распознавание отстало от речи на столько — окна идут без него, пока не догонит;
+# после отпускания клавиши он не должен прибавлять к вставке больше `CONTEXT_STOP_S`.
+CONTEXT_LAG_S = 4.0
+CONTEXT_STOP_S = 1.0
 # По окнам короче скорость основной модели не меряем: в них почти всё — цена вызова.
 RATE_MIN_S = 2.0
 
@@ -196,6 +203,8 @@ class Window:
     text: str = ""
     primary_ms: float = 0.0
     pack: int | None = None
+    # Окно, вместе с концом которого услышано это: знак и буква на их стыке уже верные.
+    heard_after: int | None = None
 
     @property
     def start_s(self) -> float:
@@ -285,6 +294,7 @@ class Session:
         self.packs: list[Pack] = []
         # Окна, на которых основная модель упала: их текст пуст, счёт уходит в `final.stats`.
         self.failed_windows = 0
+        self._fed = 0  # сколько окон уже отдано потоковой полировке
         self.vad_ms = 0.0
         self.cancelled = False
         self.step_queued = False
@@ -514,8 +524,23 @@ class Session:
 
     def _recognize(self, window: Window, waveform: Any) -> None:
         started = time.monotonic()
+        before = self._context(window)
+        heard_s = window.end_s - window.start_s
         try:
-            window.text = self.pool.recognize(waveform, self.language, hotwords=self.hotwords)
+            if before is not None:
+                import numpy as np
+
+                left, context = before
+                heard_s += len(context) / SAMPLE_RATE
+                together = self.pool.recognize(np.concatenate([context, waveform]), self.language, hotwords=self.hotwords)
+                split = split_heard(left.text, together or "")
+                if split is not None:
+                    left.text, window.text = split
+                    window.heard_after = left.index
+            if window.heard_after is None:
+                if before is not None:
+                    heard_s += window.end_s - window.start_s
+                window.text = self.pool.recognize(waveform, self.language, hotwords=self.hotwords)
         except ModelMissing:
             raise  # модели нет вовсе — это ответ пользователю, а не сбой одного окна
         except Exception as error:  # noqa: BLE001 — сбой одного окна не стоит всей диктовки
@@ -525,21 +550,14 @@ class Session:
             _log(f"{self.id}: окно {window.index} не распознано: {crash_report.describe(error)}")
         window.primary_ms = (time.monotonic() - started) * 1000
         self._recognized = max(self._recognized, window.end)
-        length_s = window.end_s - window.start_s
-        if length_s > 0 and (length_s >= RATE_MIN_S or self.asr_rate is None):
-            rate = window.primary_ms / 1000 / length_s
+        if heard_s > 0 and (heard_s >= RATE_MIN_S or self.asr_rate is None):
+            rate = window.primary_ms / 1000 / heard_s
             self.asr_rate = rate if self.asr_rate is None else 0.7 * self.asr_rate + 0.3 * rate
         _log(
             f"{self.id}: окно {window.index} {window.start_s:.1f}–{window.end_s:.1f} с, "
             f"основная {window.primary_ms:.0f} мс"
         )
-        if window.text and self.polish_stream is not None and not self._foreign_windows()[-1]:
-            # Та же чистка, что у итога в `finish`: тогда поданное — префикс итогового текста,
-            # и модель переиспользует уже прогнанный кэш.
-            try:
-                self.polish_stream.feed(fix_punctuation_spacing(strip_fillers(window.text, self.language)[0], self.language))
-            except Exception as error:  # noqa: BLE001 — полировка не роняет диктовку
-                _log(f"{self.id}: подача окна полировщику: {crash_report.describe(error)}")
+        self._feed_polish(upto=window.index)
         if window.text:
             self.emit(
                 {
@@ -550,6 +568,47 @@ class Session:
                     "window_text": window.text,
                 }
             )
+
+    def _context(self, window: Window) -> tuple[Window, Any] | None:
+        """Последнее окно с текстом и звук перед новым окном (до `CONTEXT_S`, без пауз) или None."""
+        import numpy as np
+
+        if CONTEXT_S <= 0:
+            return None
+        if self.stopping:
+            if (self.asr_rate or 0.0) * CONTEXT_S > CONTEXT_STOP_S:
+                return None
+        elif (self.samples - self.windows[-1].end) / SAMPLE_RATE > CONTEXT_LAG_S:
+            return None
+        foreign = self._foreign_windows()
+        spoken = [w for w in self.windows[:window.index] if w.text.strip() and not foreign[w.index]]
+        if not spoken:
+            return None
+        left, need, parts = spoken[-1], int(CONTEXT_S * SAMPLE_RATE), []
+        for item in reversed(spoken):
+            start = max(item.start, item.end - need)
+            parts.append(np.frombuffer(self._pcm(start, item.end), dtype="<i2").astype(np.float32) / 32768.0)
+            need -= item.end - start
+            if need <= 0:
+                break
+        return left, np.concatenate(parts[::-1])
+
+    def _feed_polish(self, upto: int) -> None:
+        """Окна до `upto` — потоковой полировке. Последнее окно ждёт следующего: знак в его конце
+        ещё может смениться, а поданное должно остаться префиксом итога — тогда модель
+        переиспользует уже прогнанный кэш. Чистка та же, что у итога в `finish`."""
+        if self.polish_stream is None:
+            return
+        foreign = self._foreign_windows()
+        while self._fed < upto:
+            window = self.windows[self._fed]
+            self._fed += 1
+            if not window.text or foreign[window.index]:
+                continue
+            try:
+                self.polish_stream.feed(fix_punctuation_spacing(strip_fillers(window.text, self.language)[0], self.language))
+            except Exception as error:  # noqa: BLE001 — полировка не роняет диктовку
+                _log(f"{self.id}: подача окна полировщику: {crash_report.describe(error)}")
 
     def _foreign_windows(self) -> list[bool]:
         """Окна, где GigaAM услышала в паузе или шуме одно «Okay.» или «Yeah.» посреди русской речи:
@@ -676,7 +735,7 @@ class Session:
             pack.void, pack.sent, pack.windows = True, True, []
         self.failed_windows = 0
         for window in self.windows:
-            window.text, window.pack = "", None
+            window.text, window.pack, window.heard_after = "", None, None
         _log(f"{self.id}: язык {self.language} — заново {len(self.windows)} окон")
         self.language_info["redone"] = len(self.windows)
         for window in self.windows:
@@ -767,6 +826,7 @@ class Session:
         # Определение языка не успело к первому окну (холодный Whisper): дожидаемся здесь.
         self._apply_late_language(wait=True)
         self._flush()
+        self._feed_polish(upto=len(self.windows))
         self._recognized = self.samples  # хвост тишины не распознаётся — в прогнозе его больше нет
         # Поздняя смена языка уже закончилась, все пачки отправлены. Дальше нужны
         # только тексты, границы окон и длительность, даже если сверка ждёт минуты.
@@ -797,11 +857,19 @@ class Session:
         if self.language == "ru":
             spoken = ["" if junk else strip_foreign_interjections(text)[0]
                       for text, junk in zip(spoken, self._foreign_windows())]
+        heard: list[bool] = []  # стык перед окном расставила сама модель
+        last = None  # последнее окно, которое идёт в итог
+        for window, text in zip(self.windows, spoken):
+            heard.append(window.heard_after is not None and window.heard_after == last)
+            last = window.index if text else last
+        heard_segments: dict[tuple[float, float], bool] = {}
         for pack in self.packs:
             # Стыки окон без ложных точек: «у Acme. И у Globex» → «у Acme и у Globex».
-            text = join_windows((spoken[i] for i in pack.windows if spoken[i]), self.language)
+            kept = [i for i in pack.windows if spoken[i]]
+            text = join_windows([spoken[i] for i in kept], self.language, [heard[i] for i in kept])
             if not text:
                 continue
+            heard_segments[(pack.start_s, pack.end_s)] = heard[kept[0]]
             fixed, fixes = apply_rules([Segment(pack.start_s, pack.end_s, text)], auto)
             segments.extend(fixed)
             glossary_fixes.extend(fixes)
@@ -868,7 +936,8 @@ class Session:
         analysis_ms = (time.monotonic() - started) * 1000
         fixed_map = {(s.start, s.end): s for s in analysis.segments}
         final_segments = [fixed_map.get((s.start, s.end), s) for s in segments]
-        text = join_windows((segment.text for segment in final_segments), self.language)
+        text = join_windows([segment.text for segment in final_segments], self.language,
+                            [heard_segments.get((segment.start, segment.end), False) for segment in final_segments])
         text = fix_punctuation_spacing(strip_fillers(text, self.language)[0], self.language)
 
         corrections = [

@@ -156,7 +156,7 @@ class FlakyPool(FakePool):
         return super().recognize(waveform, language, **kwargs)
 
 
-def test_04_failed_window_keeps_the_rest_and_is_not_retried():
+def test_04_failed_window_keeps_the_rest_and_is_not_retried(windows_apart):
     pool = FlakyPool({2})
     session = Session("f", "ru", pool=pool)
     _feed(session, np.concatenate([tone(2), silence(1), tone(2), silence(1), tone(2), silence(1)]))
@@ -417,7 +417,7 @@ def test_13_silence_click_and_long_tail_are_not_added():
     assert extend_final_window(word, window) == (0, len(word))
 
 
-def test_13_fast_word_after_closed_window_or_long_pause_gets_its_own_window():
+def test_13_fast_word_after_closed_window_or_long_pause_gets_its_own_window(windows_apart):
     """Остаток после живой проверки: слово короче 250 мс, которое VAD не видит, терялось, если окно
     закрылось раньше `stop` или пауза перед словом длиннее 1,5 с (`extend_final_window` не достаёт)."""
     # Окно закрылось на обычном шаге, слово — уже после.
@@ -531,7 +531,7 @@ def _bilingual(monkeypatch, status=None, timeout=0.05):
     return session, pool, verifier, changed
 
 
-def test_15_late_answer_switches_language_and_redoes_windows(monkeypatch):
+def test_15_late_answer_switches_language_and_redoes_windows(monkeypatch, windows_apart):
     session, pool, verifier, changed = _bilingual(monkeypatch)
     session.append(pcm16(np.concatenate([tone(9), silence(0.6)])))
     session.step()  # срок вышел: окно распознано на языке по умолчанию, пачка ушла проверяющей
