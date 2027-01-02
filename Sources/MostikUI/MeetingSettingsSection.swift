@@ -40,8 +40,8 @@ struct MeetingSettingsSection: View {
             ArchiveSettingsSection(model: model, part: .brief)
             FormDivider()
             FormToggle(title: L("Брать встречи из календаря", "Use your calendar"),
-                       hint: calendar ? L("Mostik возьмёт оттуда название встречи, участников и ссылку на звонок. Выберите, из каких календарей:",
-                                          "Mostik takes the meeting title, attendees and call link from it. Choose which calendars:")
+                       hint: calendar ? L("Mostik возьмёт оттуда название, участников и ссылку на звонок.",
+                                          "Mostik takes the meeting title, attendees and call link from it.")
                                       : L("Тогда записи сами получат название и участников, а перед встречей придут напоминание и справка.",
                                           "Recordings then get a title and attendees by themselves, and you get a reminder and a brief before the meeting."),
                        details: L("Mostik только читает события и только из календарей, которые вы подключите. Имена участников ещё и пополняют словарь, чтобы фамилии писались правильно.",
