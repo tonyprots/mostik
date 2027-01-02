@@ -248,8 +248,18 @@ func runMeetingAssistTests() {
         equal(CallWindow.pick([chat], app: telemost, remembered: nil), nil, "окна звонка нет — чужое не берём")
         equal(CallWindow.pick([chat, call], app: telemost, remembered: nil), call, "звонок на другом рабочем столе")
         equal(CallWindow.pick([mini, call, chat], app: telemost, remembered: 1), call, "не маленькое окошко, а сам звонок")
-        equal(CallWindow.pick([chat], app: telegram, remembered: nil), nil, "переписка мессенджера — не звонок")
+        equal(CallWindow.pick([chat], app: telegram, remembered: nil), nil, "только микрофон — это голосовое, а не звонок")
         equal(CallWindow.pick([chat], app: telegram, remembered: 3), nil, "и запомненная — тоже")
+        let tgCall = App(name: "Telegram", kind: .messenger, input: true, output: true)
+        equal(CallWindow.pick([chat], app: tgCall, remembered: nil), chat, "звонок в самом мессенджере — снимаем его окно")
+        check(CallWindow.showsChats(chat, app: tgCall), "и предупреждаем о переписке")
+        let group = Window(id: 9, app: "Telegram", title: "Команда", area: 400_000, onScreen: true)
+        equal(CallWindow.pick([chat, group], app: tgCall, remembered: 3), group, "окно звонка новее главного")
+        equal(CallWindow.pick([call, mini], app: tgCall, remembered: nil), nil, "чужие окна и тут ни при чём")
+        equal(CallWindow.app([tgCall, muted], current: nil), muted, "звучит Телемост — мессенджер не снимаем")
+        equal(CallWindow.app([tgCall, telemost], current: "Telegram"), tgCall, "звонок в мессенджере уже шёл")
+        equal(CallWindow.app([tgCall, chrome], current: nil), chrome, "микрофон и у браузера — мессенджер не снимаем")
+        equal(CallWindow.app([tgCall], current: nil), tgCall)
         var hidden = call; hidden.title = ""
         equal(CallWindow.pick([hidden], app: telemost, remembered: nil), nil, "невидимое окно без заголовка — служебное")
 
@@ -257,11 +267,32 @@ func runMeetingAssistTests() {
         let huddle = Window(id: 4, app: "Slack", title: "Huddle: #general", area: 500_000, onScreen: true)
         let slackMain = Window(id: 5, app: "Slack", title: "general (Channel) - Acme - Slack", area: 2_000_000, onScreen: true)
         equal(CallWindow.pick([slackMain, huddle], app: slack, remembered: nil), huddle)
+        var away = huddle; away.onScreen = false
+        let small = Window(id: 8, app: "Slack", title: "Huddle: #general", area: 90_000, onScreen: true)
+        equal(CallWindow.pick([slackMain, away, small], app: slack, remembered: 4), away, "не маленькое окошко, а сам хадл")
+        var chatAway = chat; chatAway.onScreen = false
+        equal(CallWindow.pick([chatAway, group], app: tgCall, remembered: 3), group, "запомненная переписка окно звонка не вытесняет")
+        check(!CallWindow.showsChats(huddle, app: slack), "окно хадла — без предупреждения")
 
         var tab = Window(id: 6, app: "Google Chrome", title: "Meet – abc-defg-hij", area: 1_000_000, onScreen: true)
         equal(CallWindow.pick([tab], app: chrome, remembered: nil), tab, "вкладка звонка открыта")
         tab.title = "Почта"
         equal(CallWindow.pick([tab], app: chrome, remembered: 6), nil, "перешли на другую вкладку — не снимаем")
+
+        // Почему не снимается: во время записи и на странице встречи.
+        equal(CallWindow.missing(nil), .noCall)
+        equal(CallWindow.missing(chrome), .tab(app: "Google Chrome"))
+        equal(CallWindow.missing(telegram), .messenger(app: "Telegram"))
+        equal(CallWindow.missing(telemost), .window(app: "Телемост"))
+        equal(SlidesMissed(tally: [.noCall: 500], interval: 3), nil, "офлайн-встреча — слайдов не ждали")
+        equal(SlidesMissed(tally: [.tab(app: "Safari"): 19], interval: 3), nil, "меньше минуты — не пропажа")
+        let note = SlidesMissed(tally: [.noCall: 90, .tab(app: "Safari"): 40, .window(app: "Zoom"): 21], interval: 3)
+        equal(note, SlidesMissed(reason: .tab(app: "Safari"), seconds: 120))
+        for reason in [CallWindow.Missing.tab(app: "Safari"), .messenger(app: "Telegram"), .window(app: "Zoom")] {
+            let value = SlidesMissed(reason: reason, seconds: 90)
+            equal(SlidesMissed(manifest: [SlidesMissed.manifestKey: value.manifestValue]), value, "манифест читается обратно")
+        }
+        equal(SlidesMissed(manifest: nil), nil); equal(SlidesMissed(manifest: [SlidesMissed.manifestKey: ["reason": "tab"]]), nil)
 
         check(!CallWindow.isCall("Zoom Workplace", kind: .meeting)); check(CallWindow.isCall("Zoom Meeting", kind: .meeting))
         check(!CallWindow.isCall("Chat | Acme | Microsoft Teams", kind: .meeting))

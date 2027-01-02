@@ -58,6 +58,29 @@ extension Snapshots {
                     .background(Palette.canvas),
                   "meeting-frames-no-permission" + suffix, dir, width: 640, dark: dark)
 
+            // Слайды не снимаются — причина словами: во время записи и на странице встречи.
+            let browser = "Google Chrome"
+            write(VStack(alignment: .leading, spacing: DS.Space.s) {
+                ForEach(Array([CallWindow.Missing.tab(app: browser), .messenger(app: "Telegram"), .window(app: "Zoom"), .noCall].enumerated()),
+                        id: \.offset) { _, reason in
+                    let missing = MeetingAssistModel()
+                    let _ = missing.framesState = .noWindow(reason)
+                    FramesStatusRow(assist: missing)
+                }
+                let chat = MeetingAssistModel()
+                let _ = chat.framesState = .watching
+                let _ = chat.framesChatApp = "Telegram"
+                FramesStatusRow(assist: chat)
+                Hairline()
+                Text(MeetingAssistModel.chatLine("Telegram"))
+                Text(MeetingAssistModel.missedLine(SlidesMissed(reason: .tab(app: browser), seconds: 720), none: false) ?? "")
+                Text(MeetingAssistModel.missedLine(SlidesMissed(reason: .messenger(app: "Telegram"), seconds: 720), none: true) ?? "")
+            }
+            .font(TType.callout)
+            .foregroundStyle(Palette.inkSecondary)
+            .padding(DS.Space.m)
+            .background(Palette.canvas), "meeting-frames-reasons" + suffix, dir, width: 640, dark: dark)
+
             // REC-3, VKS-5: плашка записи — микрофон ушёл в нули, источник имён просит «Запись экрана».
             let plate = liveMeetingModel()
             plate.meetingExtras.trackAlerts = [.mic: .digitalZeros]

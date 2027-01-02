@@ -221,7 +221,8 @@ public enum CallWindow {
     public enum Kind: Equatable, Sendable {
         /// Приложение для встреч (Zoom, Телемост): его окно и есть звонок.
         case meeting
-        /// Мессенджер со звонками: главное окно — переписка, звонок — только окно с таким заголовком.
+        /// Мессенджер со звонками. Его окно снимается, только пока звонок слышно именно в нём: отличить
+        /// окно звонка от переписки удаётся не всегда, об этом человека предупреждают (`showsChats`).
         case messenger
         /// Браузер: звонок — только окно, где сейчас открыта вкладка звонка.
         case browser
@@ -258,14 +259,31 @@ public enum CallWindow {
         return own.first(where: \.input)
             ?? inputs.first { $0.kind == .meeting }
             ?? own.first(where: \.output)
-            ?? inputs.first { $0.kind == .messenger }
-            ?? inputs.first
             ?? apps.first { $0.kind == .meeting && $0.output }
+            // Рядом микрофон держит браузер: голосовое в мессенджере не должно перебить звонок во вкладке.
+            ?? inputs.first { $0.kind == .browser }
+            ?? inputs.first
     }
 
     /// Окно звонка среди окон приложения, в том числе на другом рабочем столе. `remembered` — окно,
     /// которое уже снимали: уйдя на другой стол, звонок оставляет на виду лишь маленькое окошко.
     public static func pick(_ windows: [Window], app: App, remembered: UInt32?) -> Window? {
+        if app.kind == .messenger {
+            // Голосовое сообщение — только микрофон, звонок — микрофон и звук вместе.
+            guard app.input && app.output else { return nil }
+            let own = windows.filter { $0.app == app.name }
+            let calls = own.filter { isCall($0.title, kind: .messenger) }
+            let pool = calls.isEmpty ? own : calls
+            // Окно звонка открывается позже главного, а номера окон растут: берём самое новое.
+            let visible = pool.filter(\.onScreen).max { $0.id < $1.id }
+            // Маленькое окошко вместо ушедшего на другой стол звонка. Только среди окон с заголовком звонка:
+            // иначе запомненной могла оказаться переписка.
+            if let known = calls.first(where: { $0.id == remembered }), let visible, visible.area < known.area / 2 {
+                return known
+            }
+            return visible
+                ?? pool.filter { !$0.title.isEmpty }.max { $0.id < $1.id }
+        }
         let own = windows.filter { $0.app == app.name && isCall($0.title, kind: app.kind) }
         let visible = own.filter(\.onScreen).max { $0.area < $1.area }
         if let known = own.first(where: { $0.id == remembered }), visible.map({ $0.area < known.area / 2 }) ?? true {
@@ -273,6 +291,32 @@ public enum CallWindow {
         }
         // Невидимое окно без заголовка — служебное, а не звонок.
         return visible ?? own.filter { !$0.title.isEmpty }.max { $0.area < $1.area }
+    }
+
+    /// В кадр может попасть переписка: снимается окно мессенджера, про которое неизвестно, что это звонок.
+    public static func showsChats(_ window: Window, app: App) -> Bool {
+        app.kind == .messenger && !isCall(window.title, kind: .messenger)
+    }
+
+    /// Почему снимать нечего: `app` — название приложения звонка.
+    public enum Missing: Equatable, Hashable, Sendable {
+        /// Звонка в известном приложении не слышно.
+        case noCall
+        /// В браузере открыта не вкладка звонка — или сервис Mostik не знает.
+        case tab(app: String)
+        /// Мессенджер: по звуку не понять, что звонок именно в нём.
+        case messenger(app: String)
+        /// Приложение для встреч звучит, а окна нет.
+        case window(app: String)
+    }
+
+    public static func missing(_ app: App?) -> Missing {
+        guard let app else { return .noCall }
+        switch app.kind {
+        case .browser: return .tab(app: app.name)
+        case .messenger: return .messenger(app: app.name)
+        case .meeting: return .window(app: app.name)
+        }
     }
 
     /// Может ли в окне с таким заголовком идти звонок.
@@ -435,6 +479,47 @@ public enum FrameStore {
         guard write(url) else { return false }
         try? ocr(url).write(to: sidecar(for: url), atomically: true, encoding: .utf8)
         return true
+    }
+}
+
+/// Почему у встречи нет слайдов или части слайдов — для строки на её странице. Пишется в манифест в конце записи.
+public struct SlidesMissed: Equatable, Sendable {
+    public static let manifestKey = "slides_missed"
+    /// Мессенджер, чьё окно снималось: в слайдах может быть переписка. Строка в манифесте.
+    public static let chatKey = "slides_chat_app"
+    /// Короче — не пропажа: окно искали в начале звонка или на миг открыли другую вкладку.
+    public static let minimum: Double = 60
+
+    public var reason: CallWindow.Missing
+    public var seconds: Double
+
+    public init(reason: CallWindow.Missing, seconds: Double) { self.reason = reason; self.seconds = seconds }
+
+    /// Самая долгая причина, о которой стоит сказать. Звонка не было (офлайн-встреча) — слайдов никто и не ждал.
+    public init?(tally: [CallWindow.Missing: Int], interval: Double) {
+        let worst = tally.filter { $0.key != .noCall }.max { $0.value < $1.value }
+        guard let worst, Double(worst.value) * interval >= Self.minimum else { return nil }
+        self.init(reason: worst.key, seconds: Double(worst.value) * interval)
+    }
+
+    public var manifestValue: [String: Any] {
+        switch reason {
+        case .noCall: return ["reason": "no_call", "seconds": seconds]
+        case .tab(let app): return ["reason": "tab", "app": app, "seconds": seconds]
+        case .messenger(let app): return ["reason": "messenger", "app": app, "seconds": seconds]
+        case .window(let app): return ["reason": "window", "app": app, "seconds": seconds]
+        }
+    }
+
+    public init?(manifest: [String: Any]?) {
+        guard let value = manifest?[Self.manifestKey] as? [String: Any], let app = value["app"] as? String,
+              let seconds = (value["seconds"] as? NSNumber)?.doubleValue, seconds.isFinite, seconds > 0 else { return nil }
+        switch value["reason"] as? String {
+        case "tab": self.init(reason: .tab(app: app), seconds: seconds)
+        case "messenger": self.init(reason: .messenger(app: app), seconds: seconds)
+        case "window": self.init(reason: .window(app: app), seconds: seconds)
+        default: return nil
+        }
     }
 }
 

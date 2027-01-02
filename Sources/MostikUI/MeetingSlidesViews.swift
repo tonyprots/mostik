@@ -13,7 +13,7 @@ public struct OpenSlide: Equatable {
     public init(meeting: String, url: URL) { self.meeting = meeting; self.url = url }
 }
 
-/// Лента слайдов встречи. Слайдов нет — ленты нет.
+/// Лента слайдов встречи. Слайдов нет — ленты нет, но в «Итоге» сказано почему, если их ждали.
 struct MeetingSlidesStrip: View {
     @ObservedObject var model: AppModel
     @ObservedObject var assist: MeetingAssistModel
@@ -35,21 +35,27 @@ struct MeetingSlidesStrip: View {
 
     var body: some View {
         let slides = assist.slides[meeting.id] ?? []
-        if let first = slides.first {
+        // Причину говорим один раз: в «Итоге», а пока сводки нет — над расшифровкой.
+        let note = titled || !model.meetingAI.hasSummary(meeting.id) ? MeetingAssistModel.missedLine(assist.slidesMissed[meeting.id], none: slides.isEmpty) : nil
+        if !slides.isEmpty || note != nil {
             VStack(alignment: .leading, spacing: DS.Space.xs) {
                 HStack(alignment: .firstTextBaseline, spacing: DS.Space.xs) {
                     if titled {
                         MeetingBlockTitle(L("Слайды", "Slides"))
                         Spacer(minLength: 0)
-                    } else {
+                    } else if !slides.isEmpty {
                         GroupLabel(text: Self.count(slides.count))
                     }
-                    Button { model.onRevealInFinder(first.url) } label: {
-                        Label(L("Папка слайдов", "Slides folder"), systemImage: "folder")
+                    if let first = slides.first {
+                        Button { model.onRevealInFinder(first.url) } label: {
+                            Label(L("Папка слайдов", "Slides folder"), systemImage: "folder")
+                        }
+                        .buttonStyle(.mostik(.quiet, compact: true))
                     }
-                    .buttonStyle(.mostik(.quiet, compact: true))
                 }
-                if snapshot {
+                if slides.isEmpty {
+                    EmptyView()
+                } else if snapshot {
                     // `ImageRenderer` прокрутку не рисует: видимая часть ленты.
                     Color.clear.frame(height: MeetingSlideThumb.height)
                         .overlay(alignment: .leading) {
@@ -58,6 +64,14 @@ struct MeetingSlidesStrip: View {
                         .clipped()
                 } else {
                     strip(slides)
+                }
+                if !slides.isEmpty, let app = assist.slidesChatApp[meeting.id] {
+                    Text(MeetingAssistModel.chatLine(app)).font(TType.callout).foregroundStyle(Palette.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let note {
+                    Text(note).font(TType.callout).foregroundStyle(Palette.inkSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

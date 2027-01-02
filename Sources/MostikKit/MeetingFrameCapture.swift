@@ -25,6 +25,8 @@ public enum MeetingFrameCapture {
         public var app: CallWindow.App?
         /// Сколько окон у этого приложения, подходящих и нет.
         public var candidates: Int
+        /// В кадр может попасть переписка (`CallWindow.showsChats`).
+        public var chats = false
     }
 
     /// `current` и `remembered` — приложение и окно, которые уже снимали в этой встрече. Окна берём и
@@ -42,7 +44,8 @@ public enum MeetingFrameCapture {
             CallWindow.Window(id: $0.windowID, app: app.name, title: $0.title ?? "",
                               area: $0.frame.width * $0.frame.height, onScreen: $0.isOnScreen)
         }, app: app, remembered: remembered)
-        return WindowLookup(window: own.first { $0.windowID == picked?.id }, app: app, candidates: own.count)
+        return WindowLookup(window: own.first { $0.windowID == picked?.id }, app: app, candidates: own.count,
+                            chats: picked.map { CallWindow.showsChats($0, app: app) } ?? false)
     }
 
     /// Снимок одного окна, не шире `maxWidth` пикселей, без курсора.

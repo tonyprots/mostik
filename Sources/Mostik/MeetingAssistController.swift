@@ -31,6 +31,11 @@ final class MeetingAssistController {
     private var callWindow: CGWindowID?
     /// Итог съёмки встречи для журнала: сколько раз смотрели и почему не снялось.
     private var looks = (captured: 0, noWindow: 0, failed: 0)
+    /// Сколько взглядов пропало и почему — для строки на странице встречи (`SlidesMissed`).
+    private var missed: [CallWindow.Missing: Int] = [:]
+    private var lookInterval: TimeInterval = 0
+    /// Мессенджер, из чьего окна сохранён хотя бы один кадр.
+    private var chatApp: String?
     /// Остановленные встречи, чей журнал пересчитать по готовой расшифровке.
     private var awaitingTranscript: Set<String> = []
 
@@ -98,11 +103,15 @@ final class MeetingAssistController {
         callApp = nil
         callWindow = nil
         looks = (0, 0, 0)
+        missed = [:]
+        chatApp = nil
+        assist.framesChatApp = nil
         // Слайды — из Настроек; выключенные посреди встречи снова включатся в следующей.
         assist.framesConsent = model.settings.meetingAssist.slides
         assist.framesState = assist.framesConsent ? .watching : .off
         frameTimer?.invalidate()
         let interval = TimeInterval(model.settings.meetingAssist.frameInterval)
+        lookInterval = interval
         frameTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.frameTick() }
         }
@@ -114,6 +123,10 @@ final class MeetingAssistController {
         if looks != (0, 0, 0) {
             AppLog.shared.event("frames", "done: saved=\(delta.count) looks=\(looks.captured) no window=\(looks.noWindow) failed=\(looks.failed)")
         }
+        if let note = SlidesMissed(tally: missed, interval: lookInterval) {
+            MeetingFolder.update(folder, [SlidesMissed.manifestKey: note.manifestValue], replacing: [SlidesMissed.manifestKey])
+        }
+        if let chatApp { MeetingFolder.update(folder, [SlidesMissed.chatKey: chatApp]) }
         meetingID = nil
         session = nil
         self.folder = nil
@@ -185,7 +198,11 @@ final class MeetingAssistController {
         guard let folder = model.meetings.first(where: { $0.id == id })?.folder else { return }
         Task.detached(priority: .userInitiated) {
             let slides = MeetingSlides.load(folder: folder)
+            let manifest = MeetingFolder.readManifest(folder)
+            let missed = SlidesMissed(manifest: manifest), chat = manifest?[SlidesMissed.chatKey] as? String
             await MainActor.run {
+                if self.assist.slidesChatApp[id] != chat { self.assist.slidesChatApp[id] = chat }
+                if self.assist.slidesMissed[id] != missed { self.assist.slidesMissed[id] = missed }
                 if self.assist.slides[id] ?? [] != slides { self.assist.slides[id] = slides }
             }
         }
@@ -279,14 +296,15 @@ final class MeetingAssistController {
                 lookup = try await MeetingFrameCapture.findCallWindow(current: current, remembered: remembered)
             } catch {
                 AppLog.shared.event("frames", "window list failed: \(error.localizedDescription)")
-                self?.noCallWindow(folder: folder)
+                self?.looks.failed += 1
                 return
             }
             guard let window = lookup.window, let app = lookup.app else {
-                if self?.assist.framesState != .noWindow {
+                let reason = CallWindow.missing(lookup.app)
+                if self?.missed[reason] == nil {  // по разу на причину: полный счёт — в строке «done»
                     AppLog.shared.event("frames", "no call window: app=\(lookup.app?.name ?? "none") windows=\(lookup.candidates)")
                 }
-                self?.noCallWindow(folder: folder)
+                self?.noCallWindow(reason, folder: folder)
                 return
             }
             do {
@@ -294,9 +312,13 @@ final class MeetingAssistController {
                 // Пока шёл снимок, в окне браузера могли открыть другую вкладку.
                 if app.kind != .meeting {
                     let after = try await MeetingFrameCapture.findCallWindow(current: app.name, remembered: window.windowID)
-                    guard after.window?.windowID == window.windowID else { self?.noCallWindow(folder: folder); return }
+                    guard after.window?.windowID == window.windowID else {
+                        self?.noCallWindow(CallWindow.missing(app), folder: folder)
+                        return
+                    }
                 }
-                await self?.frameCaptured(image, at: at, folder: folder, app: app.name, window: window.windowID)
+                await self?.frameCaptured(image, at: at, folder: folder, app: app.name, window: window.windowID,
+                                          chats: lookup.chats)
             } catch {
                 guard self?.folder == folder else { return }
                 // Сбой на каждом взгляде журнал не забивает: полный счёт — в строке «done».
@@ -306,19 +328,26 @@ final class MeetingAssistController {
         }
     }
 
-    private func noCallWindow(folder: URL) {
+    private func noCallWindow(_ reason: CallWindow.Missing, folder: URL) {
         guard folder == self.folder, assist.framesConsent else { return }
         looks.noWindow += 1
-        assist.framesState = .noWindow
+        missed[reason, default: 0] += 1
+        // Офлайн-встреча: звонка и не должно быть, жаловаться не на что.
+        let expected = reason == .noCall && model.meetingLive.transcript.inRoom
+        let state: MeetingAssistModel.FramesState = expected ? .off : .noWindow(reason)
+        if assist.framesState != state { assist.framesState = state }
     }
 
-    private func frameCaptured(_ image: CGImage, at: Double, folder: URL, app: String, window: CGWindowID) async {
+    private func frameCaptured(_ image: CGImage, at: Double, folder: URL, app: String, window: CGWindowID,
+                               chats: Bool) async {
         // Встреча кончилась или согласие сняли, пока шёл снимок, — кадр не пишем.
         guard folder == self.folder, assist.framesConsent, meetingID != nil else { return }
         assist.framesState = .watching
         looks.captured += 1
         if callApp != app { AppLog.shared.event("frames", "capturing \(app)") }
         callApp = app
+        let warn = chats ? app : nil
+        if assist.framesChatApp != warn { assist.framesChatApp = warn }
         callWindow = window
         let verdict = delta.observe(MeetingFrameCapture.thumbnail(image))
         guard verdict != .skip else { return }
@@ -327,6 +356,7 @@ final class MeetingAssistController {
         // Пока распознавали, встреча могла кончиться или согласие снять.
         guard folder == self.folder, assist.framesConsent, delta.accept(verdict, text: text) else { return }
         assist.framesCount = delta.count
+        if chats { chatApp = app }
         let url = folder.appendingPathComponent(FrameDelta.folderName, isDirectory: true)
             .appendingPathComponent(FrameDelta.fileName(at: at))
         Task.detached(priority: .utility) {
