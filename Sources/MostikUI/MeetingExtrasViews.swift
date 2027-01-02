@@ -131,7 +131,7 @@ public struct MeetingPromptView: View {
                 .padding(.top, DS.Space.xxs)
             case let .autoStop(deadline):
                 header(symbol: "stop.circle", tint: Palette.record,
-                       title: L("Встреча закончилась", "The meeting is over"))
+                       title: L("Звонок закончился", "The call has ended"))
                 countdown(deadline)
                 // «Завершить сейчас» — тот же путь, что обычная остановка записи: встреча сохраняется.
                 HStack(spacing: DS.Space.xs) {

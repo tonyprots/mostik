@@ -13,9 +13,9 @@ struct ArchiveSettingsSection: View {
         switch part {
         case .brief:
             FormToggle(title: L("Справка перед встречей", "Pre-meeting brief"),
-                       hint: model.settings.calendarEnabled ? L("О чём договорились в прошлый раз с теми же людьми — за 10 минут до начала.",
-                                                                "What you agreed with the same people last time, 10 minutes ahead.")
-                                                            : L("Нужен календарь — он включается выше.", "Needs the calendar, turned on above."),
+                       hint: model.settings.calendarEnabled ? L("За 10 минут до начала покажет, о чём вы договорились с этими людьми в прошлый раз.",
+                                                                "10 minutes ahead, shows what you agreed with these people last time.")
+                                                            : L("Включите календарь ниже: участники встречи берутся из него.", "Turn on the calendar below: attendees come from it."),
                        details: L("За 10 минут до встречи из календаря: на чём остановились, открытые обещания и решения прошлых встреч с теми же людьми. Справка сохраняется файлом в папке briefs, а в рабочие часы появляется и над списком встреч.",
                                   "10 minutes before a calendar meeting: where you left off, open promises and past decisions with the same people. Saved as a file in the briefs folder and, in working hours, also shown above the meeting list."),
                        warning: !model.settings.calendarEnabled,

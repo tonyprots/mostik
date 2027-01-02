@@ -108,8 +108,6 @@ public struct MostikSettings: Codable, Equatable, Sendable {
     public var muteWhileRecording: Bool = false
     /// Хук после встречи (M11): своя команда с путём папки. Выключен по умолчанию.
     public var meetingHook: MeetingHookSettings = MeetingHookSettings()
-    /// Автоостановка записи, когда событие кончилось или звонок закрылся, с отменяемым отсчётом (M13).
-    public var meetingAutoStop: Bool = false
     /// Напоминание за минуту до встречи из календаря со ссылкой на звонок (M13). Нужен включённый календарь.
     public var meetingReminder: Bool = true
     /// За сколько минут до начала показывать напоминание (1, 2, 5, 10).
@@ -202,7 +200,6 @@ public struct MostikSettings: Codable, Equatable, Sendable {
         headsetTrigger = (try? c.decodeIfPresent(Bool.self, forKey: .headsetTrigger)) ?? d.headsetTrigger
         muteWhileRecording = (try? c.decodeIfPresent(Bool.self, forKey: .muteWhileRecording)) ?? d.muteWhileRecording
         meetingHook = (try? c.decodeIfPresent(MeetingHookSettings.self, forKey: .meetingHook)) ?? d.meetingHook
-        meetingAutoStop = (try? c.decodeIfPresent(Bool.self, forKey: .meetingAutoStop)) ?? d.meetingAutoStop
         meetingReminder = (try? c.decodeIfPresent(Bool.self, forKey: .meetingReminder)) ?? d.meetingReminder
         meetingReminderMinutes = min(max((try? c.decodeIfPresent(Int.self, forKey: .meetingReminderMinutes)) ?? d.meetingReminderMinutes, 1), 30)
         sendNothing = (try? c.decodeIfPresent(Bool.self, forKey: .sendNothing)) ?? d.sendNothing

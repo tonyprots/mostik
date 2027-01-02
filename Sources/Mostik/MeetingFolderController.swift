@@ -45,7 +45,8 @@ final class MeetingFolderController {
     /// Bundle id звонка с последнего опроса детектора (`MeetingDetector.currentCallBundleID`).
     var callBundle: () -> String? = { nil }
     private var autoStop = MeetingAutoStop()
-    private var eventEnd: Date?
+    /// Время события календаря, по которому идёт запись: по нему видно, подходит ли встреча к концу.
+    private var eventTime: (start: Date, end: Date)?
     // Надёжность записи (ревью 2026-12-21): GAP-4, два звонка, VKS-2 после старта, REC-6.
     private var reminders = RecordingReminders()
     private var disk = DiskSpacePolicy()
@@ -303,7 +304,7 @@ final class MeetingFolderController {
             }
         }
         autoStop = MeetingAutoStop()
-        eventEnd = event?.end
+        eventTime = event.map { ($0.start, $0.end) }
         let upcoming = event.map(UpcomingMeeting.init(event:))
         extras.agenda = upcoming?.agenda ?? []
         extras.agendaUsed = []
@@ -432,10 +433,12 @@ final class MeetingFolderController {
         self.watchdog = watchdog
         watchLevels(recorder: recorder, folder: folder, stats: polled.stats, now: now, paused: clock.paused, elapsed: clock.elapsed)
         guardRecording(recorder: recorder, folder: folder, now: now, elapsed: clock.elapsed)
-        guard self.recorder === recorder, model.settings.meetingAutoStop else { return }
-        switch autoStop.update(now: now, eventEnd: eventEnd?.timeIntervalSince1970, callActive: call.app != nil) {
+        guard self.recorder === recorder, !recorder.inRoom else { return }
+        switch autoStop.update(now: now, eventStart: eventTime?.start.timeIntervalSince1970,
+                               eventEnd: eventTime?.end.timeIntervalSince1970, callActive: call.app != nil) {
         case .none: break
         case let .started(deadline): extras.prompt = .autoStop(deadline: Date(timeIntervalSince1970: deadline))
+        case .resumed: if case .autoStop? = extras.prompt { extras.prompt = nil }
         case .stop:
             extras.prompt = nil
             stopMeeting()
@@ -554,7 +557,7 @@ final class MeetingFolderController {
         rematch = nil
         currentCallIDs = []
         extras.trackAlerts = [:]
-        eventEnd = nil
+        eventTime = nil
         extras.agenda = []
         extras.agendaUsed = []
         switch extras.prompt {
@@ -666,7 +669,7 @@ final class MeetingFolderController {
         extras.links[folder.lastPathComponent] = event?.link
         extras.agenda = agenda ?? event.map { UpcomingMeeting(event: $0).agenda } ?? []
         extras.agendaUsed = []
-        eventEnd = event?.end
+        eventTime = event.map { ($0.start, $0.end) }
         if let event { remindersShown.insert(event.id) }
         onCalendarEventChanged(event, settled)
     }

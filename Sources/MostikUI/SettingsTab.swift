@@ -505,6 +505,14 @@ struct SettingsTab: View {
         MeetingSettingsSection(model: model, part: .before)
         MeetingSettingsSection(model: model, part: .during)
         meetingAfterGroup
+        FormGroup(title: L("Для разработчиков", "For developers")) {
+            MeetingHookRows(model: model)
+            if model.settings.calendarCommand == nil {
+                FormDivider()
+                ExternalCalendarRow(model: model)  // календарь без Google и CalDAV (docs/external-calendar.md)
+            }
+        }
+        .id(SettingsRoute.meetingDeveloper)
     }
 
     /// ИИ встреч (M5–M7): по умолчанию та же модель, что у причёсывания, можно выбрать свою;
@@ -539,10 +547,7 @@ struct SettingsTab: View {
             AssistantSettingsSection(model: model, part: .suggestions)
             FormDivider()
             ArchiveSettingsSection(model: model, part: .digest)
-            FormDivider()
             AssistantSettingsSection(model: model, part: .askCloud)  // облачный ответ на «Спросить»
-            FormDivider()
-            MeetingHookRows(model: model)
         }
         .id(SettingsRoute.meetingModel)
     }
@@ -633,23 +638,10 @@ struct SettingsTab: View {
         return "\n" + L("Модель \(row.label), \(size): \(state).", "\(row.label) model, \(size): \(state).")
     }
 
-    /// Тумблер включён, а модели нет: загрузка или кнопка, если её остановили или она не начиналась.
+    /// Нужную самой диктовке модель показывает группа «Модели» ниже.
     @ViewBuilder private func modelDownload(_ row: ModelRow?, on: Bool) -> some View {
-        // Нужную самой диктовке модель показывает группа «Модели» ниже.
-        if on, let row, !row.installed, !model.models.missing.contains(where: { $0.key == row.key }) {
-            FormRow(title: L("Без модели не работает", "Needs the model to work"),
-                    hint: model.models.progress[row.key].map {
-                        ModelCatalog.size($0.done, russian: L10n.isRussian) + L(" из ", " of ") + ModelCatalog.size($0.total, russian: L10n.isRussian)
-                    } ?? row.label, warning: true) {
-                if model.models.scheduled(row.key) {
-                    Button(L("Остановить", "Pause")) { model.models.cancel() }
-                        .buttonStyle(.mostik(.secondary, compact: true))
-                } else {
-                    Button(L("Скачать", "Download")) { model.models.start([row.key]) }
-                        .buttonStyle(.mostik(.secondary, compact: true))
-                }
-            }
-            if let p = model.models.progress[row.key] { ModelBar(fraction: p.fraction).padding(.bottom, DS.Space.s) }
+        if on, let row, !model.models.missing.contains(where: { $0.key == row.key }) {
+            ModelDownloadRow(models: model.models, row: row)
         }
     }
 
@@ -916,6 +908,7 @@ struct SettingsSidebar: View {
             // Вставка по ходу и буфер видны, только когда им есть с чем работать.
             model.visibleSettingsPanes.contains($0.pane)
                 && ($0.id != "streamInsert" || model.settings.polish.effectiveBackend == .mlx)
+                && ($0.id != "askCloud" || MeetingCloudPolicy.cloudAllowed(model.settings))
                 && ($0.id != "contextClipboard" || model.settings.polish.contextInUse)
         }
         if found.isEmpty {
@@ -1078,12 +1071,12 @@ struct PrivacyLedger: View {
             }
             if !s.meetingHook.command.trimmingCharacters(in: .whitespaces).isEmpty {
                 FormDivider()
-                line(L("Своя команда после встречи", "Your command after a meeting"),
+                line(L("Свой скрипт после встречи", "Your script after a meeting"),
                      leaves.meetingCommand ? L("Получает папку встречи. Что из неё уйдёт дальше, решает сама команда.",
                                                "Gets the meeting folder. What it sends on is up to the command.")
                                            : L("Не запускается.", "Doesn’t run."),
                      out: leaves.meetingCommand) {
-                    toggle(L("Своя команда после встречи", "Your command after a meeting"),
+                    toggle(L("Свой скрипт после встречи", "Your script after a meeting"),
                            isOn: leaves.meetingCommand, enabled: !s.sendNothing) { on in update { $0.meetingHook.enabled = on } }
                 }
             }

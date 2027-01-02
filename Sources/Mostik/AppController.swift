@@ -263,6 +263,7 @@ final class AppController {
                 guard let hello = try? await self.engine.hello(polishCLI: self.model.settings.polish.cli.rawValue),
                       case .object(let diarization)? = hello["diarization"] else { return }
                 self.upkeep.diarizationAvailable = diarization["available"]?.boolValue
+                self.model.meetingSpeakers.onRefreshStatus()  // модель голоса встала: «Узнавать собеседников» работает
             }
         }
         meetingPipeline = MeetingPipeline(engine: { [unowned self] in self.engine })

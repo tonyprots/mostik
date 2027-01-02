@@ -223,7 +223,7 @@ struct LearnSuggestionsSection: View {
 
 // MARK: - Импорт (L6)
 
-/// «Перенести из…»: источники списком в окошке, а не рядом кнопок внизу страницы.
+/// «Загрузить список слов…»: источники списком в окошке, а не рядом кнопок внизу страницы.
 struct GlossaryImportButton: View {
     @ObservedObject var learning: GlossaryLearningModel
     @Binding var open: Bool
@@ -244,7 +244,7 @@ struct GlossaryImportButton: View {
     var body: some View {
         Button { open = true } label: {
             HStack(spacing: 6) {
-                Text(L("Перенести из…", "Import from…"))
+                Text(L("Загрузить список слов…", "Import words…"))
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Palette.inkSecondary)
                     .accessibilityHidden(true)

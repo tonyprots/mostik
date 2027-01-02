@@ -28,12 +28,15 @@ English text follows each release.
 - «Держать микрофон наготове» убрано: микрофон открывается, только когда вы начинаете диктовку.
 - «Вставлять по ходу причёсывания» видно, только когда текст правит модель на этом Mac.
 - В «Приватности и данных» у каждой строки «Что уходит с этого Mac» теперь свой переключатель: отправку можно включить и выключить сразу, не переходя в другой раздел. Облако по-прежнему включается только после предупреждения и вашего согласия.
-- «Встречи» идут по порядку: перед встречей, во время, после. Всё на виду, ничего не свёрнуто.
+- «Встречи» идут по порядку: перед встречей, во время, после. У пунктов понятные пояснения, источники календаря стоят подпунктами, а свои скрипты переехали в «Для разработчиков».
+- Вышли со звонка, и запись остановится сама. Если по календарю прошло 90 % встречи, сразу. Если меньше или встречи в календаре нет, через минуту, и это можно отменить. Вернулись на звонок, и запись идёт дальше. Переключателя нет. Раньше запись останавливалась и по времени в календаре, даже если разговор продолжался.
+- Слайды звонка снимаются по умолчанию, если у Mostik есть доступ «Запись экрана». У тех, кто уже пользуется Mostik, остаётся прежний выбор.
+- «Узнавать собеседников по голосу» само скачивает модель голоса. Вместо трёх режимов шума и эха один переключатель «Убирать эхо, если звонок звучит вслух».
 - Остальные настройки на месте и значений не поменяли.
 
 ### Словарь и диктовки
-- «Словарь» открывается на «Моих словах». Добавить слово можно в одной строке: как пишется и, если нужно, как слышится. Ниже — правки, которые вы сделали дважды, и ваши слова таблицей. Перенос из Handy, Wispr Flow, CSV-файла и буфера собран в кнопку «Перенести из…».
-- Слева — «Мои слова», «Все слова» и «Где ещё искать слова»: проект, папки и календарь.
+- «Словарь» открывается на «Моих словах». Добавить слово можно в одной строке: как пишется и, если нужно, как слышится. Ниже — правки, которые вы сделали дважды, и ваши слова таблицей. Перенос из Handy, Wispr Flow, CSV-файла и буфера собран в кнопку «Загрузить список слов…».
+- Слева — сколько слов Mostik узнаёт в речи и каких они видов, ниже «Мои слова», «Все слова» и «Где ещё искать слова»: проект, папки и календарь. Значок слова того же цвета, что его вид.
 - В списке диктовок видно, какой текст не дошёл до поля: у него пометка «не вставлено».
 
 ### Исправлено
@@ -60,10 +63,13 @@ English:
 - “Keep the microphone ready” is gone: the microphone opens only when you start dictating.
 - “Insert while polishing” appears only when the on-device model polishes your text.
 - In Privacy & Data, the rows under “What leaves this Mac” now have their own switches, so you can turn sending on or off right there instead of going to another section. The cloud still turns on only after a warning and your consent.
-- Meetings settings now follow the order of a meeting: before, during and after. Nothing is folded away.
+- Meetings settings now follow the order of a meeting: before, during and after. The hints are clearer, calendar sources sit under the calendar setting, and your own scripts moved to For developers.
+- When you leave a call, recording stops by itself. If 90% of the calendar meeting has passed, it stops right away. If less, or there is no calendar event, it stops after a minute, and you can cancel that. Return to the call and recording goes on. There is no switch. Before, recording could also stop at the calendar end time even while people were still talking.
+- Call slides are captured by default if Mostik has Screen Recording access. If you already use Mostik, your earlier choice stays.
+- “Recognise people by voice” downloads the voice model itself. Instead of three noise and echo modes there is one switch, “Remove echo when the call plays out loud”.
 - All other settings are still there and kept their values.
-- The Glossary opens on My words. Adding a word takes one line: how it is spelled and, if needed, how it is heard. Below are the corrections you made twice and your words as a table. Importing from Handy, Wispr Flow, a CSV file or the clipboard is under “Import from…”.
-- On the left are My words, All words and “Where else to look for words”: the project, folders and calendar.
+- The Glossary opens on My words. Adding a word takes one line: how it is spelled and, if needed, how it is heard. Below are the corrections you made twice and your words as a table. Importing from Handy, Wispr Flow, a CSV file or the clipboard is under “Import words…”.
+- On the left you see how many words Mostik listens for and of which kinds, then My words, All words and “Where else to look for words”: the project, folders and calendar. A word’s icon has the color of its kind.
 - The list of dictations shows which text didn’t reach the field, with a “not inserted” tag.
 - The “…” button for dictations, meetings, speakers and tasks now opens Mostik’s own list instead of a system menu, which did not open on macOS 27.3. The whole button is clickable, and dictation details are visible right away.
 

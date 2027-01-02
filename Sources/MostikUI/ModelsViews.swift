@@ -105,6 +105,30 @@ struct ModelsSection: View {
     }
 }
 
+/// Настройка включена, а её модель ещё не стоит: ход загрузки здесь же, с остановкой и продолжением.
+struct ModelDownloadRow: View {
+    @ObservedObject var models: ModelsModel
+    let row: ModelRow
+
+    var body: some View {
+        if !row.installed {
+            FormRow(title: L("Заработает, когда скачается модель", "Starts working once the model is downloaded"),
+                    hint: models.progress[row.key].map {
+                        ModelCatalog.size($0.done, russian: L10n.isRussian) + L(" из ", " of ") + ModelCatalog.size($0.total, russian: L10n.isRussian)
+                    } ?? row.label + " · " + ModelCatalog.size(row.missingBytes, russian: L10n.isRussian)) {
+                if models.scheduled(row.key) {
+                    Button(L("Остановить", "Pause")) { models.cancel() }
+                        .buttonStyle(.mostik(.secondary, compact: true))
+                } else {
+                    Button(L("Скачать", "Download")) { models.start([row.key]) }
+                        .buttonStyle(.mostik(.secondary, compact: true))
+                }
+            }
+            if let p = models.progress[row.key] { ModelBar(fraction: p.fraction).padding(.bottom, DS.Space.s) }
+        }
+    }
+}
+
 /// Карточка первого запуска «Нужны модели» (П8, пункт 5): без сети приложение не падает,
 /// а говорит, чего не хватает, сколько это весит и как поставить.
 struct ModelsNeededCard: View {

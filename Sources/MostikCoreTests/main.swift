@@ -700,7 +700,7 @@ runRecordingRemindersTests()  // GAP-4: два часа записи и 15 ми�
 runDiskSpacePolicyTests()  // GAP-4: место на диске
 runWriteQueueBudgetTests()  // GAP-4: предел очереди записи дорожки
 runFreeSpaceReadTests()  // GAP-4: свободное место — без кэша значений ресурсов
-runAutoStopReleaseTests()  // VKS-7: автостоп после 10 с без микрофона
+runAutoStopReleaseTests()  // VKS-7: автостоп после 3 с без микрофона
 runMeetingResumeTests()  // REC-6: «Продолжить запись?» после падения
 runDictationDuckingTests()  // REC-9: диктовка посреди встречи не приглушает звонок
 runTrackSyncLogTests()  // REC-2: sync.jsonl

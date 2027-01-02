@@ -43,7 +43,7 @@ field. ⌃⌘Z undoes the last paste, ⌃⌘R swaps in the raw transcript. Nothi
 - **It learns from your edits.** For a minute after pasting, Mostik compares the field with what it typed (password
   fields are never read). Correct a word the same way a second time, and it offers to remember it. Only what you confirm
   goes into the glossary.
-- **Import** your words from Handy, Wispr Flow, a CSV file or the clipboard, with a preview of what is new: press “Import from…” in My words.
+- **Import** your words from Handy, Wispr Flow, a CSV file or the clipboard, with a preview of what is new: press “Import words…” in My words.
 
 <img src="images/en/hud-learn-suggestion.png" width="480" alt="Mostik suggestion card: You corrected this twice, cloud code to Claude Code, with No and Remember buttons">
 
@@ -58,7 +58,7 @@ field. ⌃⌘Z undoes the last paste, ⌃⌘R swaps in the raw transcript. Nothi
 - **Summaries that fit the meeting:** templates for a stand-up, a 1:1, a retro and a client call, plus formal minutes,
   tasks with owners and follow-up drafts. They are made by the local model or by Claude or Codex with your consent. Nothing is
   sent or created on its own.
-- **Call slides.** Off by default. Mostik saves a frame of the call window when the picture changes, and the meeting page shows the frames in time order. Click one to enlarge it, play the recording from that moment or jump to the transcript.
+- **Call slides.** On by default once Mostik has Screen Recording access; turn them off in Settings → Meetings or during a meeting. Mostik saves a frame of the call window when the picture changes, and the meeting page shows the frames in time order. Click one to enlarge it, play the recording from that moment or jump to the transcript.
 - **In-person meetings.** Open the list next to “Record meeting” and choose “In-person meeting” to record with a shared microphone. Mostik separates speakers on-device when diarization is available. You can name them afterwards.
 - **Notes and live transcript.** While a meeting is being recorded, its page shows the time, Pause, Finish and a note field that grows as you type: Return saves the note at the second you started typing. The live transcript runs right below it; on Macs with 8 GB of memory it is off until you turn it on there. Retries reuse the meeting’s dictionary. Timestamped notes and unfinished drafts remain in the meeting folder.
 - **Ask.** The “Ask or find…” field above the list (or ⌘K) answers across the archive; the field in a meeting answers from that meeting only. Answers link to passages you can open and play. The local model answers by default; without it, Mostik shows the matching passages instead of guessing. A cloud AI answers only if you turn on “Cloud AI for questions” and gave the cloud meeting consent; this-Mac-only meetings never go to the cloud. A finished meeting can also draft an email from its summary and tasks.

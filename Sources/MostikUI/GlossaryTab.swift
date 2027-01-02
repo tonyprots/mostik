@@ -40,6 +40,18 @@ extension AppModel {
         if let item = glossary.first(where: { $0.canonical == term.term }) { onForget(item) }
         if term.fromFiles || term.fromCalendar { hideTerm(term.term, true) }
     }
+
+    /// Термины словаря сессии по видам: по списку уникальных терминов, чтобы термин из кода
+    /// и из заметок не считался дважды; сумма по источникам — только пока списка нет.
+    public var termCountsByKind: [String: Int] {
+        var counts: [String: Int] = [:]
+        if !terms.isEmpty {
+            for term in visibleTerms { counts[term.kind, default: 0] += 1 }
+            return counts
+        }
+        for source in sources { for (k, v) in source.counts { counts[k, default: 0] += v } }
+        return counts
+    }
 }
 
 struct GlossaryTab: View {
@@ -95,6 +107,10 @@ private struct SourcesColumn: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            CompositionCard(model: model)
+                .padding(.horizontal, DS.Space.m)
+                .padding(.top, DS.Space.m)
+                .padding(.bottom, DS.Space.xs)
             MostikScroll {
                 VStack(alignment: .leading, spacing: 2) {
                     SourceRow(symbol: "character.book.closed", title: L("Мои слова", "My words"),
@@ -126,9 +142,6 @@ private struct SourcesColumn: View {
                 .padding(.bottom, DS.Space.m)
             }
             .frame(maxHeight: .infinity, alignment: .top)
-            SourcesFreshness(model: model)
-                .padding(.horizontal, DS.Space.m)
-                .padding(.vertical, DS.Space.s)
         }
     }
 
@@ -187,6 +200,17 @@ func kindSymbol(_ kind: String) -> String {
     case "acronym": "character.textbox"
     // F4: тот же знак, что у источника-проекта: слово пришло из кода.
     default: "chevron.left.forwardslash.chevron.right"
+    }
+}
+
+/// Цвет вида: один и тот же в полосе, в легенде и у значка слова.
+func kindTone(_ kind: String) -> Color {
+    switch kind {
+    case "person": Palette.speakers[3]
+    case "project": Palette.speakers[1]
+    case "tech": Palette.accent
+    case "acronym": Palette.speakers[2]
+    default: Palette.inkTertiary
     }
 }
 
@@ -310,7 +334,63 @@ private struct SourceRow: View {
     }
 }
 
-/// Низ колонки: когда слова из папок, проекта и календаря обновлялись и кнопка «Обновить».
+/// Состав словаря одной полосой: сколько слов Mostik узнаёт, доля каждого вида и когда искали в последний раз.
+private struct CompositionCard: View {
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        let counts = model.termCountsByKind
+        let total = counts.values.reduce(0, +)
+        VStack(alignment: .leading, spacing: DS.Space.s) {
+            usedCaption(total: total)
+                .font(TType.body)
+                .foregroundStyle(Palette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+            .help(L("Mostik узнаёт эти слова в речи и пишет их правильно. Слово из нескольких источников считается один раз; удалённые не считаются.",
+                    "Mostik listens for these words and spells them right. A word found in several sources counts once; deleted words don’t count."))
+            bar(counts, total: total)
+            if total > 0 { KindLegend(counts: counts) }
+            Hairline().padding(.top, 2)
+            SourcesFreshness(model: model)
+        }
+        .padding(DS.Space.s)
+        .background(Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous).strokeBorder(Palette.edge))
+    }
+
+    /// F6: «Mostik узнаёт 2221 слово» — одно число, полужирным. Сумма по источникам с повторами
+    /// («из 2249 найденных») убрана: она читалась как отбор «самых частых», которого нет.
+    private func usedCaption(total: Int) -> Text {
+        let n = Text("\(total)").font(TType.figure(13, .semibold))
+        let words = total % 10 == 1 && total % 100 != 11 ? "слово"
+            : ((2...4).contains(total % 10) && !(12...14).contains(total % 100) ? "слова" : "слов")
+        return Text(L("Mostik узнаёт в речи ", "Mostik listens for ")) + n
+            + Text(L(" \(words)", total == 1 ? " word" : " words"))
+    }
+
+    /// Доли видов встык с зазором 2 pt; пока данных нет — пустая дорожка.
+    private func bar(_ counts: [String: Int], total: Int) -> some View {
+        GeometryReader { geo in
+            let kinds = Fmt.kinds.filter { (counts[$0] ?? 0) > 0 }
+            let gaps = CGFloat(max(kinds.count - 1, 0)) * 2
+            HStack(spacing: 2) {
+                if total == 0 {
+                    Capsule().fill(Palette.sunken)
+                } else {
+                    ForEach(kinds, id: \.self) { kind in
+                        Capsule()
+                            .fill(kindTone(kind))
+                            .frame(width: max(4, (geo.size.width - gaps) * CGFloat(counts[kind] ?? 0) / CGFloat(total)))
+                    }
+                }
+            }
+        }
+        .frame(height: 6)
+    }
+}
+
+/// Когда слова из папок, проекта и календаря обновлялись и кнопка «Обновить».
 private struct SourcesFreshness: View {
     @ObservedObject var model: AppModel
 
@@ -345,23 +425,13 @@ private struct SourcesFreshness: View {
 private struct KindLegend: View {
     let counts: [String: Int]
 
-    private static func tone(_ kind: String) -> Color {
-        switch kind {
-        case "person": Palette.speakers[3]
-        case "project": Palette.speakers[1]
-        case "tech": Palette.accent
-        case "acronym": Palette.speakers[2]
-        default: Palette.inkTertiary
-        }
-    }
-
     var body: some View {
         FlowLayout(spacing: DS.Space.s, lineSpacing: 4) {
             ForEach(Fmt.kinds.filter { (counts[$0] ?? 0) > 0 }, id: \.self) { kind in
                 HStack(spacing: 5) {
                     Image(systemName: kindSymbol(kind))
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Self.tone(kind))
+                        .foregroundStyle(kindTone(kind))
                         .accessibilityHidden(true)
                     Text(Fmt.kindTitle(kind)).foregroundStyle(Palette.inkSecondary)
                     Text("\(counts[kind] ?? 0)").font(TType.figure(11, .medium)).foregroundStyle(Palette.ink)
@@ -690,7 +760,7 @@ private struct TermRow: View {
         HStack(alignment: .center, spacing: DS.Space.s) {
             Image(systemName: kindSymbol(term.kind))
                 .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(Palette.inkSecondary)
+                .foregroundStyle(kindTone(term.kind))
                 .frame(width: 20)
                 .help(Fmt.kindSingular(term.kind))
                 .accessibilityLabel(Fmt.kindSingular(term.kind))
@@ -744,6 +814,20 @@ private struct PersonalGlossaryDetail: View {
     @State private var aliases = ""
     @State private var importing = false
 
+    /// Печатаете в «Как пишется» — список показывает похожие свои слова; похожих нет — весь список.
+    private var words: [AppModel.GlossaryItem] {
+        let q = canonical.trimmingCharacters(in: .whitespaces).lowercased()
+        let all = Array(model.glossary.reversed())
+        guard !q.isEmpty else { return all }
+        let found = all.filter { $0.canonical.lowercased().contains(q) || $0.aliases.contains { $0.lowercased().contains(q) } }
+        return found.isEmpty ? all : found
+    }
+
+    /// Вид своего слова — как у того же слова в общем списке.
+    private var kinds: [String: String] {
+        Dictionary(model.terms.map { ($0.term.lowercased(), $0.kind) }, uniquingKeysWith: { a, _ in a })
+    }
+
     var body: some View {
         MostikScroll {
             VStack(alignment: .leading, spacing: DS.Space.l) {
@@ -772,9 +856,9 @@ private struct PersonalGlossaryDetail: View {
                             GlossaryColumns()
                             Hairline(inset: DS.Space.s)
                             // Движок дописывает слова в конец файла — новые показываем первыми.
-                            ForEach(Array(model.glossary.reversed().enumerated()), id: \.element.id) { i, item in
+                            ForEach(Array(words.enumerated()), id: \.element.id) { i, item in
                                 if i > 0 { Hairline(inset: DS.Space.s) }
-                                GlossaryRow(item: item) { model.onForget(item) }
+                                GlossaryRow(item: item, kind: kinds[item.canonical.lowercased()]) { model.onForget(item) }
                             }
                         }
                         .padding(DS.Space.xxs)
@@ -820,9 +904,11 @@ private struct PersonalGlossaryDetail: View {
 /// Заголовки колонок личного словаря (L3).
 struct GlossaryColumns: View {
     static let first: CGFloat = 200
+    static let icon: CGFloat = 20
 
     var body: some View {
         HStack(spacing: DS.Space.s) {
+            Color.clear.frame(width: Self.icon, height: 1)
             Text(L("Пишется", "Spelled")).frame(width: Self.first, alignment: .leading)
             Text(L("Слышится", "Heard as"))
             Spacer()
@@ -836,6 +922,8 @@ struct GlossaryColumns: View {
 
 struct GlossaryRow: View {
     let item: AppModel.GlossaryItem
+    /// Вид из общего списка; nil — слова там ещё нет.
+    var kind: String? = nil
     let forget: () -> Void
     @State private var hovering = false
 
@@ -847,6 +935,12 @@ struct GlossaryRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: DS.Space.s) {
+            let shownKind = kind ?? (looksLikeIdentifier(item.canonical) ? "identifier" : "acronym")
+            Image(systemName: kindSymbol(shownKind))
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(kindTone(shownKind))
+                .frame(width: GlossaryColumns.icon)
+                .accessibilityHidden(true)
             // L3: две колонки — как пишется и что модель пишет вместо (замена целым словом).
             Text(item.canonical)
                 .font(looksLikeIdentifier(item.canonical) ? TType.code.weight(.medium) : TType.bodyStrong)

@@ -463,6 +463,7 @@ struct SpeakerReassignCard: View {
 struct VoiceMemorySettingsSection: View {
     @ObservedObject var model: AppModel
     @ObservedObject var speakers: MeetingSpeakersModel
+    @ObservedObject var models: ModelsModel
     @State private var editing: String?
     @State private var draft = ""
     @State private var confirmForgetAll = false
@@ -471,6 +472,7 @@ struct VoiceMemorySettingsSection: View {
     init(model: AppModel, showPeople: Bool = false) {
         self.model = model
         self.speakers = model.meetingSpeakers
+        self.models = model.models
         _showPeople = State(initialValue: showPeople)
     }
 
@@ -478,53 +480,76 @@ struct VoiceMemorySettingsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if speakers.status.available || enabled {
+            if speakers.status.available || enabled || voiceModel != nil {
                 FormToggle(title: L("Узнавать собеседников по голосу", "Recognise people by voice"),
-                           hint: L("Предложит имя, вы подтвердите. Звук не хранится.", "Suggests a name for you to confirm. No audio kept."),
+                           hint: L("Предложит имя, вы подтвердите. Звук не хранится.", "Suggests a name for you to confirm. No audio kept.") + modelNote,
                            details: L("Когда вы назовёте говорящего, Mostik запомнит отпечаток его голоса — набор чисел, не запись. На следующих встречах предложит имя, а вы подтвердите. Ваш микрофон не участвует. Включается только через экран согласия.",
                                       "When you name a speaker, Mostik keeps a voiceprint — a set of numbers, not a recording. At later meetings it suggests the name and you confirm. Your microphone is never used. Turned on only through the consent screen."),
                            isOn: Binding(get: { enabled }, set: { on in
-                               if on && !model.settings.voiceMemoryConsent { speakers.consentShown = true } else { speakers.onSetEnabled(on) }
+                               if on && !model.settings.voiceMemoryConsent { speakers.consentShown = true } else { setEnabled(on) }
                            }))
-                FormDivider()
-                // ASR-5: свой голос из своих диктовок — отдельная опция, не голосовая память о других.
-                FormToggle(title: L("Узнавать мой голос по диктовкам", "Recognise my voice from dictation"),
-                           hint: L("Подпишет «Я» на очных встречах. Только на этом Mac.",
-                                   "Labels “Me” in in-person meetings. Stays on this Mac."),
-                           details: L("После диктовки Mostik иногда считает отпечаток вашего голоса — 256 чисел, не запись — и хранит до 20 таких образцов на этом Mac. На встрече в режиме комнаты он подпишет «Я» голос, похожий на ваш. Голоса собеседников сюда не попадают. Выключите — отпечаток сотрётся сразу. Стирание всех отпечатков в голосовой памяти убирает и его; пока опция включена, он наберётся заново по диктовкам.",
-                                      "After a dictation Mostik sometimes computes a print of your voice — 256 numbers, not a recording — and keeps up to 20 such samples on this Mac. In room-mode meetings it labels the voice that matches yours as “Me”. Other people’s voices are never used. Turn it off and the print is erased at once. Erasing voiceprints erases it too; while this is on, it is rebuilt from later dictations."),
-                           isOn: Binding(get: { model.settings.ownerVoiceprint },
-                                         set: { on in speakers.onSetOwnerVoice(on) }))
+                if enabled || model.settings.ownerVoiceprint || !speakers.status.people.isEmpty {
+                    FormSub { voiceRows }
+                }
             } else {
                 FormCollapsed(title: L("Узнавать собеседников по голосу", "Recognise people by voice"),
-                              reason: L("Нужна модель голоса: она ставится вместе с разделением по голосам.", "Needs the voice model; it comes with speaker separation."),
-                              action: L("Открыть модели", "Open models")) { model.openSettings(.modelsNeeded) }
-            }
-            if !speakers.status.people.isEmpty {
-                FormDivider()
-                FormRow(title: L("Знакомые голоса", "Known voices"),
-                        hint: speakers.status.people.map(\.name).prefix(4).joined(separator: ", ")
-                            + (speakers.status.people.count > 4 ? L(" и ещё \(speakers.status.people.count - 4)", " and \(speakers.status.people.count - 4) more") : "")) {
-                    Button(showPeople ? L("Свернуть", "Show less") : L("Изменить…", "Edit…")) {
-                        withAnimation(Motion.spring) { showPeople.toggle() }
-                    }
-                    .buttonStyle(.mostik(.secondary, compact: true))
-                }
-                if showPeople {
-                    ForEach(speakers.status.people) { person in
-                        FormDivider()
-                        personRow(person)
-                    }
-                    FormDivider()
-                    forgetAllRow
-                }
+                              reason: L("На этом Mac разделение по голосам недоступно.", "Speaker separation isn’t available on this Mac."))
             }
         }
         .sheet(isPresented: Binding(get: { speakers.consentShown }, set: { speakers.consentShown = $0 })) {
             VoiceMemoryConsentView(onAgree: {
                 speakers.consentShown = false
-                speakers.onSetEnabled(true)
+                setEnabled(true)
             }, onCancel: { speakers.consentShown = false })
+        }
+    }
+
+    /// Модель голоса ставится вместе с разделением по голосам.
+    private var voiceModel: ModelRow? { models.rows.first { $0.purpose == "diarization" } }
+
+    private var modelNote: String {
+        guard !speakers.status.available, !enabled, let row = voiceModel, !row.installed else { return "" }
+        let size = ModelCatalog.size(row.size, russian: L10n.isRussian)
+        return "\n" + L("Модель голоса, \(size): скачается, когда включите.", "Voice model, \(size): downloads when you turn this on.")
+    }
+
+    /// Включили — недостающая модель голоса качается сама.
+    private func setEnabled(_ on: Bool) {
+        speakers.onSetEnabled(on)
+        if on, let row = voiceModel, !row.installed { models.start([row.key]) }
+    }
+
+    @ViewBuilder private var voiceRows: some View {
+        if enabled, let row = voiceModel, !row.installed {
+            ModelDownloadRow(models: models, row: row)
+            FormDivider()
+        }
+        // ASR-5: свой голос из своих диктовок — отдельная опция, не голосовая память о других.
+        FormToggle(title: L("Узнавать мой голос по диктовкам", "Recognise my voice from dictation"),
+                   hint: L("Подпишет «Я» на очных встречах. Только на этом Mac.",
+                           "Labels “Me” in in-person meetings. Stays on this Mac."),
+                   details: L("После диктовки Mostik иногда считает отпечаток вашего голоса — 256 чисел, не запись — и хранит до 20 таких образцов на этом Mac. На встрече в режиме комнаты он подпишет «Я» голос, похожий на ваш. Голоса собеседников сюда не попадают. Выключите — отпечаток сотрётся сразу. Стирание всех отпечатков в голосовой памяти убирает и его; пока опция включена, он наберётся заново по диктовкам.",
+                              "After a dictation Mostik sometimes computes a print of your voice — 256 numbers, not a recording — and keeps up to 20 such samples on this Mac. In room-mode meetings it labels the voice that matches yours as “Me”. Other people’s voices are never used. Turn it off and the print is erased at once. Erasing voiceprints erases it too; while this is on, it is rebuilt from later dictations."),
+                   isOn: Binding(get: { model.settings.ownerVoiceprint },
+                                 set: { on in speakers.onSetOwnerVoice(on) }))
+        if !speakers.status.people.isEmpty {
+            FormDivider()
+            FormRow(title: L("Знакомые голоса", "Known voices"),
+                    hint: speakers.status.people.map(\.name).prefix(4).joined(separator: ", ")
+                        + (speakers.status.people.count > 4 ? L(" и ещё \(speakers.status.people.count - 4)", " and \(speakers.status.people.count - 4) more") : "")) {
+                Button(showPeople ? L("Свернуть", "Show less") : L("Изменить…", "Edit…")) {
+                    withAnimation(Motion.spring) { showPeople.toggle() }
+                }
+                .buttonStyle(.mostik(.secondary, compact: true))
+            }
+            if showPeople {
+                ForEach(speakers.status.people) { person in
+                    FormDivider()
+                    personRow(person)
+                }
+                FormDivider()
+                forgetAllRow
+            }
         }
     }
 

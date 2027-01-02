@@ -25,26 +25,11 @@ struct MeetingSettingsSection: View {
                                   "When a call takes the mic, “Record / No” appears. Mostik never starts recording by itself."),
                        isOn: bind(\.meetingSuggest))
             FormDivider()
-            FormToggle(title: L("Календарь", "Calendar"),
-                       hint: calendar ? L("Названия встреч, участники, напоминания и справка перед встречей.",
-                                          "Meeting titles, attendees, reminders and the pre-meeting brief.")
-                                      : L("Без него нет напоминаний, названий встреч и справки перед встречей.",
-                                          "Without it there are no reminders, meeting titles or pre-meeting brief."),
-                       details: L("Mostik читает события только из календарей, которые вы подключите ниже: Google, Яндекс или Календарь macOS. Берёт название, время, участников, ссылку на звонок; имена участников ещё и пополняют словарь.",
-                                  "Mostik reads events only from the calendars you connect below, such as Google or the macOS Calendar. It takes the title, time, attendees and call link; attendee names also go into the glossary."),
-                       isOn: Binding(get: { calendar }, set: { model.onSetCalendarEnabled($0) }))
-            if calendar {
-                FormDivider()
-                CalendarSourcesRows(model: model)
-                FormDivider()
-                ExternalCalendarRow(model: model)  // календарь без Google и CalDAV — командой (docs/external-calendar.md)
-            }
-            FormDivider()
             // Напоминание: показывать ли и за сколько минут — одним меню.
             FormRow(title: L("Напоминать о встречах", "Meeting reminders"),
-                    hint: calendar ? L("Карточка со ссылкой на звонок и кнопкой записи перед началом встречи.",
-                                       "A card with the call link and a record button before a meeting starts.")
-                                   : L("Нужен календарь.", "Needs the calendar."),
+                    hint: calendar ? L("Перед началом появится карточка: ссылка на звонок и кнопка записи.",
+                                       "Before the start you get a card with the call link and a record button.")
+                                   : L("Включите календарь ниже: время встреч берётся из него.", "Turn on the calendar below: meeting times come from it."),
                     enabled: calendar) {
                 FormMenu(options: [(0, L("Не напоминать", "Off"))] + Self.reminderLeads.map { ($0, L("За \($0) мин", "\($0) min before")) },
                          selection: Binding(get: { model.settings.meetingReminder ? model.settings.meetingReminderMinutes : 0 },
@@ -53,6 +38,25 @@ struct MeetingSettingsSection: View {
             }
             FormDivider()
             ArchiveSettingsSection(model: model, part: .brief)
+            FormDivider()
+            FormToggle(title: L("Брать встречи из календаря", "Use your calendar"),
+                       hint: calendar ? L("Mostik возьмёт оттуда название встречи, участников и ссылку на звонок. Выберите, из каких календарей:",
+                                          "Mostik takes the meeting title, attendees and call link from it. Choose which calendars:")
+                                      : L("Тогда записи сами получат название и участников, а перед встречей придут напоминание и справка.",
+                                          "Recordings then get a title and attendees by themselves, and you get a reminder and a brief before the meeting."),
+                       details: L("Mostik только читает события и только из календарей, которые вы подключите. Имена участников ещё и пополняют словарь, чтобы фамилии писались правильно.",
+                                  "Mostik only reads events, and only from the calendars you connect. Attendee names also go into the glossary so that surnames are spelled right."),
+                       isOn: Binding(get: { calendar }, set: { model.onSetCalendarEnabled($0) }))
+            if calendar {
+                FormSub {
+                    CalendarSourcesRows(model: model)
+                    // Свой скрипт уже подключён — он тоже источник; подключают его в «Для разработчиков».
+                    if model.settings.calendarCommand != nil {
+                        FormDivider()
+                        ExternalCalendarRow(model: model)
+                    }
+                }
+            }
         }
         .sheet(item: Binding(get: { model.calendarPicker }, set: { model.calendarPicker = $0 })) { picker in
             CalendarPickerSheet(state: picker,
@@ -67,16 +71,20 @@ struct MeetingSettingsSection: View {
         }
     }
 
+    private var slidesBlocked: Bool { model.settings.meetingAssist.slides && !model.permissions.screenCapture }
+
     private var during: some View {
         FormGroup(title: L("Во время встречи", "During the meeting")) {
             MeetingLiveSettingsSection(model: model, part: .live)
             FormDivider()
             // Слайды (W26, отзыв автора): постоянная настройка вместо кнопки у записи «на одну встречу».
             FormToggle(title: L("Снимать слайды звонка", "Capture call slides"),
-                       hint: L("При смене слайда — снимок окна звонка в папку встречи. Нужна «Запись экрана».",
-                               "On each slide change, a shot of the call window into the meeting folder. Needs Screen Recording."),
+                       hint: slidesBlocked
+                           ? L("Пока не работает: macOS нужен доступ «Запись экрана».", "Not working yet: macOS needs Screen Recording access.")
+                           : L("Показали новый слайд, и его снимок появится на странице встречи.", "When a new slide is shown, its picture appears on the meeting page."),
                        details: L("Mostik раз в \(model.settings.meetingAssist.frameInterval) с смотрит на окно звонка и сохраняет кадр, только когда слайд заметно сменился. Текст слайдов распознаётся на Mac и попадает в сводку встречи. Встречи «Только текст» не снимаются; у встреч «Только на этом Mac» кадры, как и расшифровка, не уходят в облако и агентам. В самой встрече съёмку можно выключить.",
                                   "Every \(model.settings.meetingAssist.frameInterval) s Mostik looks at the call window and saves a frame only when the slide clearly changed. Slide text is recognised on the Mac and goes into the meeting summary. “Text only” meetings are never captured; for “This Mac only” meetings frames, like the transcript, never go to the cloud or agents. You can turn it off during a meeting."),
+                       warning: slidesBlocked,
                        isOn: Binding(get: { model.settings.meetingAssist.slides },
                                      set: { on in
                                          var s = model.settings
@@ -84,10 +92,14 @@ struct MeetingSettingsSection: View {
                                          model.onUpdateSettings(s)
                                          if on { model.meetingAssist.onEnableSlides() }
                                      }))
-            FormDivider()
-            FormToggle(title: L("Останавливать запись после встречи", "Stop recording after the meeting"),
-                       hint: L("Звонок закрылся — запись останавливается сразу. Кончилось только время в календаре — минута на отмену.", "Call closed — recording stops right away. Only the calendar time is up — a minute to cancel."),
-                       isOn: bind(\.meetingAutoStop))
+            if slidesBlocked {
+                FormSub {
+                    FormRow(title: L("Доступ «Запись экрана»", "Screen Recording access"), hint: nil) {
+                        Button(L("Открыть настройки", "Open Settings")) { model.onRequestPermission(.screenCapture) }
+                            .buttonStyle(.mostik(.secondary, compact: true))
+                    }
+                }
+            }
             FormDivider()
             MeetingAssistSettingsSection(model: model)  // П7: подсказки во время встречи
             FormDivider()
@@ -147,7 +159,7 @@ struct MeetingAudioRow: View {
     }
 }
 
-/// Своя команда после встречи — в «Встречи → После встречи». Лимит времени (60 с) и повтор после сводки —
+/// Свои скрипты — в «Встречи → Для разработчиков»: после встречи и вместо календаря. Лимит времени (60 с) и повтор после сводки —
 /// умолчания без контрола (решение автора); подробности — в «i».
 struct MeetingHookRows: View {
     @ObservedObject var model: AppModel
@@ -155,8 +167,8 @@ struct MeetingHookRows: View {
     var body: some View {
         let hook = model.settings.meetingHook
         VStack(alignment: .leading, spacing: 0) {
-            FormToggle(title: L("Своя команда после встречи", "Your command after a meeting"),
-                       hint: L("Например, переложить заметки в Obsidian своим скриптом.", "E.g. copy notes to Obsidian with your own script."),
+            FormToggle(title: L("Запускать свой скрипт после встречи", "Run your script after a meeting"),
+                       hint: L("Скрипт получит папку встречи и может, например, переложить заметки в Obsidian.", "The script gets the meeting folder and can, for example, copy notes to Obsidian."),
                        details: L("Ваша команда получит папку встречи в $1 и MOSTIK_MEETING_DIR — после расшифровки и ещё раз после сводки. Встречи «только на этом Mac» не передаются. Запуск — /bin/zsh без ~/.zprofile и ~/.zshrc, программы вне /usr/bin — по полному пути. Вывод — в ~/Library/Logs/Mostik/meeting-hooks.log.",
                                   "Your command gets the meeting folder as $1 and MOSTIK_MEETING_DIR — after the transcript and again after the summary. “This Mac only” meetings are skipped. It runs in /bin/zsh without ~/.zprofile or ~/.zshrc, so use full paths for programs outside /usr/bin. Output goes to ~/Library/Logs/Mostik/meeting-hooks.log."),
                        isOn: bind(\.meetingHook.enabled))
@@ -184,15 +196,15 @@ struct ExternalCalendarRow: View {
 
     var body: some View {
         let path = model.settings.calendarCommand
-        FormRow(title: L("Команда календаря", "Calendar command"),
+        FormRow(title: L("Календарь из своего скрипта", "Calendar from your script"),
                 hint: path == nil
-                    ? L("Команда, которая отдаёт встречи, если календаря нет в macOS.", "A command that provides meetings when the calendar isn’t in macOS.")
+                    ? L("Если вашего календаря нет в macOS: скрипт отдаёт Mostik список встреч.", "For a calendar that isn’t in macOS: the script gives Mostik the list of meetings.")
                     : model.externalCalendarStatus ?? (path! as NSString).lastPathComponent,
                 details: L("Mostik раз в 5 минут запускает выбранный файл с аргументами --from и --to и читает из него события в JSON: название, время, участников, ссылку на звонок. Файл запускается без оболочки и без ключей Mostik. Формат — docs/external-calendar.md.",
                            "Every 5 minutes Mostik runs the chosen file with --from and --to and reads events as JSON: title, time, attendees, call link. It runs without a shell and without Mostik’s keys. Format: docs/external-calendar.md."),
                 warning: model.externalCalendarStatus?.hasPrefix(L("Ошибка", "Error")) == true) {
             if path == nil {
-                Button(L("Выбрать…", "Choose…")) { model.onChooseCalendarCommand() }
+                Button(L("Выбрать файл…", "Choose File…")) { model.onChooseCalendarCommand() }
                     .buttonStyle(.mostik(.secondary, compact: true))
             } else {
                 Button(L("Обновить", "Refresh")) { model.onRefreshCalendarCommand() }

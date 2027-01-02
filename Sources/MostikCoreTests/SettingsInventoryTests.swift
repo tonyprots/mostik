@@ -69,7 +69,6 @@ enum SettingsInventory {
         e("Напоминать о встречах: выкл или за сколько минут", "meetings", "$0.meetingReminder = m > 0", "MeetingSettingsSection.swift", via: "MeetingSettingsSection(model: model, part: .before)"),
         e("Календарь", "meetings", "onSetCalendarEnabled", "MeetingSettingsSection.swift", via: "MeetingSettingsSection(model: model, part: .before)"),
         e("Слайды звонка", "meetings", "meetingAssist.slides = on", "MeetingSettingsSection.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
-        e("Останавливать после встречи", "meetings", "\\.meetingAutoStop", "MeetingSettingsSection.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
         e("Заметки и сводка", "meetings", "MeetingCloudPolicy.toggle", via: "MeetingNotesChoice"),
         e("Согласие на облако встреч", "meetings", "MeetingAIModel.settingsConsent", via: "MeetingNotesChoice"),
         e("Голосовая память", "meetings", "voiceMemoryConsent", "MeetingSpeakersViews.swift", via: "VoiceMemorySettingsSection"),
@@ -162,6 +161,8 @@ enum SettingsInventory {
         // обучение на правках работает всегда; микрофон открывается только по клавише.
         ("Учиться на правках", "learnFromEdits"),
         ("Микрофон наготове", "warmMicrophone"),
+        // вышли со звонка — запись останавливается сама, всегда.
+        ("Останавливать после встречи", "meetingAutoStop"),
     ]
 
     /// Кусок SettingsTab.swift от `// MARK: pane <раздел>` до следующего такого же.
@@ -221,6 +222,8 @@ func runSettingsInventoryTests() {
     equal(d.meetingLive.liveTranscript, LiveTranscriptDefault.isOn(), "умолчание: расшифровка по ходу встречи — по памяти Mac")
     equal(d.meetingAudioStorage, "flac", "умолчание: звук встреч — FLAC")
     check(!d.ownerVoiceprint, "умолчание: отпечаток своего голоса выключен (ASR-5, только по выбору)")
+    check(d.meetingAssist.slides, "умолчание: слайды звонка снимаются")
+    check(d.meetingSuggest, "умолчание: о звонках подсказываем")
     check(d.meetingAssist.questions, "умолчание: журнал вопросов встречи")
     equal(d.meetingAssist.frameInterval, MeetingAssistSettings.defaultFrameInterval, "умолчание: частота кадров")
     equal(d.archive.digestWeekday, 6, "умолчание: итоги недели по пятницам")

@@ -262,6 +262,21 @@ struct FormToggle: View {
     }
 }
 
+/// Подпункты настройки: строки с отступом и чертой слева, чтобы было видно, к чему они относятся.
+struct FormSub<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) { content }
+            .padding(.leading, DS.Space.m)
+            .overlay(alignment: .leading) {
+                Rectangle().fill(Palette.edge).frame(width: 2).padding(.vertical, DS.Space.xs)
+            }
+            .padding(.leading, DS.Space.xxs)
+            .padding(.bottom, DS.Space.s)
+    }
+}
+
 /// Группа, которой сейчас нечем работать: одна строка с причиной и действием вместо всех настроек.
 struct FormCollapsed: View {
     let title: String

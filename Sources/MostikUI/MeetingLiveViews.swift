@@ -494,15 +494,14 @@ struct MeetingLiveSettingsSection: View {
                 FormToggle(title: L("Начать или остановить запись", "Start or stop recording"), keys: ["⌃", "⌘", "M"],
                            hint: hotkeyHint, warning: hotkeyBusy, isOn: bind(\.meetingLive.hotkey))
                 FormDivider()
-                FormRow(title: L("Шум и эхо на встречах", "Meeting noise and echo"),
-                        hint: L("С колонками эхо может попасть на дорожку вашего микрофона.", "With speakers, call audio can leak into your microphone track."),
-                        details: L("«С колонками» включает обработку, когда собеседники слышны через динамики. При выборе «Всегда» микрофон обрабатывается и в наушниках. У диктовки своя настройка в разделе «Основное».",
-                                   "On speakers filters your mic when the call plays through speakers. Always also filters it when using headphones. Dictation has its own setting under General.")) {
-                    Segmented(options: [(VoiceProcessingPolicy.off, L("Выкл", "Off")),
-                                        (VoiceProcessingPolicy.speakers, L("С колонками", "On speakers")),
-                                        (VoiceProcessingPolicy.always, L("Всегда", "Always"))],
-                              selection: bind(\.meetingLive.meetingVoiceProcessing))
-                }
+                // «Всегда» (обработка и в наушниках) осталось только у тех, кто её выбрал раньше.
+                FormToggle(title: L("Убирать эхо, если звонок звучит вслух", "Remove echo when the call plays out loud"),
+                           hint: L("Без наушников голоса собеседников попадают и в ваш микрофон, и их реплики двоятся.",
+                                   "Without headphones, other people’s voices also reach your microphone and their lines double up."),
+                           details: L("Обработка включается, только когда звук идёт через динамики, и сама выключается в наушниках. macOS при этом может приглушать звук звонка. У диктовки своя настройка в разделе «Основное».",
+                                      "It works only while sound plays through speakers and switches off with headphones. macOS may lower the call volume meanwhile. Dictation has its own setting under General."),
+                           isOn: Binding(get: { model.settings.meetingLive.meetingVoiceProcessing != VoiceProcessingPolicy.off },
+                                         set: { on in update { $0.meetingLive.meetingVoiceProcessing = on ? VoiceProcessingPolicy.speakers : VoiceProcessingPolicy.off } }))
             }
         }
     }

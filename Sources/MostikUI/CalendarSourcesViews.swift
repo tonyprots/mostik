@@ -71,8 +71,8 @@ struct CalendarSourcesRows: View {
         switch kind {
         case .google:
             return model.googleCalendarAvailable ? L("Вход через браузер, только чтение.", "Sign in in the browser, read-only.")
-                                                 : L("Добавьте аккаунт Google в macOS и отметьте его календари в строке «Календарь macOS».",
-                                                     "Add your Google account to macOS, then tick its calendars under macOS Calendar.")
+                                                 : L("Добавьте аккаунт Google в настройках macOS, потом отметьте его календари в строке «Календарь macOS».",
+                                                     "Add your Google account in macOS settings, then tick its calendars under macOS Calendar.")
         case .yandex: return L("Логин и пароль приложения Яндекса, только чтение.", "Yandex login and an app password, read-only.")
         case .mac: return L("Календари, которые уже есть на этом Mac.", "Calendars already on this Mac.")
         }
@@ -109,7 +109,7 @@ struct CalendarSourcesRows: View {
                 Button(L("Отключить", "Disconnect")) { model.onDisconnectCalendar(kind) }
                     .buttonStyle(.mostik(.quiet, compact: true))
             } else if kind == .google, !model.googleCalendarAvailable {
-                Button(L("Учётные записи…", "Internet Accounts…")) { model.onOpenInternetAccounts() }
+                Button(L("Настроить…", "Set Up…")) { model.onOpenInternetAccounts() }
                     .buttonStyle(.mostik(.secondary, compact: true))
             } else {
                 Button(kind == .mac ? L("Выбрать…", "Choose…") : L("Подключить…", "Connect…")) { model.onConnectCalendar(kind) }

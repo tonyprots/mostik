@@ -11,8 +11,9 @@ public struct MeetingAssistSettings: Codable, Equatable, Sendable {
     public var hints: Bool = false
     /// W26: раз в сколько секунд смотреть на окно звонка (снимается только при заметной смене кадра).
     public var frameInterval: Int = MeetingAssistSettings.defaultFrameInterval
-    /// W26: снимать слайды звонка в каждой встрече. Выключено по умолчанию; в самой встрече можно выключить.
-    public var slides: Bool = false
+    /// W26: снимать слайды звонка в каждой встрече. Включено по умолчанию; в самой встрече можно выключить.
+    /// Без доступа «Запись экрана» ничего не снимается и macOS не спрашивает.
+    public var slides: Bool = true
 
     public static let defaultFrameInterval = 10
     public static let frameIntervals = [5, 10, 20, 30]
