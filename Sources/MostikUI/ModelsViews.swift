@@ -100,6 +100,7 @@ struct ModelsSection: View {
         case "en": return L("Диктовка на английском и многих других языках, выбор между двумя языками", "Dictation in English and many other languages, telling two languages apart")
         case "eu": return L("Диктовка на немецком, французском, испанском и ещё семи языках", "Dictation in German, French, Spanish and seven more languages")
         case "diarization": return L("Разделение встречи по голосам", "Splits a meeting by speaker")
+        case "voice": return L("Узнаёт собеседников по голосу", "Recognises people by voice")
         default: return row.required ? L("Обязательная", "Required") : L("По желанию", "Optional")
         }
     }

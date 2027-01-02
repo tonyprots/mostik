@@ -6,7 +6,7 @@ public struct ModelRow: Equatable, Sendable, Identifiable {
     public var id: String { key }
     public var key: String
     public var label: String
-    /// vad | ru | ru-dev | en | eu | diarization | llm
+    /// vad | ru | ru-dev | en | eu | diarization | voice | llm
     public var purpose: String
     public var required: Bool
     public var size: Int64
@@ -90,6 +90,11 @@ public enum ModelCatalog {
         let installed = rows.filter(\.installed).count
         return UIText.plural(installed, ru: "модель установлена", "модели установлены", "моделей установлено",
                              en: "model installed", "models installed")
+    }
+
+    /// Чего не хватает голосовой памяти: сначала встречу делят по голосам, потом голоса узнают.
+    public static func missingForVoiceMemory(_ rows: [ModelRow]) -> [ModelRow] {
+        rows.filter { ["diarization", "voice"].contains($0.purpose) && !$0.installed }
     }
 
     /// Сколько качать для `rows` (докачка учтена).
@@ -181,7 +186,7 @@ public struct ModelDownloadQueue: Equatable, Sendable {
         guard let row else { return 2 }
         switch row.purpose {
         case "vad", "ru", "ru-dev", "en", "eu": return 0
-        case "diarization": return 1
+        case "diarization", "voice": return 1
         default: return row.required ? 0 : 2
         }
     }
