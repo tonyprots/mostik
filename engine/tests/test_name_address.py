@@ -33,6 +33,14 @@ def test_addresses_and_mentions():
         assert kinds(text) == [], text
 
 
+def test_name_must_follow_the_introduction_at_once():
+    john = ["John Smith"]
+    assert kinds("Hi all, I'm John from sales.", john) == [("John Smith", "intro")]
+    assert kinds("This is John Smith from sales.", john) == [("John Smith", "intro")]
+    for text in ("I am working with John.", "I'm meeting John tomorrow.", "I am not John.", "This is what John from sales said."):
+        assert kinds(text, john) == [], text
+
+
 def test_names_same_first_name_or_other_surname_are_not_guessed():
     people = ["Мария Иванова", "Мария Смирнова"]
     assert kinds("Маш, что скажешь?", people) == []

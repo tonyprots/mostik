@@ -173,10 +173,10 @@ class People:
 
 _SENTENCE = re.compile(r"[^.!?…\n]+[.!?…]*")
 _WORD = re.compile(r"[^\W\d_]+(?:[-’'][^\W\d_]+)*")
+# Регистр неважен только у самой фразы: имя идёт сразу за ней и с заглавной («I am working with John» — не John).
 _INTRO = re.compile(
-    r"\b(?:меня\s+зовут|зовут\s+меня|моё\s+имя|мое\s+имя|my\s+name\s+is|i\s+am|i['’]m)\s+((?:[A-ZА-ЯЁ][\w’'-]+\s*){1,3})"
-    r"|(?:^|[.!?,]\s*)(?:это|this\s+is)\s+((?:[A-ZА-ЯЁ][\w’'-]+\s*){1,3})\s*(?=,?\s*(?:из|на\s+связи|from|here|speaking)\b)",
-    re.IGNORECASE)
+    r"\b(?i:меня\s+зовут|зовут\s+меня|моё\s+имя|мое\s+имя|my\s+name\s+is|i\s+am|i['’]m)\s+((?:[A-ZА-ЯЁ][\w’'-]+\s*){1,3})"
+    r"|(?:^|[.!?,]\s*)(?i:это|this\s+is)\s+((?:[A-ZА-ЯЁ][\w’'-]+\s*){1,3})(?=,?\s*(?i:из|на\s+связи|from|here|speaking)\b)")
 
 
 def _segment(tokens: list[str], people: People) -> tuple[str | None, str]:
@@ -202,8 +202,6 @@ def events(turns: list[dict[str, Any]], people: People) -> list[Event]:
         text = str(turn.get("text") or "")
         for match in _INTRO.finditer(text):
             words = _WORD.findall(match.group(1) or match.group(2) or "")
-            # «I am» и «это» пишут и перед обычным словом: имя — только заглавные подряд.
-            words = [word for word in words if word[:1].isupper()]
             person = next((found for size in range(len(words), 0, -1) if (found := people.find(words[:size]))), None)
             if person:
                 result.append(Event(index, speaker, person, "intro"))
