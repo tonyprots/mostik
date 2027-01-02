@@ -1764,11 +1764,15 @@ class Engine:
     def cmd_voices_rename(self, command: dict) -> None:
         """Переименовать человека; имя другого человека — слияние образцов."""
         from . import voices
+        from .paths import mostik_home
 
         try:
-            result = voices.VoiceStore().rename(str(command.get("person_id") or ""), str(command.get("name") or ""))
+            person_id = str(command.get("person_id") or "")
+            old = next((p["name"] for p in voices.VoiceStore().people() if p["id"] == person_id), "")
+            result = voices.VoiceStore().rename(person_id, str(command.get("name") or ""))
         except (KeyError, ValueError) as error:
             raise EngineError("speaker", f"не переименовать: {error}") from error
+        voices.rename_person_suggestions(mostik_home() / "meetings", person_id, old, result["person_id"], result["name"])
         self.reply(command.get("id"), **result, people=voices.VoiceStore().people())
 
     def cmd_voices_forget(self, command: dict) -> None:
@@ -1783,8 +1787,9 @@ class Engine:
             voices.drop_person_suggestions(meetings, None)
         else:
             person_id = str(command.get("person_id") or "")
+            name = next((p["name"] for p in store.people() if p["id"] == person_id), "")
             forgotten = int(store.forget(person_id))
-            voices.drop_person_suggestions(meetings, person_id)
+            voices.drop_person_suggestions(meetings, person_id, name)
         self.reply(command.get("id"), forgotten=forgotten, people=store.people())
 
     def cmd_voices_wipe(self, command: dict) -> None:

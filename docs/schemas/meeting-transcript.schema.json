@@ -84,6 +84,7 @@
         },
         "pending": {"type": "array", "items": {"type": "string"}},
         "short": {"type": "array", "items": {"type": "string"}},
+        "offer": {"type": "array", "items": {"type": "string"}, "description": "Метки с именем от Mostik, чей голос памяти ещё не знаком: в окне встречи у них «Запомнить голос»."},
         "rejected": {"type": "array", "items": {"type": "object"}}
       }
     },

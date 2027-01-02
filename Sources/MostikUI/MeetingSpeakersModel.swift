@@ -26,6 +26,8 @@ public final class MeetingSpeakersModel: ObservableObject {
     // Намерения.
     public var onRename: (_ meeting: String, _ label: String, _ name: String) -> Void = { _, _, _ in }
     public var onConfirm: (_ meeting: String, _ label: String) -> Void = { _, _ in }
+    /// «Запомнить голос»: вы подтверждаете имя, которое поставил Mostik, и его голос идёт в память.
+    public var onRememberVoice: (_ meeting: String, _ label: String, _ name: String) -> Void = { _, _, _ in }
     public var onReject: (_ meeting: String, _ label: String) -> Void = { _, _ in }
     /// «Убрать имя» (E1): метка снова «Собеседник N».
     public var onUnname: (_ meeting: String, _ label: String) -> Void = { _, _ in }
