@@ -14,6 +14,9 @@ public struct MeetingAssistSettings: Codable, Equatable, Sendable {
     /// W26: снимать слайды звонка в каждой встрече. Включено по умолчанию; в самой встрече можно выключить.
     /// Без доступа «Запись экрана» ничего не снимается и macOS не спрашивает.
     public var slides: Bool = true
+    /// W26: снимать и окно мессенджера, где видна переписка. Слайды включены по умолчанию, а это — только
+    /// когда человек выбрал сам: включил слайды в Настройках или нажал «Снимать и здесь» во время звонка.
+    public var messengerWindow: Bool = false
 
     /// До 0.1.22 было 10 с: короткие слайды проскакивали. Сохранённая десятка — прежнее умолчание,
     /// а не выбор, поэтому её нет в списке и она читается как новое.
@@ -27,7 +30,10 @@ public struct MeetingAssistSettings: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         questions = try c.decodeIfPresent(Bool.self, forKey: .questions) ?? d.questions
         hints = try c.decodeIfPresent(Bool.self, forKey: .hints) ?? d.hints
-        slides = try c.decodeIfPresent(Bool.self, forKey: .slides) ?? d.slides
+        let savedSlides = try c.decodeIfPresent(Bool.self, forKey: .slides)
+        slides = savedSlides ?? d.slides
+        // До 0.1.22 слайды были выключены по умолчанию: сохранённое «включено» без этого ключа — выбор человека.
+        messengerWindow = try c.decodeIfPresent(Bool.self, forKey: .messengerWindow) ?? (savedSlides == true)
         let interval = try c.decodeIfPresent(Int.self, forKey: .frameInterval) ?? d.frameInterval
         frameInterval = Self.frameIntervals.contains(interval) ? interval : d.frameInterval
     }
@@ -306,6 +312,8 @@ public enum CallWindow {
         case tab(app: String)
         /// Мессенджер: по звуку не понять, что звонок именно в нём.
         case messenger(app: String)
+        /// Звонок в мессенджере, но снимать окно с перепиской человек не разрешал.
+        case chats(app: String)
         /// Приложение для встреч звучит, а окна нет.
         case window(app: String)
     }
@@ -507,6 +515,7 @@ public struct SlidesMissed: Equatable, Sendable {
         case .noCall: return ["reason": "no_call", "seconds": seconds]
         case .tab(let app): return ["reason": "tab", "app": app, "seconds": seconds]
         case .messenger(let app): return ["reason": "messenger", "app": app, "seconds": seconds]
+        case .chats(let app): return ["reason": "chats", "app": app, "seconds": seconds]
         case .window(let app): return ["reason": "window", "app": app, "seconds": seconds]
         }
     }
@@ -517,6 +526,7 @@ public struct SlidesMissed: Equatable, Sendable {
         switch value["reason"] as? String {
         case "tab": self.init(reason: .tab(app: app), seconds: seconds)
         case "messenger": self.init(reason: .messenger(app: app), seconds: seconds)
+        case "chats": self.init(reason: .chats(app: app), seconds: seconds)
         case "window": self.init(reason: .window(app: app), seconds: seconds)
         default: return nil
         }

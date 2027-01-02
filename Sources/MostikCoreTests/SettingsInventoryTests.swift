@@ -223,6 +223,7 @@ func runSettingsInventoryTests() {
     equal(d.meetingAudioStorage, "flac", "умолчание: звук встреч — FLAC")
     check(!d.ownerVoiceprint, "умолчание: отпечаток своего голоса выключен (ASR-5, только по выбору)")
     check(d.meetingAssist.slides, "умолчание: слайды звонка снимаются")
+    check(!d.meetingAssist.messengerWindow, "умолчание: окно мессенджера с перепиской не снимается")
     check(d.meetingSuggest, "умолчание: о звонках подсказываем")
     check(d.meetingAssist.questions, "умолчание: журнал вопросов встречи")
     equal(d.meetingAssist.frameInterval, MeetingAssistSettings.defaultFrameInterval, "умолчание: частота кадров")

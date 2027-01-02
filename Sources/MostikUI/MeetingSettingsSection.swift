@@ -81,8 +81,13 @@ struct MeetingSettingsSection: View {
             FormToggle(title: L("Снимать слайды звонка", "Capture call slides"),
                        hint: slidesBlocked
                            ? L("Пока не работает: macOS нужен доступ «Запись экрана».", "Not working yet: macOS needs Screen Recording access.")
-                           : L("Показали новый слайд, и его снимок появится на странице встречи. В браузере — пока открыта вкладка звонка. Если звонок в Telegram или другом мессенджере, в кадр может попасть переписка.",
-                               "When a new slide is shown, its picture appears on the meeting page. In a browser, only while the call tab is open. If the call is in Telegram or another messenger, your chats may get into the picture."),
+                           : L("Показали новый слайд, и его снимок появится на странице встречи. В браузере — пока открыта вкладка звонка. ",
+                               "When a new slide is shown, its picture appears on the meeting page. In a browser, only while the call tab is open. ")
+                           + (model.settings.meetingAssist.messengerWindow
+                               ? L("Если звонок в Telegram или другом мессенджере, в кадр может попасть переписка.",
+                                   "If the call is in Telegram or another messenger, your chats may get into the picture.")
+                               : L("Окно Telegram и других мессенджеров — только если разрешите во время звонка: там видна переписка.",
+                                   "Telegram and other messengers only if you allow it during the call: their window shows your chats.")),
                        details: L("Mostik раз в \(model.settings.meetingAssist.frameInterval) с смотрит на окно звонка и сохраняет кадр, когда слайд сменился. Другие приложения не снимаются, а окно мессенджера — только когда звонок идёт в нём самом. Текст слайдов распознаётся на Mac и попадает в сводку встречи. Встречи «Только текст» не снимаются; у встреч «Только на этом Mac» кадры, как и расшифровка, не уходят в облако и агентам. В самой встрече съёмку можно выключить.",
                                   "Every \(model.settings.meetingAssist.frameInterval) s Mostik looks at the call window and saves a frame when the slide changes. Other apps are never captured, and a messenger’s window only while the call is in that messenger. Slide text is recognised on the Mac and goes into the meeting summary. “Text only” meetings are never captured; for “This Mac only” meetings frames, like the transcript, never go to the cloud or agents. You can turn it off during a meeting."),
                        warning: slidesBlocked,
@@ -91,6 +96,8 @@ struct MeetingSettingsSection: View {
                                      set: { on in
                                          var s = model.settings
                                          s.meetingAssist.slides = on
+                                         // Включил сам — значит, и звонки в мессенджерах; выключил — согласие снято.
+                                         s.meetingAssist.messengerWindow = on
                                          model.onUpdateSettings(s)
                                          if on { model.meetingAssist.onEnableSlides() }
                                      }))
