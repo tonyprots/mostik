@@ -2575,8 +2575,11 @@ final class AppController {
             case .suggested:
                 meetingCalendarSettled = true
             case .none:
-                break
+                // Без названий: видно, пуст ли календарь вовсе или рядом по времени ничего нет.
+                AppLog.shared.event("meeting", "calendar: no event for this call, \(events.count) meeting(s) within a day")
             }
+        } else if previous == nil {
+            AppLog.shared.event("meeting", "calendar: off")
         }
         model.meetingMarks = previous == nil ? [] : MeetingMarksFile.load(from: folder).map {
             AppModel.MeetingMark(at: $0.at, text: $0.text)
@@ -2700,10 +2703,10 @@ final class AppController {
         // Встречу начали заранее — событие могло начаться уже по ходу записи. Решённое (снято, выбрано,
         // висит вопрос «Это …?») заново не подбираем; событие с чужим кодом звонка не берём.
         let ids = meetingFolders.currentCallIDs
-        let event = meetingEvent ?? (model.settings.calendarEnabled && !meetingCalendarSettled
-            ? CalendarLogic.current(in: calendar.meetings(around: now, days: 1).filter { !CalendarMatch.conflicts($0, callIDs: ids) },
-                                    at: now)
-            : nil)
+        let late = meetingEvent == nil && model.settings.calendarEnabled && !meetingCalendarSettled
+            ? CalendarMatch.report(calendar.meetings(around: now, days: 1), at: now, call: .init(), known: ids).found
+            : nil
+        let event = meetingEvent ?? late?.event
         meetingClock = nil
         meetingEvent = nil
         meetingCalendarSettled = false
@@ -2712,6 +2715,9 @@ final class AppController {
         // Встречу знаем сами: строку списка за время записи мог заменить скан папок (S12).
         let recording = recordingMeeting ?? model.meetings.first(where: { $0.state == .recording }).map { ($0.id, $0.folder) }
         let item = (id: recording?.0 ?? rec.folder.lastPathComponent, folder: rec.folder)
+        // Найденное при остановке событие — тоже в манифест: его видно в окне встречи и можно снять, а движок
+        // знает, что оно найдено только по времени, и сверяет его начало с началом записи.
+        if let late { meetingFolders.attachFound(late.event, method: late.method, folder: item.folder) }
         meetingLive.recordingStopped(folder: item.folder, duration: duration)
         updateMeeting(item.id) { $0.state = .processing(L10n.isRussian ? "Сохраняю звук" : "Saving audio") }
         runMeetingAudioChange(.stopping, work: { _ = rec.stop() }) { [self] _ in

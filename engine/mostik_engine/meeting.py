@@ -29,10 +29,12 @@ from typing import Any, Callable, Iterable
 
 from . import audio_store
 from . import crash_report
+from . import calendar_names
 from . import echo_cancel
 from . import isolation
 from . import meeting_cancel
 from . import meeting_folder as folder_contract
+from . import name_address
 from . import name_evidence
 from . import privacy
 from . import speaker_confidence
@@ -316,25 +318,6 @@ def normalize_attendees(raw: Any) -> list[dict[str, Any]]:
 
 def is_channel_word(name: str) -> bool:
     return name.strip().casefold() in CHANNEL_WORDS
-
-
-def calendar_name(system: list[dict[str, Any]], attendees: list[dict[str, Any]], owner: str | None = None) -> str | None:
-    """Имя для единственного собеседника — только из календаря и только без двусмысленности (M2).
-
-    Подставляем, если на системной дорожке ровно один голос, а участник
-    встречи, кроме владельца календаря, тоже ровно один. Имена из текста
-    речи не берём никогда.
-    """
-    if not system or len(speaker_labels(system)) != 1:
-        return None
-    others = [
-        item["name"]
-        for item in attendees
-        if not item["self"] and (not owner or item["name"].casefold() != owner.casefold())
-    ]
-    if len(others) != 1 or is_channel_word(others[0]) or others[0] == ME:
-        return None
-    return others[0]
 
 
 def apply_speaker_names(turns: list[dict[str, Any]], names: dict[str, str]) -> list[dict[str, Any]]:
@@ -1268,19 +1251,27 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
     title = " ".join(str(raw_title or "").split()) or None
     attendees = normalize_attendees(raw_attendees)
     marks = normalize_marks(payload.get("marks"))
-    name = calendar_name(segments["system"], attendees, payload.get("owner"))
     # Имена из окна ВКС по времени (лента приложения) важнее календаря: они про конкретную метку.
     own = [item["name"] for item in attendees if item["self"]] + ([payload["owner"]] if payload.get("owner") else [])
-    others_invited = [item["name"] for item in attendees if not item["self"]
-                      and not (payload.get("owner") and item["name"].casefold() == str(payload["owner"]).casefold())]
+    # Событие бывает чужим: тогда оно не сверяет имена из окна звонка, а только подсказывает (`calendar_names`).
+    ribbon = speaker_timeline.load(out_dir)
+    event = calendar_names.read_event([item for item in attendees if not is_channel_word(item["name"])],
+                                      folder_contract.read_manifest(out_dir), ribbon, own)
+    others_invited = event.others if event.trusted else []
     resolution = speaker_timeline.resolve(out_dir, turns, own=own, duration=max(mic_duration, system_duration),
                                           attendees=others_invited) if system_ok else None
     named = resolution.named if resolution else {}
     # Подсказки всех источников сводит в имена одно правило (`name_evidence`): увиденное главнее догадок,
     # спорное остаётся меткой. Новый источник (видео, голос) добавляет сюда же, в `clues`.
     clues = list(resolution.clues) if resolution else []
-    if name:
-        clues.append(name_evidence.evidence(f"{INTERLOCUTOR} 1", name, "calendar"))
+    if system_ok:
+        by_calendar = calendar_names.decide(turns, event, ribbon, own=own,
+                                            named={label: naming.name for label, naming in named.items()
+                                                   if name_evidence.family(naming.source) in name_evidence.SEEN})
+        clues += by_calendar.evidence()
+        if by_calendar.reason:
+            crash_report.stderr_line(f"meeting: calendar name {by_calendar.reason}")
+    clues += name_address.clues(turns, invited=others_invited, own=own)
     decision = name_evidence.decide(clues, attendees=others_invited, own=own)
     speaker_names = {label: item.name for label, item in decision.named.items()}
     # Откуда имя у метки: агенту и окну встречи важно отличать увиденное в ВКС от догадки по календарю.
@@ -1357,6 +1348,9 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
     if named:
         # Откуда имя у метки и насколько уверенно: правка в окне встречи по-прежнему главнее.
         document["speaker_timeline"] = {label: naming.to_dict() for label, naming in named.items() if label in speaker_names}
+    if not event.trusted:
+        # Поздние подсказки (разговор, голос) тоже не сверяют имена с приглашёнными чужого события.
+        document["calendar_doubt"] = event.reason
     if clues:
         document["speaker_evidence"] = [item.to_dict() for item in clues]
     if decision.hints:

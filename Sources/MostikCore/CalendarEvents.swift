@@ -16,6 +16,9 @@ public struct CalendarEvent: Equatable, Sendable {
     public var link: String?
     /// Почта участников без владельца календаря — для черновика предупреждения (W20).
     public var emails: [String] = []
+    /// Сколько ещё событий шло в это же время, когда событие выбрано только по времени (`CalendarMatch.report`).
+    /// Больше нуля — выбор неоднозначный: движок не ставит по нему имя собеседника, а только предлагает.
+    public var rivals: Int = 0
 
     public init(id: String, title: String, start: Date, end: Date, attendees: [String] = [],
                 others: [String]? = nil, notes: String = "", link: String? = nil, emails: [String] = []) {
@@ -36,11 +39,19 @@ public enum CalendarLogic {
         events.filter { Set($0.attendees).count >= 2 }
     }
 
+    /// Встречи подряд: на следующую заходят чуть раньше, пока прошлая ещё идёт по календарю.
+    public static let handoff: TimeInterval = 300
+
     /// Событие, которое идёт сейчас (с запасом). Начатое раньше и ещё идущее — приоритетнее
-    /// того, что вот-вот начнётся; среди равных — с ближайшим началом.
+    /// того, что вот-вот начнётся; среди равных — с ближайшим началом. Исключение — встречи подряд:
+    /// идущей осталось не больше `handoff`, а другая начнётся не позже чем через `handoff` — берём следующую.
     public static func current(in events: [CalendarEvent], at now: Date, slack: TimeInterval = currentSlack) -> CalendarEvent? {
         let near = events.filter { $0.start.addingTimeInterval(-slack) <= now && now <= $0.end.addingTimeInterval(slack) }
-        func inProgress(_ e: CalendarEvent) -> Bool { e.start <= now && now <= e.end }
+        let nextIsClose = near.contains { $0.start > now && $0.start.timeIntervalSince(now) <= handoff }
+        func inProgress(_ e: CalendarEvent) -> Bool {
+            guard e.start <= now && now <= e.end else { return false }
+            return !(nextIsClose && e.end.timeIntervalSince(now) <= handoff && now.timeIntervalSince(e.start) > handoff)
+        }
         return near.min { a, b in
             if inProgress(a) != inProgress(b) { return inProgress(a) }
             return abs(a.start.timeIntervalSince(now)) < abs(b.start.timeIntervalSince(now))

@@ -1640,7 +1640,8 @@ def name_speakers(folder: Path, backend: Any, backend_name: str, model: str | No
     caller = Caller(backend, str(payload.get("language") or "ru"), timeout=max(5.0, min(timeout, 180.0)),
                     guard=lambda: privacy.check_meeting(folder, backend_name))
     try:
-        block = speaker_context.identify(folder, caller, model=model, force=bool(payload.get("names_force")))
+        block = speaker_context.identify(folder, caller, model=model, force=bool(payload.get("names_force")),
+                                         small_model=not privacy.is_cloud(backend_name))
     except privacy.SensitiveMeeting:
         raise
     except Exception as error:  # noqa: BLE001 — имена необязательны, сводка важнее
