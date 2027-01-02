@@ -1,0 +1,38 @@
+name: tmp-voice
+on:
+  push:
+    branches: [claude/project-thread-52etcf]
+concurrency: {group: tmp-voice, cancel-in-progress: true}
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - run: |
+          sudo apt-get install -y -q ffmpeg >/dev/null; pip install -q numpy soundfile pyarrow; mkdir data
+          B=https://huggingface.co/datasets/edinburghcstr/ami/resolve/main/ihm
+          for i in 0 1 2 3; do curl -sSfL -o data/te$i.parquet $B/test-0000$i-of-00004.parquet; done
+          for i in 0 1 2 3 4; do curl -sSfL -o data/va$i.parquet $B/validation-0000$i-of-00005.parquet; done
+          for i in 0 1 2 3 4 5 6 7; do curl -sSfL -o data/tr$i.parquet $B/train-0000$i-of-00042.parquet; done
+          python tmp_voice/build.py
+      - uses: actions/upload-artifact@v4
+        with: {name: tracks, path: tracks}
+  run:
+    needs: [build]
+    runs-on: macos-15
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix: {shard: [0, 1, 2, 3]}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/download-artifact@v4
+        with: {name: tracks, path: tracks}
+      - run: |
+          mkdir bin; curl -sSfL -o bin/cli https://github.com/tonyprots/transcriber-skill/releases/download/fluidaudio-5c19d5e-r2/fluidaudiocli
+          echo "f6716e6d1131530ea9db56e886c61d5df8af13f81c3be37d8c29bda638bc76ad  bin/cli" | shasum -a 256 -c
+          chmod +x bin/cli; python3 -m venv v && v/bin/pip -q install numpy soundfile huggingface_hub
+          (cd engine/vendor_transcriber && ../../v/bin/python -c "from audio_transcription.fluid_models import ensure; print(ensure())")
+          v/bin/python tmp_voice/run.py ${{ matrix.shard }} 4
