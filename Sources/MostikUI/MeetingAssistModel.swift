@@ -12,8 +12,8 @@ public final class MeetingAssistModel: ObservableObject {
         /// Согласие есть, кадр снимается только при заметной смене.
         case watching
         case blocked(FrameDecision)
-        /// Окна приложения звонка на экране не нашлось.
-        case noWindow
+        /// Окна звонка не нашлось — и почему.
+        case noWindow(CallWindow.Missing)
     }
 
     // MARK: M19 — вопросы
@@ -35,9 +35,17 @@ public final class MeetingAssistModel: ObservableObject {
     @Published public var framesConsent = false
     @Published public var framesState: FramesState = .off
     @Published public var framesCount = 0
+    /// Снимается окно мессенджера, где может быть и переписка; nil — окно звонка.
+    @Published public var framesChatApp: String?
 
     /// Снятые слайды встреч из папки `frames/` — по `MeetingItem.id`. Читаются при каждом показе встречи.
     @Published public var slides: [String: [MeetingSlide]] = [:]
+
+    /// Почему у встречи нет слайдов или их части — по `MeetingItem.id`, из манифеста.
+    @Published public var slidesMissed: [String: SlidesMissed] = [:]
+
+    /// Встречи, в слайды которых могла попасть переписка, — и чья.
+    @Published public var slidesChatApp: [String: String] = [:]
 
     public init() {}
 
@@ -68,17 +76,63 @@ public final class MeetingAssistModel: ObservableObject {
          items.filter { $0.status == .pending }.count)
     }
 
+    /// Строка на странице готовой встречи: почему слайдов нет (`none`) или часть пропала. Nil — сказать нечего.
+    static func missedLine(_ missed: SlidesMissed?, none: Bool) -> String? {
+        guard let missed else { return nil }
+        let minutes = max(1, Int((min(missed.seconds, 360_000) / 60).rounded()))
+        let time = L("\(minutes) мин", "\(minutes) min")
+        switch missed.reason {
+        case .noCall:
+            return nil
+        case .tab(let app):
+            return none
+                ? L("Слайдов нет: вкладка звонка в \(app) была не на виду или этот сервис Mostik не знает.",
+                    "No slides: the call tab in \(app) wasn’t in front, or Mostik doesn’t know this service.")
+                : L("Часть слайдов могла пропасть: \(time) в \(app) была открыта другая вкладка.",
+                    "Some slides may be missing: for \(time) another tab was open in \(app).")
+        case .messenger(let app):
+            return none
+                ? L("Слайдов нет: не слышно было, что звонок идёт в \(app).", "No slides: Mostik couldn’t tell that the call was in \(app).")
+                : L("Часть слайдов могла пропасть: \(time) не слышно было, что звонок идёт в \(app).",
+                    "Some slides may be missing: for \(time) Mostik couldn’t tell that the call was in \(app).")
+        case .window(let app):
+            return none
+                ? L("Слайдов нет: окно звонка в \(app) не нашлось.", "No slides: no call window was found in \(app).")
+                : L("Часть слайдов могла пропасть: \(time) окна звонка в \(app) не было.",
+                    "Some slides may be missing: for \(time) there was no call window in \(app).")
+        }
+    }
+
+    /// Строка под слайдами, снятыми из окна мессенджера.
+    static func chatLine(_ app: String) -> String {
+        L("Снималось окно \(app): в слайды могла попасть переписка. Откройте лишний слайд и нажмите ⌫.",
+          "The \(app) window was captured, so your chats may be in the slides. Open an extra slide and press ⌫.")
+    }
+
     /// Строка состояния кадров; nil — показывать нечего.
     public var framesLine: String? {
         switch framesState {
         case .off:
             return nil
         case .watching:
+            if let app = framesChatApp {
+                return L("Снимается окно \(app): в слайды может попасть переписка. Съёмку этой встречи можно выключить.",
+                         "Capturing the \(app) window: your chats may end up in the slides. You can turn capture off for this meeting.")
+            }
             return framesCount == 0
                 ? L("Слайды звонка: ждём смены слайда.", "Call slides: waiting for a slide change.")
                 : L("Слайды звонка: снято \(framesCount).", "Call slides: \(framesCount) captured.")
-        case .noWindow:
-            return L("Окно звонка не найдено — слайды не снимаются.", "No call window found, so no slides are captured.")
+        case .noWindow(.noCall):
+            return L("Звонка не видно — слайды не снимаются.", "No call found, so no slides are captured.")
+        case .noWindow(.tab(let app)):
+            return L("Слайды не снимаются: в \(app) открыта не вкладка звонка. Вернитесь на неё, и съёмка продолжится.",
+                     "No slides now: the call tab isn’t open in \(app). Go back to it and capture will resume.")
+        case .noWindow(.messenger(let app)):
+            return L("Слайды не снимаются: не слышно, что звонок идёт в \(app). Начнутся, когда там будут и микрофон, и звук.",
+                     "No slides now: can’t tell that the call is in \(app). They start once it uses both the microphone and sound.")
+        case .noWindow(.window(let app)):
+            return L("Слайды не снимаются: окно звонка в \(app) не найдено. Откройте его.",
+                     "No slides now: no call window found in \(app). Open it.")
         case .blocked(let reason):
             switch reason {
             case .textOnly: return L("Звук не хранится — слайды тоже не сохраняются.", "Audio isn’t kept, so slides aren’t either.")

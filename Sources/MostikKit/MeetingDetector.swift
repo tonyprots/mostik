@@ -285,12 +285,20 @@ public final class MeetingDetector: @unchecked Sendable {
 
     /// Известные приложения, у которых сейчас идёт звук, — из них `CallWindow.app` выбирает звонок.
     static func callApps(excluding pid: pid_t = getpid()) -> [CallWindow.App] {
-        audioProcessStates(excluding: pid).compactMap { process in
-            guard process.input || process.output, let name = displayName(forBundleID: process.bundleID) else { return nil }
+        var result: [CallWindow.App] = []
+        for process in audioProcessStates(excluding: pid) {
+            guard process.input || process.output, let name = displayName(forBundleID: process.bundleID) else { continue }
+            // Микрофон и звук одного приложения бывают у разных его процессов.
+            if let index = result.firstIndex(where: { $0.name == name }) {
+                result[index].input = result[index].input || process.input
+                result[index].output = result[index].output || process.output
+                continue
+            }
             let kind: CallWindow.Kind = isBrowser(process.bundleID) ? .browser
                 : messengerPrefixes.contains(where: process.bundleID.hasPrefix) ? .messenger : .meeting
-            return CallWindow.App(name: name, kind: kind, input: process.input, output: process.output)
+            result.append(CallWindow.App(name: name, kind: kind, input: process.input, output: process.output))
         }
+        return result
     }
 
     static func displayName(forBundleID bundleID: String) -> String? {

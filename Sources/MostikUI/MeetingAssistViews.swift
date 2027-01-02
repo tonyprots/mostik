@@ -22,8 +22,8 @@ struct MeetingAssistSlot: View {
         if meeting.state == .recording {
             VStack(alignment: .leading, spacing: DS.Space.s) {
                 if let hint = assist.hint { HintCard(assist: assist, hint: hint).transition(.opacity) }
-                // «Снято N» стоит в строке под записью; здесь — только помеха, которую надо убрать.
-                if assist.framesState != .watching { FramesStatusRow(assist: assist) }
+                // «Снято N» стоит в строке под записью; здесь — помеха или предупреждение о переписке в кадре.
+                if assist.framesState != .watching || assist.framesChatApp != nil { FramesStatusRow(assist: assist) }
                 if model.settings.meetingAssist.questions && !assist.questions.isEmpty {
                     QuestionsList(title: L("Вопросы по ходу", "Questions so far"), items: assist.questions, live: true)
                 }
