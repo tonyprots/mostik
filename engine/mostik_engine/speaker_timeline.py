@@ -218,7 +218,7 @@ def match(turns: list[dict[str, Any]], spans: list[Interval], *, source: str = "
         if (count >= MIN_MOMENTS and best >= MOMENTS_SECONDS and best >= MIN_LEAD_RATIO * second
                 and best >= MOMENTS_SHARE * sum(seen[label].values()) and best >= MOMENTS_RIVAL * longest[key]):
             result[label] = Naming(label, shown[key], best, best / totals[label], source,
-                                   confidence=0.9, moments=count)
+                                   confidence=0.87 if count == MIN_MOMENTS else 0.92, moments=count)
     return result
 
 
