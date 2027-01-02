@@ -33,6 +33,9 @@ from typing import Any, Callable, Iterable
 TIMELINE_FILE = "speaker-timeline.jsonl"
 # Индикатор «говорит» в окне ВКС загорается позже голоса: отрезок имени начинаем раньше.
 LEAD_S = 0.6
+# Пометка «говорит» в Teams отстаёт от речи на 1–3 с и при загорании, и при гашении: отрезок сдвигаем
+# целиком. Для правки отдельных коротких реплик такая лента слишком груба (`resolve`).
+LAG_BY_SOURCE = {"teams": 1.5}
 # Метке нужно столько речи под одним именем, чтобы его поставить.
 MIN_SECONDS = 4.0
 # Доля речи метки под лучшим именем и перевес над вторым.
@@ -118,7 +121,10 @@ def intervals(events: list[dict[str, Any]], *, own: Iterable[str] = (), end: flo
         speaking = [name for name in event["active"] if not _is_mine(name, mine)]
         if event["active"]:
             if len(event["active"]) == 1 and len(speaking) == 1:
-                result.append(Interval(max(0.0, event["at"] - LEAD_S), stop, speaking[0]))
+                lag = LAG_BY_SOURCE.get(event.get("source") or "", 0.0)
+                start = max(0.0, event["at"] - LEAD_S - lag)
+                if stop - lag > start:
+                    result.append(Interval(start, stop - lag, speaking[0]))
             continue
         # Пометки нет — единственный собеседник с открытым микрофоном. Микрофон открывают
         # до первого слова, поэтому без упреждения. Двое с микрофоном — неизвестно кто.
@@ -555,6 +561,8 @@ def resolve(folder: Path, turns: list[dict[str, Any]], *, own: Iterable[str] = (
         for label, naming in guess.items():
             if label not in named:
                 hints.setdefault(label, []).append(naming.name)
+    if any(event["source"] in LAG_BY_SOURCE for event in events):
+        spans = []  # реплики короче запаздывания: по такой ленте их не переносим
     return Resolution(named, hints, spans, clues)
 
 

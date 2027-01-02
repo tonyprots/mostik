@@ -16,10 +16,10 @@ import Foundation
 public enum TelemostDesktop {
     public static let bundleID = "ru.yandex.desktop.telemost"
 
-    static let conferenceMarker = "MainConferenceView"
+    public static let conferenceMarker = "MainConferenceView"
     static let participantsButton = "participantsButton"
     static let microphoneButton = "ControlPanelWidget.microphoneButton"
-    static let participantList = "ParticipantList"
+    public static let participantList = "ParticipantList"
     static let participantItem = "ParticipantListItem"
 
     /// Общие заголовки окна — не название встречи.
