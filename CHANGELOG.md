@@ -6,7 +6,7 @@ English text follows each release.
 ## 0.1.22 — 2027-01-02
 
 ### Встречи
-- Страница встречи собрана заново. В «Итоге» сразу идут сводка, задачи и решения, потом темы, слайды и заметки. Отдельной вкладки «Задачи» больше нет.
+- Страница встречи собрана заново. В «Итоге» сразу идут сводка, слайды и ваши заметки, потом задачи, решения и темы. Отдельной вкладки «Задачи» больше нет.
 - Если сводки нет, вверху одна плашка с причиной и кнопкой, а расшифровка открыта сразу под ней.
 - Письмо, задачи и событие собраны в меню «Отправить». Файл расшифровки, ссылка на него и картинки для сводки — в меню «…». Предложения в словарь остались в левой колонке.
 - «Заметка» теперь кнопкой рядом с проигрывателем и встаёт на то место записи, где он стоит.
@@ -34,7 +34,7 @@ English text follows each release.
 - Кнопка «…» у диктовок, встреч, говорящих и задач открывает собственный список Мостика вместо системного меню: на macOS 27.3 системное меню не открывалось. Нажимать можно на всю кнопку, а подробности диктовки видны сразу.
 
 English:
-- The meeting page is rebuilt. Summary opens with the overview, tasks and decisions, followed by topics, slides and notes. There is no separate Tasks tab any more.
+- The meeting page is rebuilt. Summary opens with the overview, the slides and your notes, followed by tasks, decisions and topics. There is no separate Tasks tab any more.
 - When there is no summary, a single card at the top says why and offers a button, with the transcript open right below it.
 - The email, tasks and calendar event are in one Send menu. The transcript file, its link and images for the summary are in the “…” menu. Glossary suggestions stay in the left column.
 - Note is now a button next to the player. The note lands at the point where the player is.

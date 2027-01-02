@@ -7,11 +7,13 @@ import MostikCore
 
 // MARK: - Тело сводки: разделы, решения, протокол
 
-struct MeetingSummaryBody: View {
+struct MeetingSummaryBody<Extras: View>: View {
     let result: MeetingAIResult
     /// Строки задач рисует `MeetingAISection`: у них правка и меню.
     var tasks: AnyView? = nil
     let refChips: ([Int]) -> AnyView
+    /// Слайды и заметки: сразу под текстом сводки, перед задачами.
+    @ViewBuilder let extras: Extras
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.l) {
@@ -22,6 +24,7 @@ struct MeetingSummaryBody: View {
                     .foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            extras
             if result.isProtocol {
                 protocolView
                 if let tasks { tasks }
