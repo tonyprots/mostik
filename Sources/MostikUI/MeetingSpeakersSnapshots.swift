@@ -48,7 +48,8 @@ extension Snapshots {
             for (name, speaker) in [("speaker-rename-card", MeetingSpeakers.Speaker(label: s1, name: anna, seconds: 640, turns: 12)),
                                     ("speaker-name-card", MeetingSpeakers.Speaker(label: s3, name: s3, seconds: 46, turns: 2))] {
                 let card = SpeakerRenameCard(speaker: speaker, draft: .constant(speaker.isNamed ? speaker.name : ""),
-                                             onCancel: {}, onCommit: {}, onUnname: {})
+                                             onCancel: {}, onCommit: {}, onUnname: {},
+                                             invited: speaker.isNamed ? [] : [L("Глеб Орлов", "Glen Orr"), L("Дина Белова", "Dina Bell")])
                     .background(Palette.surface)
                 write(card, name + (dark ? "-dark" : ""), dir, width: 380, dark: dark)
             }
