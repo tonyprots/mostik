@@ -8,6 +8,10 @@ English text follows each release.
 ### Встречи
 - Один собеседник теперь гораздо реже распадается на нескольких. Раньше полная тишина между репликами сбивала разделение по голосам, и на разговоре вдвоём появлялись лишние «Собеседник 2» и «Собеседник 3». Уже расшифрованные встречи не меняются.
 - Если источники называют разных людей, например в окне звонка один, а в календаре другой, Мостик оставляет «Собеседник 1» и показывает оба имени как возможные. Раньше побеждало имя из календаря. Имя, которое вы убрали, само больше не вернётся.
+- Имя из календаря на встрече один на один ставится осторожнее. Если в это время шли две встречи, запись началась не вместе с событием или людей в звонке больше, чем приглашено, Мостик только предлагает имя: «Возможно: …».
+- Бот-протоколист среди приглашённых больше не мешает узнать собеседника, а почта вида petr.ivanov@… показывается именем.
+- Когда называете говорящего, под полем есть приглашённые из календаря: имя ставится одним нажатием. Если выбрать для встречи другое событие, имя единственного собеседника обновится.
+- Встречи подряд: если зайти на следующую за пару минут до начала, Мостик возьмёт её событие, а не то, что заканчивается. Из Календаря macOS больше не берутся отменённые встречи, те, от которых вы отказались, и отказавшиеся участники.
 
 ### Исправлено
 - Список, открытый мышью, больше не обводит рамкой первый пункт. Управление с клавиатуры осталось: рамка появляется по первой клавише, а если список открыт с клавиатуры — сразу.
@@ -15,6 +19,10 @@ English text follows each release.
 English:
 - One person on a call is now far less often split into several. Complete silence between phrases used to confuse speaker separation, so a one-on-one could end up with an extra “Speaker 2” and “Speaker 3”. Meetings that are already transcribed stay as they are.
 - When sources disagree, for example the call window shows one person and the calendar another, Mostik keeps “Speaker 1” and lists both names as possible. The calendar name used to win. A name you removed no longer comes back by itself.
+- On one-on-one calls the calendar name is applied more carefully. If two meetings overlapped, the recording didn’t start together with the event, or more people joined than were invited, Mostik only suggests the name: “Maybe: …”.
+- A note-taking bot among the invitees no longer prevents Mostik from naming the other person, and an email like petr.ivanov@… is shown as a name.
+- When you name a speaker, the calendar invitees are listed under the field, one click each. If you pick another event for a meeting, the only other speaker’s name is updated.
+- Back-to-back meetings: if you join the next one a couple of minutes early, Mostik picks its event, not the one that is ending. From the macOS calendar, Mostik no longer takes cancelled meetings, meetings you declined, or invitees who declined.
 - A list opened with the mouse no longer shows a focus ring on its first item. Keyboard control still works: the ring appears on the first key press, or right away if you opened the list from the keyboard.
 
 ## 0.1.22 — 2027-01-02

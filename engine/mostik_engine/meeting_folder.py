@@ -782,24 +782,27 @@ def _calendar_people(manifest: dict[str, Any]) -> list[str] | None:
     return None
 
 
-def _sync_calendar_people(document: dict[str, Any], manifest: dict[str, Any]) -> bool:
+def _sync_calendar_people(document: dict[str, Any], manifest: dict[str, Any], folder: Path) -> bool:
     """Снятое или заменённое событие: участники расшифровки и имена, подставленные по календарю.
 
     Имена с источником `calendar` (догадка по приглашённым, M2) снимаются, если такого человека в событии
-    больше нет: метка снова «Собеседник N». Имена из ВКС и введённые человеком не трогаем. True — изменилось.
+    больше нет: метка снова «Собеседник N». Имена из ВКС и введённые человеком не трогаем. Человек выбрал
+    другое событие — единственный собеседник получает имя по нему, по тем же правилам, что при расшифровке
+    (`calendar_names`). True — изменилось.
     """
-    from . import meeting_speakers
+    from . import calendar_names, meeting_speakers
 
     people = _calendar_people(manifest)
     if people is None:
         return False
-    changed = False
-    if list(document.get("attendees") or []) != people:
-        document["attendees"] = people
-        changed = True
+    before = list(document.get("attendees") or [])
+    replaced = before != people
+    changed = replaced
+    document["attendees"] = people
+    shown = {calendar_names.display(name) for name in people} | set(people)
     names = dict(document.get("speaker_names") or {})
     sources = dict(document.get("speaker_name_sources") or {})
-    stale = [label for label, source in sources.items() if source == "calendar" and names.get(label) not in people]
+    stale = [label for label, source in sources.items() if (source == "calendar" or str(source).endswith("+calendar")) and names.get(label) not in shown]
     for label in stale:
         names.pop(label, None)
         sources.pop(label, None)
@@ -809,7 +812,58 @@ def _sync_calendar_people(document: dict[str, Any], manifest: dict[str, Any]) ->
         for label in stale:
             meeting_speakers._redisplay(document, label)
         changed = True
+    if replaced:
+        _rename_by_event(document, manifest, folder, before, shown)
     return changed
+
+
+def _rename_by_event(document: dict[str, Any], manifest: dict[str, Any], folder: Path,
+                     before: list[str], shown: set[str]) -> None:
+    """Событие только что сменили: подсказки прежнего уходят, имена выбираются заново по новому.
+
+    Имена, которые назвал человек, и «Я» не трогаем; остальное решает то же правило, что при расшифровке.
+    """
+    from . import calendar_names, meeting_speakers, name_evidence, speaker_timeline
+
+    names = dict(document.get("speaker_names") or {})
+    sources = dict(document.get("speaker_name_sources") or {})
+    final = {label for label, name in names.items()
+             if name == name_evidence.ME or sources.get(label) in name_evidence.FINAL or not sources.get(label)}
+    clues = [item for item in name_evidence.stored(document) if name_evidence.family(item.source) != "calendar"]
+    people = [{"name": name, "self": False} for name in document["attendees"]]
+    ribbon = speaker_timeline.load(folder)
+    event = calendar_names.read_event(people, manifest, ribbon, [])
+    seen = {label: name for label, name in names.items() if label in final
+            or name_evidence.family(sources[label]) in name_evidence.SEEN}
+    clues += calendar_names.decide(document["turns"], event, ribbon, named=seen).evidence()
+    refused = [(str(item.get("label")), str(item.get("name"))) for item in document.get("speaker_names_rejected") or []]
+    decision = name_evidence.decide([item for item in clues if item.label not in final], attendees=event.others,
+                                    rejected=refused)
+    for label in {item.label for item in clues} - final:
+        chosen = decision.named.get(label)
+        if chosen:
+            names[label], sources[label] = chosen.name, chosen.source
+        else:
+            names.pop(label, None)
+            sources.pop(label, None)
+    gone = ({calendar_names.display(name) for name in before} | set(before)) - shown
+    hints = {label: [name for name in items if name not in gone]
+             for label, items in (document.get("speaker_hints") or {}).items()
+             if label not in {item.label for item in clues}}
+    hints.update(decision.hints)
+    for key, value in (("speaker_evidence", [item.to_dict() for item in clues]),
+                       ("speaker_hints", {label: items for label, items in hints.items() if items})):
+        if value:
+            document[key] = value
+        else:
+            document.pop(key, None)
+    # Событие теперь решил человек — сомнений, что оно чужое, больше нет.
+    document.pop("calendar_doubt", None)
+    renamed = {label for label in {*names, *(document.get("speaker_names") or {})}
+               if names.get(label) != (document.get("speaker_names") or {}).get(label)}
+    document["speaker_names"], document["speaker_name_sources"] = names, sources
+    for label in renamed:
+        meeting_speakers._redisplay(document, label)
 
 
 def sync_title(folder: Path) -> dict[str, Any]:
@@ -832,7 +886,7 @@ def _sync_title(folder: Path, meeting_speakers: Any) -> dict[str, Any]:
     title = manifest.get("title") or None
     document = read_json(folder / TRANSCRIPT_JSON)
     if isinstance(document, dict) and isinstance(document.get("turns"), list):
-        changed = _sync_calendar_people(document, manifest)
+        changed = _sync_calendar_people(document, manifest, folder)
         if document.get("title") != title:
             document["title"] = title
             changed = True

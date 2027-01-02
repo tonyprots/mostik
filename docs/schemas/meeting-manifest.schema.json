@@ -44,7 +44,8 @@
         "start": {"type": "string"},
         "end": {"type": "string"},
         "link": {"type": ["string", "null"], "description": "Ссылка на звонок из события (Zoom, Meet, Телемост, Teams…)."},
-        "match": {"enum": ["call_id", "title", "time", "manual"], "description": "Как найдено событие (VKS-2): по коду звонка, по названию, только по времени или выбрано человеком в окне встречи."}
+        "match": {"enum": ["call_id", "title", "time", "manual"], "description": "Как найдено событие (VKS-2): по коду звонка, по названию, только по времени или выбрано человеком в окне встречи."},
+        "rivals": {"type": ["integer", "null"], "minimum": 0, "description": "Сколько ещё событий шло в это же время. Пишется только при match: time; больше нуля — имя собеседника по такому событию само не ставится."}
       }
     },
     "calendar_suggestion": {

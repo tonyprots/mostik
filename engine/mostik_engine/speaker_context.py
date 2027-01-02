@@ -148,8 +148,13 @@ def people(document: dict[str, Any], manifest: dict[str, Any]) -> tuple[list[str
         name = " ".join(str(name or "").split())
         if name and name not in invited:
             invited.append(name)
-    # Себя в календаре без пометки self узнаём по совпадению с владельцем.
-    return [name for name in invited if name.casefold() not in keys], mine
+    # Событие могло быть чужим (`calendar_names.doubt`): его приглашённые имён не сверяют.
+    if document.get("calendar_doubt"):
+        return [], mine
+    from .calendar_names import display, is_bot  # calendar_names берёт отсюда уменьшительные
+
+    # Себя в календаре без пометки self узнаём по совпадению с владельцем. Почта — именем, как в расшифровке.
+    return list(dict.fromkeys(display(name) for name in invited if name.casefold() not in keys and not is_bot(name))), mine
 
 
 def _people(document: dict[str, Any], manifest: dict[str, Any]) -> tuple[list[str], set[str]]:
