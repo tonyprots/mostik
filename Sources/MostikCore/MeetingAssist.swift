@@ -314,6 +314,9 @@ public struct FrameDelta: Equatable, Sendable {
     public static let changed = 0.04
     /// Доля, начиная с которой смена очевидна и без сверки текста, — если по кадру не гуляет видео.
     public static let obvious = 0.15
+    /// Доля, которая сменилась за один взгляд, а потом замерла: так меняется картинка на весь слайд,
+    /// даже когда слайды листают быстро. Лица так разом не двигаются.
+    public static let jump = 0.30
     /// Доля часто меняющихся ячеек, начиная с которой по кадру гуляет видео.
     public static let busy = 0.15
     /// Доля, до которой кадр считается устоявшимся.
@@ -336,6 +339,8 @@ public struct FrameDelta: Equatable, Sendable {
     /// По ячейке: менялась ли она в каждый из последних 16 взглядов, младший бит — последний.
     private var history: [UInt16] = []
     private var text = ""
+    /// После последнего кадра был взгляд, за который сменилось не меньше `jump`.
+    private var jumped = false
 
     public init() {}
 
@@ -374,12 +379,15 @@ public struct FrameDelta: Equatable, Sendable {
             else if known.map({ Self.differs($0[i], thumbnail[i]) }) ?? true { fresh += 1 }
         }
         let total = Double(thumbnail.count), still = total - Double(video)
+        if Double(moving) / total >= Self.jump { jumped = true }
         guard still > 0, Double(moving) / still <= Self.stable else { return .skip }
         let share = Double(fresh) / total
         guard share >= Self.changed else { return .skip }
         let first = base == nil
         base = thumbnail
-        return first || (share >= Self.obvious && Double(lively) / total <= Self.busy) ? .fresh : .checkText
+        let calm = Double(lively) / total <= Self.busy || (jumped && Double(moving) / total < 0.01)
+        jumped = false
+        return first || (share >= Self.obvious && calm) ? .fresh : .checkText
     }
 
     /// Сохранить ли кадр, когда его текст распознан.

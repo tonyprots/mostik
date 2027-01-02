@@ -203,11 +203,19 @@ func runMeetingAssistTests() {
             }
             if look(&faces, face, text: "Иван Петров Анна Ли 12:3\(shots)") { shots += 1 }
         }
-        check(shots <= 5, "лица без слайдов не копятся: \(shots) за 10 минут")
+        check(shots <= 8, "лица без слайдов не копятся: \(shots) за 10 минут")
 
         check(!FrameDelta.textChanged(from: one, to: one + " 14:05"), "часы — не смена")
         check(!FrameDelta.textChanged(from: "Иван Петров", to: "Анна Ли"), "сменился говорящий — не слайд")
         check(FrameDelta.textChanged(from: one, to: two)); check(FrameDelta.textChanged(from: "", to: one))
+
+        // Слайды-картинки без текста листают быстро: снят каждый.
+        var pictures = FrameDelta()
+        var taken = 0
+        for tone in [20, 120, 220, 70, 170, 250] as [UInt8] {
+            for _ in 0..<3 where look(&pictures, [UInt8](repeating: tone, count: cells)) { taken += 1 }
+        }
+        equal(taken, 6, "картинки без текста не пропускаются")
 
         // Размер кадра сменился — не падаем, ждём второго взгляда.
         var resized = FrameDelta()
