@@ -56,27 +56,13 @@ public enum Snapshots {
             write(HUDView(model: model).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.white),
                   "hud-paused-on-white-dark", dir, width: 460, height: 108, dark: true)
         }
-        // Длинная диктовка ждёт вторую модель: полоса и «Вставить сразу».
-        do {
+        // Плашка после отпускания клавиши: полоса одна и та же, «Вставить сразу» появляется на своём месте.
+        for (name, ready, from) in [("hud-catching-up", false, 0.3), ("hud-verifying", true, 0.6)] {
             let model = demoModel()
             model.hud = .transcribing
-            model.verifyProgress = DictationProgress(from: 0.6)
-            write(hudStage(HUDView(model: model)), "hud-verifying", dir, width: 460, height: 108)
-        }
-        do {
-            let model = demoModel()
-            model.hud = .transcribing
-            model.verifyStage = "polish"
-            model.verifyProgress = DictationProgress(from: 0.3)
-            write(hudStage(HUDView(model: model)), "hud-polishing", dir, width: 460, height: 108)
-        }
-        // Основная модель догоняет речь после отпускания: полоса без «Вставить сразу».
-        do {
-            let model = demoModel()
-            model.hud = .transcribing
-            model.verifyStage = "asr"
-            model.verifyProgress = DictationProgress(from: 0.7)
-            write(hudStage(HUDView(model: model)), "hud-catching-up", dir, width: 460, height: 108)
+            model.canInsertNow = ready
+            model.dictationProgress = DictationProgress(from: from)
+            write(hudStage(HUDView(model: model)), name, dir, width: 460, height: 108)
         }
         // Нажатие во время расшифровки: запись не началась — плашка говорит, когда начнётся.
         do {
@@ -84,7 +70,7 @@ public enum Snapshots {
             model.hud = .transcribing
             model.busyHint = true
             write(hudStage(HUDView(model: model)), "hud-busy-hint", dir, width: 460, height: 108)
-            model.verifyProgress = DictationProgress(from: 0.4)
+            model.canInsertNow = true
             write(hudStage(HUDView(model: model)), "hud-busy-hint-verifying", dir, width: 460, height: 108)
         }
 

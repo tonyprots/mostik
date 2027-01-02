@@ -5,6 +5,10 @@ English text follows each release.
 
 ## Не выпущено
 
+### Плашка диктовки
+- После отпускания клавиши в плашке одна надпись «Расшифровка» и одна полоса до готового текста. Раньше надпись менялась на «Сверяю» и «Причёсываю», и полоса от этого прыгала.
+- Из плашки убран выбор языка. Он остался в Настройках → Основное.
+
 ### Встречи
 - Мостик узнаёт имя собеседника по самому разговору. Если к нему обращаются («Ксюш, а по срокам что?», «Спасибо, Тимур») или он представляется сам, реплики подписываются именем. Лучше всего это работает на разговоре вдвоём и когда встреча есть в календаре. Если опоры мало, имя остаётся подсказкой «возможно». Всё считается на этом Mac, без модели и без интернета.
 - Один собеседник теперь гораздо реже распадается на нескольких. Раньше полная тишина между репликами сбивала разделение по голосам, и на разговоре вдвоём появлялись лишние «Собеседник 2» и «Собеседник 3». Уже расшифрованные встречи не меняются.
@@ -29,6 +33,8 @@ English text follows each release.
 - Список, открытый мышью, больше не обводит рамкой первый пункт. Управление с клавиатуры осталось: рамка появляется по первой клавише, а если список открыт с клавиатуры — сразу.
 
 English:
+- After you release the key, the pill shows one label, “Transcribing”, and one progress bar until the text is ready. The label used to change to “Checking” and “Polishing”, which made the bar jump.
+- The language menu is gone from the pill. Choose the language in Settings → General.
 - Mostik recognises people by the conversation itself. When someone is addressed by name (“Michelle, what do you think?”, “Thanks, Tim”) or introduces themselves, their lines get that name. It works best one-on-one and when the meeting is in your calendar. With little to go on, the name stays a “possible” hint. Everything runs on this Mac, with no model and no internet.
 - One person on a call is now far less often split into several. Complete silence between phrases used to confuse speaker separation, so a one-on-one could end up with an extra “Speaker 2” and “Speaker 3”. Meetings that are already transcribed stay as they are.
 - Names are now picked up from the call window far more often. Mostik only needs to see a named tile highlighted twice while that voice is talking. Before, the window had to be visible for more than half of the person’s speech.

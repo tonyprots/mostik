@@ -78,4 +78,8 @@ func runHUDPositionTests() {
     let hud = (try? String(contentsOf: root.appendingPathComponent("MostikUI/HUDView.swift"), encoding: .utf8)) ?? ""
     check(hud.contains(".simultaneousGesture("), "перетаскивание не отнимает щелчки у плашки")
     check(hud.contains("guard !dragging, Date().timeIntervalSince(dragEndedAt) > 0.3"), "отпустили после перетаскивания — история не открывается")
+    // Полоса после отпускания клавиши: этапы не подписываем, место под кнопку занято сразу — ничего не прыгает.
+    check(!hud.contains("Сверяю") && !hud.contains("Причёсываю"), "в плашке одна надпись на все этапы")
+    check(hud.contains(".opacity(model.canInsertNow ? 1 : 0)"), "«Вставить сразу» появляется на своём месте и полосу не двигает")
+    check(!hud.contains("LanguageChoice"), "язык диктовки выбирают в Настройках, а не в плашке")
 }

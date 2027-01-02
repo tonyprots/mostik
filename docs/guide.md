@@ -25,7 +25,7 @@ For a short introduction and installation, see the [README](../README.md). This 
   for Russian, recognises Russian. If you dictate in two languages, pick a second one and Mostik tells them apart
   from the first seconds of speech.
 
-<img src="images/en/hud-recording.png" width="460" alt="Mostik recording pill at the bottom of the screen: a waveform, the timer, 'Release right Option' and 'Cancel esc' hints, and the language switch EN">
+<img src="images/en/hud-recording.png" width="460" alt="Mostik recording pill at the bottom of the screen: a waveform, the timer, and 'Release right Option' and 'Cancel esc' hints">
 
 **Text goes where your cursor is.** Hold the right ⌥ and talk, or press ⌥Space to start and stop hands-free.
 Mostik remembers the field you started in: if the focus moved elsewhere, the text waits in the clipboard instead of
