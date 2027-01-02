@@ -1,0 +1,18 @@
+name: tmp-video
+on: {push: {branches: [claude/project-thread-ncah4q]}}
+permissions: {contents: read}
+jobs:
+  frames:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: swift build --product Mostik
+      - name: pictures
+        run: |
+          mkdir -p /tmp/png
+          ls tmp-frames/*.html | xargs -P 3 -n 1 bash tmp-frames/shot.sh
+          ls /tmp/png | wc -l
+      - run: |
+          time .build/debug/Mostik --frame-names /tmp/png/*.png > out.jsonl
+          python3 tmp-frames/score.py out.jsonl
