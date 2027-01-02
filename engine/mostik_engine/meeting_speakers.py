@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from . import meeting_folder as folder_contract
+from . import name_evidence
 from .voices import ME, SEPARATOR, VoiceStore, clean_name, normalize
 
 INTERLOCUTOR = "Собеседник"
@@ -264,7 +265,7 @@ def rename(
 
 
 def unname(folder: Path, label: str, *, remember: bool = False, store: VoiceStore | None = None) -> dict[str, Any]:
-    """«Убрать имя» (E1): метка снова «Собеседник N». Образец голоса этой встречи снимается
+    """«Убрать имя» (E1): метка снова «Собеседник N». Само это имя к метке не вернётся. Образец голоса этой встречи снимается
     с человека; при включённой памяти вектор снова ждёт решения, как до имени."""
     folder = Path(folder)
     label = clean_name(label)
@@ -282,6 +283,7 @@ def unname(folder: Path, label: str, *, remember: bool = False, store: VoiceStor
         raise SpeakerEditError(f"у говорящего {label!r} нет имени")
     document["speaker_names"] = names
     _set_name_source(document, label, None)
+    name_evidence.reject(document, label, old)
     _redisplay(document, label)
     _return_sample(store, meeting, label, old, remember=remember)
     save(folder, document)
@@ -363,6 +365,8 @@ def reject(folder: Path, label: str) -> dict[str, Any]:
     voices["rejected"] = (voices.get("rejected") or []) + [
         {"label": label, "person_id": s.get("person_id")} for s in dropped
     ]
+    for item in dropped:
+        name_evidence.reject(document, label, clean_name(item.get("name")))
     folder_contract.write_json_atomic(transcript_path(folder), document)
     VoiceStore().drop_pending(str(document.get("id") or folder.name), label)  # «Не он» — тоже решение (П10 С8)
     return {"label": label}
