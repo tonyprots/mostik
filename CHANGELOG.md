@@ -10,6 +10,7 @@ English text follows each release.
 - Если источники называют разных людей, например в окне звонка один, а в календаре другой, Мостик оставляет «Собеседник 1» и показывает оба имени как возможные. Раньше побеждало имя из календаря. Имя, которое вы убрали, само больше не вернётся.
 - Мостик лучше узнаёт знакомых по голосу: с другим микрофоном, в шуме и после одного короткого разговора. Имя по-прежнему только предлагается. Новая модель, 19 МБ, скачается сама, если «Узнавать собеседников по голосу» включено. Людей, которых Мостик уже помнит, он узнаёт и дальше.
 - Голос проверяет имена из календаря и окна звонка. Если имя знакомое, а голос точно другой, останется «Собеседник 1».
+- У имени, которое Мостик поставил сам, появилась кнопка «Запомнить голос». Нажмите, и на следующих встречах он узнает этого человека по голосу. Сам Мостик голоса по-прежнему не запоминает.
 
 ### Исправлено
 - Список, открытый мышью, больше не обводит рамкой первый пункт. Управление с клавиатуры осталось: рамка появляется по первой клавише, а если список открыт с клавиатуры — сразу.
@@ -19,6 +20,7 @@ English:
 - When sources disagree, for example the call window shows one person and the calendar another, Mostik keeps “Speaker 1” and lists both names as possible. The calendar name used to win. A name you removed no longer comes back by itself.
 - Mostik recognises familiar voices better: with a different microphone, in noise and after a single short conversation. It still only suggests the name. The new 19 MB model downloads by itself if “Recognise people by voice” is on. People Mostik already remembers are still recognised.
 - The voice now checks names taken from the calendar and the call window. If the name is familiar but the voice is clearly someone else’s, the line stays “Speaker 1”.
+- Names that Mostik filled in by itself now have a “Remember voice” button. Click it, and at later meetings Mostik will recognise that person by voice. It still never remembers voices on its own.
 - A list opened with the mouse no longer shows a focus ring on its first item. Keyboard control still works: the ring appears on the first key press, or right away if you opened the list from the keyboard.
 
 ## 0.1.22 — 2027-01-02

@@ -34,6 +34,18 @@ func runMeetingSpeakersTests() {
     check(parsed.memoryUsed && parsed.memoryAvailable, "память участвовала")
     equal(parsed.suggestion(for: "Собеседник 2")?.personID, "p1")
 
+    let offers = MeetingSpeakers.parse(Data("""
+    {"speaker_names": {"Собеседник 1": "Иван", "Собеседник 2": "Мария"},
+     "speaker_name_sources": {"Собеседник 1": "zoom", "Собеседник 2": "manual"},
+     "turns": [{"speaker": "Иван", "label": "Собеседник 1", "source": "system", "start": 0, "end": 5, "text": "a"},
+               {"speaker": "Мария", "label": "Собеседник 2", "source": "system", "start": 5, "end": 9, "text": "b"},
+               {"speaker": "Собеседник 3", "label": "Собеседник 3", "source": "system", "start": 9, "end": 15, "text": "c"}],
+     "voices": {"enabled": true, "offer": ["Собеседник 1", "Собеседник 2", "Собеседник 3"]}}
+    """.utf8))
+    equal(offers.speakers.map(offers.offersVoice), [true, false, false],
+          "«Запомнить голос» — только у имени, которое поставил Mostik")
+    check(!parsed.speakers.contains(where: parsed.offersVoice), "старая расшифровка без offer")
+
     let old = MeetingSpeakers.parse(Data(#"{"turns": [{"speaker": "Собеседник 1", "start": 0, "end": 1, "text": "x"}]}"#.utf8))
     equal(old.speakers.map(\.label), ["Собеседник 1"], "старая расшифровка без label и source")
     check(old.reviews.isEmpty && !old.memoryUsed, "без уверенности — без проверки")

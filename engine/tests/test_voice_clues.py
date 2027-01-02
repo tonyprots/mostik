@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import json
 import sys
 import types
 import wave
@@ -11,6 +12,7 @@ import wave
 import numpy as np
 import pytest
 
+from mostik_engine import meeting_speakers as ms
 from mostik_engine import model_store, name_evidence as ne
 from mostik_engine import voice_print as vp
 from mostik_engine import voices as v
@@ -107,6 +109,50 @@ def test_name_from_the_call_teaches_nobody(store):
     block = v.keep(voice, store, named=decision.named)
     assert [(p["name"], p["samples"]) for p in store.people()] == [("Иван Петров", 2)]
     assert block["pending"] == [ONE] and block["suggestions"] == []  # имя уже стоит — не спрашиваем
+
+
+# --- «Запомнить голос» ---------------------------------------------------------------
+
+
+def offered(voice: v.Heard, store: v.VoiceStore, *others: ne.NameEvidence) -> list[str]:
+    decision = decide(voice, store, *others)
+    return v.keep(voice, store, named=decision.named)["offer"]
+
+
+def test_offer_for_a_named_speaker_with_unknown_voice(store):
+    assert offered(heard(0.9), store, seen()) == [ONE]
+    assert offered(heard(0.9), store) == []  # имени нет — запоминать некого
+
+
+def test_no_offer_for_a_known_or_doubted_voice(store):
+    teach(store)
+    assert offered(heard(0.9), store, seen()) == []
+    assert offered(heard(0.9), store, seen("Мария Котова")) == []  # голос похож на Ивана, а имя другое
+
+
+def test_pressing_the_offer_teaches_the_voice(tmp_path, mostik_home):
+    store, folder = v.VoiceStore(), tmp_path / "2026-10-11-100000"
+    folder.mkdir()
+    voice = heard(0.9)
+    decision = decide(voice, store, seen())
+    block = v.keep(voice, store, named=decision.named)
+    (folder / "transcript.json").write_text(json.dumps({
+        "id": folder.name, "speaker_names": {ONE: "Иван Петров"}, "speaker_name_sources": {ONE: "window"}, "voices": block,
+        "turns": [{"id": 0, "speaker": "Иван Петров", "label": ONE, "source": "system", "start": 0, "end": 9, "text": "Да."}],
+    }, ensure_ascii=False), encoding="utf-8")
+    assert store.people() == []
+    result = ms.rename(folder, ONE, "Иван Петров", remember=True)  # то же имя: это и шлёт кнопка
+    assert result["person"]["name"] == "Иван Петров" and store.people()[0]["samples"] == 1
+    saved = json.loads((folder / "transcript.json").read_text(encoding="utf-8"))
+    assert saved["speaker_name_sources"] == {ONE: "manual"}
+
+
+def test_wipe_removes_the_offer(tmp_path):
+    path = tmp_path / "m" / "transcript.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({"voices": {"suggestions": [], "pending": [ONE], "offer": [ONE]}}), encoding="utf-8")
+    assert v.drop_person_suggestions(tmp_path) == 1
+    assert json.loads(path.read_text(encoding="utf-8"))["voices"]["offer"] == []
 
 
 # --- прежняя модель --------------------------------------------------------------

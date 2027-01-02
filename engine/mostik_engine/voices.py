@@ -791,7 +791,25 @@ def keep(heard: Heard, store: VoiceStore | None = None, *, named: dict[str, Name
     block["suggestions"] = [item for label, item in sorted(heard.suggestions.items())
                             if not (named and label in named and clean_name(named[label].name).casefold()
                                     == item["name"].casefold())]
+    block["offer"] = _offer(heard, store, named or {}, {item["label"] for item in block["suggestions"]})
     return block
+
+
+def _offer(heard: Heard, store: VoiceStore, named: dict[str, NameEvidence], doubted: set[str]) -> list[str]:
+    """Метки, у которых в окне встречи будет «Запомнить голос»: имя поставил Mostik, а голос этого
+    человека памяти ещё не знаком. Голос похож на другого (`doubted`) — не предлагаем.
+    """
+    offer = []
+    for label, chosen in sorted(named.items()):
+        if label not in heard.clusters or label in doubted:
+            continue
+        person = store.known(chosen.name)
+        if person is not None:
+            score, samples, limits = person_score(person, heard.voice(label))
+            if samples and score >= limits.agree:
+                continue
+        offer.append(label)
+    return offer
 
 
 def remember_meeting(
@@ -845,13 +863,15 @@ def drop_person_suggestions(meetings_root: Path, person_id: str | None = None, n
         evidence = document.get("speaker_evidence") or []
         clean = [item for item in evidence if item.get("source") != SOURCE
                  or (person_id is not None and clean_name(item.get("name")).casefold() != forgotten)]
-        if len(kept) == len(suggestions) and len(clean) == len(evidence):
+        offered = person_id is None and bool(voices.get("offer"))
+        if len(kept) == len(suggestions) and len(clean) == len(evidence) and not offered:
             continue
         voices["suggestions"] = kept
         if evidence:
             document["speaker_evidence"] = clean
         if person_id is None:
             voices["pending"] = []
+            voices["offer"] = []
         _write_json(path, document)
         changed += path.name == "transcript.json"
     return changed

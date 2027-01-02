@@ -78,13 +78,15 @@ public struct MeetingSpeakers: Equatable, Sendable {
     public var speakers: [Speaker]
     public var reviews: [Review]
     public var suggestions: [Suggestion]
+    /// Метки с именем от Mostik, чей голос памяти ещё не знаком (`voices.offer`).
+    public var voiceOffers: [String]
     /// Голосовая память участвовала в расшифровке; `false` у `memoryAvailable` — не было модели.
     public var memoryUsed: Bool
     public var memoryAvailable: Bool
 
-    public init(speakers: [Speaker] = [], reviews: [Review] = [], suggestions: [Suggestion] = [],
+    public init(speakers: [Speaker] = [], reviews: [Review] = [], suggestions: [Suggestion] = [], voiceOffers: [String] = [],
                 memoryUsed: Bool = false, memoryAvailable: Bool = true) {
-        self.speakers = speakers; self.reviews = reviews; self.suggestions = suggestions
+        self.speakers = speakers; self.reviews = reviews; self.suggestions = suggestions; self.voiceOffers = voiceOffers
         self.memoryUsed = memoryUsed; self.memoryAvailable = memoryAvailable
     }
 
@@ -95,6 +97,12 @@ public struct MeetingSpeakers: Equatable, Sendable {
         guard name != Self.me, !name.contains(Self.separator) else { return nil }
         let key = Self.key(name)
         return speakers.first { Self.key($0.name) == key }
+    }
+
+    /// «Запомнить голос» у говорящего: имя поставил Mostik, а не вы, и голос ещё не знаком.
+    /// Отпечаток появляется, только когда говорящего назвал человек, поэтому нужно нажатие.
+    public func offersVoice(_ speaker: Speaker) -> Bool {
+        speaker.isNamed && speaker.origin?.isManual != true && speaker.labels.contains(where: voiceOffers.contains)
     }
 
     /// С кем можно объединить говорящего (E2): все остальные внешние говорящие.
@@ -200,6 +208,7 @@ public struct MeetingSpeakers: Equatable, Sendable {
             return Suggestion(label: label, personID: id, name: name, score: number(item["score"]))
         }
         return MeetingSpeakers(speakers: speakers, reviews: reviews, suggestions: suggestions,
+                               voiceOffers: voices?["offer"] as? [String] ?? [],
                                memoryUsed: voices?["enabled"] as? Bool ?? false,
                                memoryAvailable: voices?["available"] as? Bool ?? true)
     }

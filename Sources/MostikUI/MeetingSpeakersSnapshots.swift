@@ -83,6 +83,17 @@ extension Snapshots {
             write(card, "speaker-rename-card-hints" + (dark ? "-dark" : ""), dir, width: 380, dark: dark)
         }
 
+        // Имя поставил Mostik, голос ещё не знаком — «Запомнить голос».
+        for dark in [false, true] {
+            let model = MeetingSpeakersModel()
+            model.byMeeting["m2"] = MeetingSpeakers(
+                speakers: [.init(label: s1, name: anna, seconds: 412, turns: 9, nameSource: "zoom"),
+                           .init(label: s2, name: boris, seconds: 388, turns: 7, nameSource: "manual")],
+                voiceOffers: [s1])
+            write(MeetingSpeakersPanel(speakers: model, meeting: "m2").padding(DS.Space.l).background(Palette.canvas),
+                  "speakers-remember-voice" + (dark ? "-dark" : ""), dir, width: 760, dark: dark)
+        }
+
         // Нет fluidaudiocli: встреча расшифрована одним собеседником, над говорящими — спокойная строка.
         do {
             let model = demoModel()

@@ -116,6 +116,16 @@ struct MeetingSpeakersPanel: View {
                 .padding(.vertical, 6)
                 .background(Palette.accentSoft, in: RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
             }
+            if editing != speaker.label, data.offersVoice(speaker) {
+                Button { speakers.onRememberVoice(meeting, speaker.label, speaker.name) } label: {
+                    Label(L("Запомнить голос", "Remember voice"), systemImage: "waveform")
+                }
+                .buttonStyle(.mostik(.secondary, compact: true))
+                .disabled(busy)
+                .padding(.leading, DS.Space.m)
+                .help(L("Подтвердить, что это \(speaker.name). На следующих встречах Mostik узнает голос и предложит имя.",
+                        "Confirm this is \(speaker.name). At later meetings Mostik will recognise the voice and suggest the name."))
+            }
             // VKS-4: кандидаты движка — в одно нажатие через обычное переименование (источник станет manual).
             if editing != speaker.label, !speaker.alternatives.isEmpty {
                 SpeakerHintsRow(names: speaker.alternatives, busy: busy) { name in
@@ -483,8 +493,8 @@ struct VoiceMemorySettingsSection: View {
             if speakers.status.available || enabled || !missingModels.isEmpty {
                 FormToggle(title: L("Узнавать собеседников по голосу", "Recognise people by voice"),
                            hint: L("Предложит имя, вы подтвердите. Звук не хранится.", "Suggests a name for you to confirm. No audio kept.") + modelNote,
-                           details: L("Когда вы назовёте говорящего, Mostik запомнит отпечаток его голоса — набор чисел, не запись. На следующих встречах предложит имя, а вы подтвердите. Если имя взято из календаря или окна звонка, а голос чужой, Mostik его не подставит. Ваш микрофон не участвует. Включается только через экран согласия.",
-                                      "When you name a speaker, Mostik keeps a voiceprint — a set of numbers, not a recording. At later meetings it suggests the name and you confirm. If a name comes from the calendar or the call window but the voice is someone else’s, Mostik won’t use it. Your microphone is never used. Turned on only through the consent screen."),
+                           details: L("Когда вы назовёте говорящего или нажмёте у его имени «Запомнить голос», Mostik запомнит отпечаток его голоса — набор чисел, не запись. На следующих встречах предложит имя, а вы подтвердите. Если имя взято из календаря или окна звонка, а голос чужой, Mostik его не подставит. Ваш микрофон не участвует. Включается только через экран согласия.",
+                                      "When you name a speaker or click “Remember voice” next to their name, Mostik keeps a voiceprint — a set of numbers, not a recording. At later meetings it suggests the name and you confirm. If a name comes from the calendar or the call window but the voice is someone else’s, Mostik won’t use it. Your microphone is never used. Turned on only through the consent screen."),
                            isOn: Binding(get: { enabled }, set: { on in
                                if on && !model.settings.voiceMemoryConsent { speakers.consentShown = true } else { setEnabled(on) }
                            }))
