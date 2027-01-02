@@ -382,6 +382,18 @@ private func runCallReviewFixTests() {
         equal(CallObservation.FrameWindow(pid: 30, title: "Meet – abc-defg-hij").pick(windows), 4, "вкладка — по заголовку")
         equal(CallObservation.FrameWindow(pid: 30, title: "Другая вкладка").pick(windows), nil, "заголовка нет — не самое большое окно")
         equal(CallObservation.FrameWindow(pid: 40, title: nil).pick(windows), nil, "окон цели нет — ничего, не чужое окно")
+        // Звонок на другом рабочем столе: раньше его окна не было в списке и имён не было.
+        let away = W(pid: 50, title: "Синк по бюджету", width: 1400, height: 900, onScreen: false)
+        let service = W(pid: 50, title: nil, width: 2000, height: 1200, onScreen: false)
+        let messenger = W(pid: 50, title: "Yandex Telemost", width: 1500, height: 950)
+        let target = CallObservation.FrameWindow(pid: 50, title: nil)
+        equal(target.pick([service, away]), 1, "окно на другом столе; служебное без заголовка — нет")
+        equal(CallObservation.FrameWindow(pid: 50, title: nil, meeting: "Синк по бюджету").pick([messenger, away]), 1,
+              "окно с названием встречи главнее мессенджера на виду")
+        equal(target.pick([messenger, away], named: 1), 1, "окно, где уже видели имена, — дальше оно")
+        equal(target.pick([messenger, away]), 0, "ничего не известно — окно на виду")
+        equal(CallObservation.FrameWindow(pid: 20, title: nil).pick([W(pid: 20, title: "Zoom Workplace", width: 1900, height: 1200), zoomMeeting]), 1,
+              "главное окно Zoom — не звонок")
     }
 
     // Chrome и Chrome Beta — разные кандидаты, хотя префикс справочника общий.

@@ -88,7 +88,10 @@ extension Simulate {
 }
 
 let arguments = CommandLine.arguments
-if arguments.contains("--simulate") {
+if let at = arguments.firstIndex(of: "--frame-names") {
+    // Что Мостик прочёл бы на снимках окна звонка: строка JSON на файл. Для калибровки рамок и плашек.
+    exit(CallFrameSpeakers.check(files: Array(arguments[(at + 1)...])))
+} else if arguments.contains("--simulate") {
     // main остаётся синхронным: MostikApp.main() ниже держит главный поток.
     let code = ExitCode()
     let done = DispatchSemaphore(value: 0)

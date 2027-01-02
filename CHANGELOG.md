@@ -7,12 +7,18 @@ English text follows each release.
 
 ### Встречи
 - Один собеседник теперь гораздо реже распадается на нескольких. Раньше полная тишина между репликами сбивала разделение по голосам, и на разговоре вдвоём появлялись лишние «Собеседник 2» и «Собеседник 3». Уже расшифрованные встречи не меняются.
+- Имена собеседников чаще берутся прямо с окна звонка. Мостику хватает дважды увидеть, что плитка с именем подсвечена, пока звучит голос. Раньше окно должно было быть на виду больше половины речи человека.
+- Имена читаются и тогда, когда окно Телемоста или Zoom на другом рабочем столе. Телемост в браузере — тоже, пока его вкладка открыта. Нужен доступ «Запись экрана»; картинка для этого не сохраняется и никуда не уходит.
+- Гость, который подписан одним словом («Мария»), тоже узнаётся. Зелёный фон плитки без видео больше не принимается за рамку говорящего.
 
 ### Исправлено
 - Список, открытый мышью, больше не обводит рамкой первый пункт. Управление с клавиатуры осталось: рамка появляется по первой клавише, а если список открыт с клавиатуры — сразу.
 
 English:
 - One person on a call is now far less often split into several. Complete silence between phrases used to confuse speaker separation, so a one-on-one could end up with an extra “Speaker 2” and “Speaker 3”. Meetings that are already transcribed stay as they are.
+- Names are now picked up from the call window far more often. Mostik only needs to see a named tile highlighted twice while that voice is talking. Before, the window had to be visible for more than half of the person’s speech.
+- Names are also read when the Telemost or Zoom window is on another desktop, and for Telemost in a browser while its tab is open. This needs Screen Recording access; the picture is not saved and never leaves your Mac.
+- A guest shown with a single word (“Maria”) is recognised too, and a green tile without video is no longer mistaken for the speaker’s frame.
 - A list opened with the mouse no longer shows a focus ring on its first item. Keyboard control still works: the ring appears on the first key press, or right away if you opened the list from the keyboard.
 
 ## 0.1.22 — 2027-01-02

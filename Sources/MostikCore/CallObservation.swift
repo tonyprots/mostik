@@ -89,23 +89,42 @@ public enum CallObservation {
     public struct FrameWindow: Equatable, Sendable {
         public var pid: Int32
         public var title: String?
-        public init(pid: Int32, title: String?) { self.pid = pid; self.title = title }
+        /// Название встречи, если клиент его сказал: окно с таким заголовком — точно звонок, а не мессенджер рядом.
+        public var meeting: String?
+        public init(pid: Int32, title: String?, meeting: String? = nil) {
+            self.pid = pid; self.title = title; self.meeting = meeting
+        }
 
         public struct Window: Equatable, Sendable {
             public var pid: Int32
             public var title: String?
             public var width: Double
             public var height: Double
-            public init(pid: Int32, title: String?, width: Double, height: Double) {
-                self.pid = pid; self.title = title; self.width = width; self.height = height
+            /// false — окно на другом рабочем столе или свёрнуто.
+            public var onScreen: Bool
+            public init(pid: Int32, title: String?, width: Double, height: Double, onScreen: Bool = true) {
+                self.pid = pid; self.title = title; self.width = width; self.height = height; self.onScreen = onScreen
             }
         }
 
         /// Номер подходящего окна в списке; окна других процессов не берутся никогда.
-        public func pick(_ windows: [Window]) -> Int? {
+        /// `named` — окно, на котором уже находили плашки с именами: пока оно есть, звонок в нём.
+        public func pick(_ windows: [Window], named: Int? = nil) -> Int? {
             let own = windows.indices.filter { windows[$0].pid == pid }
-            if let title { return own.first { windows[$0].title == title } }
-            return own.max { windows[$0].width * windows[$0].height < windows[$1].width * windows[$1].height }
+            func largest(_ pool: [Int]) -> Int? {
+                pool.max { windows[$0].width * windows[$0].height < windows[$1].width * windows[$1].height }
+            }
+            if let title {
+                let same = own.filter { windows[$0].title == title }
+                return same.first { windows[$0].onScreen } ?? same.first
+            }
+            if let meeting, let named = largest(own.filter { windows[$0].title == meeting }) { return named }
+            if let named, own.contains(named) { return named }
+            // Главное окно Zoom — переписка и календарь, не звонок.
+            let calls = own.filter { CallWindow.isCall(windows[$0].title ?? "", kind: .meeting) }
+            // Невидимое окно без заголовка — служебное.
+            return largest(calls.filter { windows[$0].onScreen })
+                ?? largest(calls.filter { windows[$0].title?.isEmpty == false })
         }
     }
 
