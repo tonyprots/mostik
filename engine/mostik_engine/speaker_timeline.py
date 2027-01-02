@@ -405,6 +405,8 @@ class Resolution:
     hints: dict[str, list[str]]
     # Отрезки ленты «говорит ровно один собеседник» — для правки отдельных реплик (`correct_turns`).
     spans: list[Interval] = field(default_factory=list)
+    # То же подсказками общего вида: имя по ним выбирает `name_evidence.decide` вместе с другими источниками.
+    clues: list[Any] = field(default_factory=list)
 
 
 # ASR-7. Лента окна звонка правит отдельные реплики внутри метки. Замер на стенде встреч
@@ -521,7 +523,8 @@ def resolve(folder: Path, turns: list[dict[str, Any]], *, own: Iterable[str] = (
     """
     own = list(own)
     attendees = [" ".join(name.split()) for name in attendees if name and name.strip()]
-    from . import speaker_captions  # он сам берёт отсюда пороги — импорт здесь, без цикла
+    # Оба сами берут отсюда функции — импорт здесь, без цикла.
+    from . import name_evidence, speaker_captions
 
     events = load(folder)
     mine = [*own, *(name for event in events for name in event["self"])]
@@ -533,20 +536,26 @@ def resolve(folder: Path, turns: list[dict[str, Any]], *, own: Iterable[str] = (
     spans = intervals(events, own=own, end=duration) if events else []
     named = match(turns, spans, source=source) if events else {}
     # Субтитры называют метку не хуже пометки «говорит»; спорят с ней — оставляем ленту, субтитры в подсказки.
+    clues = [name_evidence.evidence(label, naming.name, naming.source or "timeline") for label, naming in named.items()]
     for label, naming in captioned.items():
+        agrees = label not in named or same_person(named[label].name, naming.name) or _key(named[label].name) == _key(naming.name)
+        clues.append(name_evidence.evidence(label, naming.name, naming.source, None if agrees else "medium"))
         if label not in named:
             named[label] = naming
         elif _key(named[label].name) != _key(naming.name):
             hints.setdefault(label, []).append(naming.name)
     guess = (roster_name(turns, events, own=own, source=source) or count_name(
         turns, events, own=own, attendees=attendees, source=source)) if events else {}
+    agrees = all(_key(naming.name) == _key(guess[label].name) for label, naming in named.items() if label in guess)
+    clues += [name_evidence.evidence(label, naming.name, naming.source, None if agrees else "medium")
+              for label, naming in guess.items()]
     if guess and attendees:
         if not any(same_person(next(iter(guess.values())).name, person) for person in attendees):
             for label, naming in guess.items():
                 hints.setdefault(label, []).append(naming.name)
             guess = {}
     # Догадка дополняет ленту, но не спорит с ней: другое имя по времени — догадку не берём.
-    if guess and all(_key(naming.name) == _key(guess[label].name) for label, naming in named.items() if label in guess):
+    if guess and agrees:
         named = {**guess, **named}
     elif guess:
         for label, naming in guess.items():
@@ -554,7 +563,7 @@ def resolve(folder: Path, turns: list[dict[str, Any]], *, own: Iterable[str] = (
                 hints.setdefault(label, []).append(naming.name)
     if any(event["source"] in LAG_BY_SOURCE for event in events):
         spans = []  # реплики короче запаздывания: по такой ленте их не переносим
-    return Resolution(named, hints, spans)
+    return Resolution(named, hints, spans, clues)
 
 
 def names_for(folder: Path, turns: list[dict[str, Any]], *, own: Iterable[str] = (),

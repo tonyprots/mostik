@@ -33,6 +33,7 @@ from . import echo_cancel
 from . import isolation
 from . import meeting_cancel
 from . import meeting_folder as folder_contract
+from . import name_evidence
 from . import privacy
 from . import speaker_confidence
 from . import track_sync
@@ -1268,7 +1269,6 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
     attendees = normalize_attendees(raw_attendees)
     marks = normalize_marks(payload.get("marks"))
     name = calendar_name(segments["system"], attendees, payload.get("owner"))
-    speaker_names = {f"{INTERLOCUTOR} 1": name} if name else {}
     # Имена из окна ВКС по времени (лента приложения) важнее календаря: они про конкретную метку.
     own = [item["name"] for item in attendees if item["self"]] + ([payload["owner"]] if payload.get("owner") else [])
     others_invited = [item["name"] for item in attendees if not item["self"]
@@ -1276,10 +1276,15 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
     resolution = speaker_timeline.resolve(out_dir, turns, own=own, duration=max(mic_duration, system_duration),
                                           attendees=others_invited) if system_ok else None
     named = resolution.named if resolution else {}
-    speaker_names.update({label: naming.name for label, naming in named.items()})
+    # Подсказки всех источников сводит в имена одно правило (`name_evidence`): увиденное главнее догадок,
+    # спорное остаётся меткой. Новый источник (видео, голос) добавляет сюда же, в `clues`.
+    clues = list(resolution.clues) if resolution else []
+    if name:
+        clues.append(name_evidence.evidence(f"{INTERLOCUTOR} 1", name, "calendar"))
+    decision = name_evidence.decide(clues, attendees=others_invited, own=own)
+    speaker_names = {label: item.name for label, item in decision.named.items()}
     # Откуда имя у метки: агенту и окну встречи важно отличать увиденное в ВКС от догадки по календарю.
-    name_sources = {f"{INTERLOCUTOR} 1": "calendar"} if name else {}
-    name_sources.update({label: naming.source or "timeline" for label, naming in named.items()})
+    name_sources = {label: item.source for label, item in decision.named.items()}
     turns = apply_speaker_names(turns, speaker_names)
     if resolution and resolution.spans:
         # ASR-7: лента окна звонка правит отдельные реплики внутри метки (короткие — переносит).
@@ -1351,11 +1356,13 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
         document["owner_voice"] = owner_mark
     if named:
         # Откуда имя у метки и насколько уверенно: правка в окне встречи по-прежнему главнее.
-        document["speaker_timeline"] = {label: naming.to_dict() for label, naming in named.items()}
-    if resolution and resolution.hints:
+        document["speaker_timeline"] = {label: naming.to_dict() for label, naming in named.items() if label in speaker_names}
+    if clues:
+        document["speaker_evidence"] = [item.to_dict() for item in clues]
+    if decision.hints:
         # Кандидаты, которые не прошли сверку с календарём или спорят с лентой: имени не ставим,
         # окно встречи может предложить их как «возможно, это …».
-        document["speaker_hints"] = resolution.hints
+        document["speaker_hints"] = decision.hints
     if unavailable:
         # Окно встречи скажет «Разделение по голосам недоступно на этом Mac»; код — и в манифесте.
         document["diarization"] = {"available": False, "code": DIARIZATION_UNAVAILABLE}
