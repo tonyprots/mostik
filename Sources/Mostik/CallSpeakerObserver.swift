@@ -33,7 +33,7 @@ final class CallSpeakerObserver {
         case web(pid_t, WebCallSpeakers.Kind, window: String?)
         /// Десктопный Телемост: Qt-окно звонка, не страница.
         case telemostDesktop(pid_t)
-        /// Teams и Slack: говорящих в дереве не видно, только субтитры, если их включили.
+        /// Teams: плитки (`TeamsSpeakers`) и субтитры. Slack: только субтитры, если их включили.
         case captions(pid_t, CallCaptions.Kind)
 
         var source: String {
@@ -120,6 +120,8 @@ final class CallSpeakerObserver {
     private var lastTitle: String?
     private var handle: FileHandle?
     private var dump: AXTreeDump?
+    /// Устройство окна Телемоста без текстов — раз на версию клиента (`CallWindowOutline`).
+    private var outline: CallOutlineFile?
 
     /// `elapsed` — часы встречи (как у пометок) или nil на паузе; `myName` — из Настроек → Общие.
     init(folder: URL, myName: String = "", elapsed: @escaping () -> Double?) {
@@ -156,6 +158,7 @@ final class CallSpeakerObserver {
         try? captionHandle?.close()
         captionHandle = nil
         frames.finish()
+        outline = nil
         writeCanary(at: elapsed())
     }
 
@@ -218,13 +221,19 @@ final class CallSpeakerObserver {
         }
         // Журнал Телемоста — раз в секунду: строки в нём появляются при событиях, не постоянно.
         var logOffset: UInt64?? = nil
-        if case .telemostDesktop = target, ticks % 4 == 1 { logOffset = .some(telemostLogOffset) }
+        var outlineFile: CallOutlineFile? = nil
+        if case .telemostDesktop = target, ticks % 4 == 1 {
+            logOffset = .some(telemostLogOffset)
+            outlineFile = outline
+        }
+        let framed = usesFrames && !frames.tiles.isEmpty ? frames.tiles.filter(\.active).count : nil
         busy = true
         let raw = AXTreeDump.enabled
         queue.async { [weak self] in
             if let enable { Self.enableWebAccessibility(pid: enable) }
             let (snapshot, descriptions, captions, origin) = Self.snapshot(target, keepRaw: raw)
             let log = logOffset.map { Self.readTelemostLog(from: $0) }
+            outlineFile?.observe(pid: target.pid, speaking: framed, at: at)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self else { return }
@@ -368,6 +377,9 @@ final class CallSpeakerObserver {
         }
         if let next, let client {
             canary.attach(source: next.source, bundleID: client.info.bundleID, version: client.info.version, via: client.via)
+            if case .telemostDesktop = next, outline == nil {
+                outline = CallOutlineFile(source: next.source, version: client.info.version)
+            }
         }
         if let old = target, let at = elapsed() { observe(ZoomSpeakers.Snapshot(tiles: []), source: old.source, at: at) }
         if let old = target { finishCaptions(old.source) }
@@ -427,7 +439,7 @@ final class CallSpeakerObserver {
     }
 
     nonisolated static let telemostBundleID = TelemostDesktop.bundleID
-    /// Приложения, где читаем только субтитры: новый Teams (WebView2) и Slack (Electron, созвоны huddle).
+    /// Новый Teams (WebView2) и Slack (Electron, созвоны huddle): субтитры, у Teams ещё и плитки.
     nonisolated static let captionApps = CallObservation.captionApps
     /// Браузеры на Chromium: у них страница видна в Accessibility с DOM-классами. Safari и Firefox — нет.
     nonisolated static let chromiumBrowsers = [
@@ -506,8 +518,12 @@ final class CallSpeakerObserver {
             let captions = kind == .meet ? tree.flatMap { CallCaptions.captions($0, kind: .meet) } : nil
             return (snapshot, raw, captions, origin)
         case .captions(let pid, let kind):
-            let captions = webTree(pid: pid, window: nil).flatMap { CallCaptions.captions($0, kind: kind) }
-            return (ZoomSpeakers.Snapshot(tiles: []), keepRaw ? (captions ?? []).map { "\($0.name): \($0.text)" } : [], captions, .verified)
+            let tree = webTree(pid: pid, window: nil)
+            let captions = tree.flatMap { CallCaptions.captions($0, kind: kind) }
+            let tiles = kind == .teams ? tree.map(TeamsSpeakers.snapshot) : nil
+            // `.unknown`: признак своей плитки Teams на живом звонке не сверен, имя с неё в Настройки не пишем.
+            return (tiles ?? ZoomSpeakers.Snapshot(tiles: []),
+                    keepRaw ? (captions ?? []).map { "\($0.name): \($0.text)" } : [], captions, .unknown)
         case .telemostDesktop(let pid):
             let snapshot = qtTree(pid: pid).flatMap(TelemostDesktop.snapshot) ?? ZoomSpeakers.Snapshot(tiles: [])
             let raw = keepRaw ? ["count=\(snapshot.count.map(String.init) ?? "?")"]
@@ -626,7 +642,8 @@ final class CallSpeakerObserver {
                 result.value = AX.string(element, kAXValueAttribute)
                 return result
             }
-            if ["AXGroup", "AXGenericElement", "AXList", "AXWebArea"].contains(role) {
+            // `AXMenuItem` и `AXImage` — плитки Teams.
+            if ["AXGroup", "AXGenericElement", "AXList", "AXWebArea", "AXMenuItem", "AXImage"].contains(role) {
                 result.classes = AX.value(element, "AXDOMClassList") as? [String] ?? []
             }
             if role == "AXWebArea" {
@@ -650,6 +667,81 @@ final class CallSpeakerObserver {
             return result
         }
         return WebCallSpeakers.Node(role: "AXApplication", children: windows.map { node($0, 1) })
+    }
+}
+
+/// Файл с устройством окна звонка (`CallWindowOutline`): есть файл этой версии клиента — ничего не делаем.
+/// Вся работа — в очереди наблюдателя.
+final class CallOutlineFile: @unchecked Sendable {
+    /// Атрибуты, которые есть почти у всех элементов или уже разобраны: в «лишние» не идут.
+    nonisolated static let usual: Set<String> = [
+        "AXRole", "AXSubrole", "AXRoleDescription", "AXParent", "AXChildren", "AXChildrenInNavigationOrder", "AXWindow",
+        "AXTopLevelUIElement", "AXPosition", "AXSize", "AXFrame", "AXActivationPoint", "AXEnabled", "AXFocused",
+        "AXIdentifier", "AXTitle", "AXDescription", "AXHelp", "AXValue", "AXValueDescription", "AXSelected",
+    ]
+    nonisolated static let maxNodes = 600
+
+    private let url: URL
+    private let header: String
+    private var outline = CallWindowOutline()
+    private var body: [String] = []
+    private var lastSaved = 0
+
+    /// nil — устройство этой версии уже записано.
+    init?(source: String, version: String?, root: URL = MostikLogPaths.standard.root) {
+        let version = version ?? "?"
+        url = root.appendingPathComponent("call-outline-\(source).txt")
+        header = "# \(source) \(version)"
+        if let old = try? String(contentsOf: url, encoding: .utf8), old.hasPrefix(header + "\n"), old.hasSuffix("# end\n") { return nil }
+    }
+
+    func observe(pid: pid_t, speaking: Int?, at: Double) {
+        guard !outline.finished else { return }
+        let lines = outline.observe(Self.elements(pid: pid), speaking: speaking, at: at)
+        guard !lines.isEmpty else { return }
+        body += lines
+        // Переписываем файл целиком, поэтому не на каждое изменение.
+        guard lastSaved == 0 || outline.finished || outline.waiting || body.count - lastSaved >= 40 else { return }
+        lastSaved = body.count
+        StorageHygiene.secure([url.deletingLastPathComponent()])
+        StorageHygiene.writePrivate(([header] + body).joined(separator: "\n") + "\n", to: url)
+    }
+
+    /// Только окно звонка: мессенджер рядом — чужая переписка, его не обходим.
+    nonisolated static func elements(pid: pid_t) -> [CallWindowOutline.Element] {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.2)
+        var result: [CallWindowOutline.Element] = []
+        var isCall = false
+        func walk(_ element: AXUIElement, _ depth: Int) {
+            guard result.count < maxNodes, depth <= CallSpeakerObserver.qtMaxDepth else { return }
+            let role = AX.string(element, kAXRoleAttribute) ?? "?"
+            let identifier = AX.string(element, kAXIdentifierAttribute)
+            guard role != "AXWebArea", role != (kAXMenuBarRole as String), identifier?.contains("Messenger::") != true else { return }
+            if identifier?.contains(TelemostDesktop.conferenceMarker) == true { isCall = true }
+            var item = CallWindowOutline.Element(depth: depth, role: role, subrole: AX.string(element, kAXSubroleAttribute),
+                                                 identifier: identifier)
+            for (key, name) in [("title", kAXTitleAttribute), ("desc", kAXDescriptionAttribute), ("help", kAXHelpAttribute),
+                                ("value", kAXValueAttribute), ("valueDesc", kAXValueDescriptionAttribute)] {
+                if let text = AX.string(element, name) { item.texts[key] = text }
+            }
+            for (key, name) in [("value", kAXValueAttribute), ("selected", kAXSelectedAttribute)] {
+                if let number = AX.value(element, name) as? NSNumber { item.numbers[key] = number.doubleValue }
+            }
+            var names: CFArray?
+            if AXUIElementCopyAttributeNames(element, &names) == .success, let names = names as? [String] {
+                item.extra = names.filter { !usual.contains($0) }
+            }
+            result.append(item)
+            for child in AX.children(element) { walk(child, depth + 1) }
+        }
+        for window in AX.windows(app) {
+            let before = result.count
+            isCall = false
+            walk(window, 0)
+            if !isCall { result.removeSubrange(before...) }
+        }
+        return result
     }
 }
 

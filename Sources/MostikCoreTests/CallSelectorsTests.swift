@@ -23,7 +23,7 @@ func runCallSelectorsTests() {
         for key in CallSelectors.keys { check(!builtIn.values(key).isEmpty, "\(key) пуст") }
         equal(builtIn.locales(.zoom), ["en", "ru"])
         equal(builtIn.locales(.meet), ["en", "ru"])
-        equal(builtIn.locales(.teams), [], "у Teams языковых строк нет — пустой ru не считается")
+        equal(builtIn.locales(.teams), ["en"], "у Teams из языковых строк — только гость; пустой ru не считается")
         equal(builtIn.locales(.telemostWeb), [])
         // Пустые слоты русского интерфейса оставлены пустыми, а не придуманы.
         equal(builtIn.clients[.zoom]?.locales["ru"]?.fields["captions_container"], [], "русский контейнер субтитров Zoom не снят")
@@ -61,6 +61,7 @@ func runCallSelectorsTests() {
         equal(r.values(CallSelectors.meetCaptionsContainer), ["Captions"])
         equal(r.values(CallSelectors.telemostSpeakingPrefix), ["rootStroke"])
         equal(r.values(CallSelectors.teamsCaptions), ["fui-ChatMessageCompact__body"])
+        equal(r.values(CallSelectors.teamsSpeaking), ["vdi-frame-occlusion"])
         equal(r.values(CallSelectors.slackCaptions), ["p-huddle_closed_caption_event__wrapper"])
         // Разбор по-прежнему понимает обе половины.
         equal(ZoomSpeakers.tile(from: "Анна, звук компьютера выключен, активный докладчик"),

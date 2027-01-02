@@ -10,6 +10,7 @@ English text follows each release.
 - Имена собеседников чаще берутся прямо с окна звонка. Мостику хватает дважды увидеть, что плитка с именем подсвечена, пока звучит голос. Раньше окно должно было быть на виду больше половины речи человека.
 - Имена читаются и тогда, когда окно Телемоста или Zoom на другом рабочем столе. Телемост в браузере — тоже, пока его вкладка открыта. Нужен доступ «Запись экрана»; картинка для этого не сохраняется и никуда не уходит.
 - Гость, который подписан одним словом («Мария»), тоже узнаётся. Зелёный фон плитки без видео больше не принимается за рамку говорящего.
+- Teams: Мостик узнаёт, кто говорит, по окну звонка. Включать субтитры для этого больше не обязательно. Способ взят из открытых разборов Teams, на своих звонках ещё не проверен; если имена не появились, включите субтитры, как раньше.
 - Если источники называют разных людей, например в окне звонка один, а в календаре другой, Мостик оставляет «Собеседник 1» и показывает оба имени как возможные. Раньше побеждало имя из календаря. Имя, которое вы убрали, само больше не вернётся.
 
 ### Исправлено
@@ -20,6 +21,7 @@ English:
 - Names are now picked up from the call window far more often. Mostik only needs to see a named tile highlighted twice while that voice is talking. Before, the window had to be visible for more than half of the person’s speech.
 - Names are also read when the Telemost or Zoom window is on another desktop, and for Telemost in a browser while its tab is open. This needs Screen Recording access; the picture is not saved and never leaves your Mac.
 - A guest shown with a single word (“Maria”) is recognised too, and a green tile without video is no longer mistaken for the speaker’s frame.
+- Teams: Mostik can now tell who is speaking from the call window, so captions are no longer required. The method comes from published teardowns of Teams and hasn’t been tried on our own calls yet; if names don’t appear, turn captions on as before.
 - When sources disagree, for example the call window shows one person and the calendar another, Mostik keeps “Speaker 1” and lists both names as possible. The calendar name used to win. A name you removed no longer comes back by itself.
 - A list opened with the mouse no longer shows a focus ring on its first item. Keyboard control still works: the ring appears on the first key press, or right away if you opened the list from the keyboard.
 
