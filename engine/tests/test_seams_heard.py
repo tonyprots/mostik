@@ -48,6 +48,12 @@ def test_repeated_words_are_not_lost():
     assert split_heard("Ну да.", "Ну да, да, конечно.") == ("Ну да,", "да, конечно.")
 
 
+def test_same_short_answers_in_a_row_are_not_doubled():
+    assert split_heard("Да.", "Да. Да. Конечно.", "Да.") == ("Да.", "Конечно.")
+    pool = ScriptPool("Да.", "Да. Да.", "Да. Да. Конечно.")
+    assert _dictate(pool, 1, 1, 1)[1]["text"] == "Да. Да. Конечно."
+
+
 def test_heard_seam_is_final():
     # Модель услышала обе стороны и оставила точку перед «И» — правило её больше не снимает.
     assert join_windows(["Это всё.", "И это важно."], "ru") == "Это всё и это важно."

@@ -530,10 +530,10 @@ class Session:
             if before is not None:
                 import numpy as np
 
-                left, context = before
+                left, earlier, context = before
                 heard_s += len(context) / SAMPLE_RATE
                 together = self.pool.recognize(np.concatenate([context, waveform]), self.language, hotwords=self.hotwords)
-                split = split_heard(left.text, together or "")
+                split = split_heard(left.text, together or "", earlier)
                 if split is not None:
                     left.text, window.text = split
                     window.heard_after = left.index
@@ -569,8 +569,8 @@ class Session:
                 }
             )
 
-    def _context(self, window: Window) -> tuple[Window, Any] | None:
-        """Последнее окно с текстом и звук перед новым окном (до `CONTEXT_S`, без пауз) или None."""
+    def _context(self, window: Window) -> tuple[Window, str, Any] | None:
+        """Последнее окно с текстом, текст окон до него в контексте и звук перед новым окном (до `CONTEXT_S`, без пауз) или None."""
         import numpy as np
 
         if CONTEXT_S <= 0:
@@ -584,14 +584,15 @@ class Session:
         spoken = [w for w in self.windows[:window.index] if w.text.strip() and not foreign[w.index]]
         if not spoken:
             return None
-        left, need, parts = spoken[-1], int(CONTEXT_S * SAMPLE_RATE), []
+        left, need, parts, texts = spoken[-1], int(CONTEXT_S * SAMPLE_RATE), [], []
         for item in reversed(spoken):
             start = max(item.start, item.end - need)
             parts.append(np.frombuffer(self._pcm(start, item.end), dtype="<i2").astype(np.float32) / 32768.0)
+            texts.append(item.text)
             need -= item.end - start
             if need <= 0:
                 break
-        return left, np.concatenate(parts[::-1])
+        return left, " ".join(texts[:0:-1]), np.concatenate(parts[::-1])
 
     def _feed_polish(self, upto: int) -> None:
         """Окна до `upto` — потоковой полировке. Последнее окно ждёт следующего: знак в его конце

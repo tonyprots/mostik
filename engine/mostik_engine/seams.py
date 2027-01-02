@@ -178,16 +178,18 @@ def _seam_at(tail: list[str], words: list[str]) -> int | None:
     return best - 1
 
 
-def split_heard(left: str, together: str) -> tuple[str, str] | None:
+def split_heard(left: str, together: str, earlier: str = "") -> tuple[str, str] | None:
     """Разделить ответ модели на «конец прошлого окна + новое окно» по прошлому тексту `left`.
 
     Возвращает `left` со знаком, который модель поставила на стыке, услышав обе стороны, и текст
-    нового окна. None — стык не нашёлся или нового текста нет: окно надо распознать отдельно."""
+    нового окна. `earlier` — текст окон перед `left`, чей звук модель тоже слышала: без него в
+    «Да. Да. Конечно.» не понять, после какого «Да» стык. None — стык не нашёлся или нового текста нет: окно надо распознать отдельно."""
     spoken = list(_TOKEN.finditer(left))
     answer = list(_TOKEN.finditer(together))
     if not spoken or not answer:
         return None
-    at = _seam_at([match.group(0) for match in spoken[-TAIL_WORDS:]], [match.group(0) for match in answer])
+    tail = _TOKEN.findall(earlier) + [match.group(0) for match in spoken]
+    at = _seam_at(tail[-TAIL_WORDS:], [match.group(0) for match in answer])
     if at is None or at + 1 >= len(answer):
         return None
     rest = together[answer[at].end():]
