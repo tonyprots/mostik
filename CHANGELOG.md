@@ -19,6 +19,7 @@ English text follows each release.
 - Встречи подряд: если зайти на следующую за пару минут до начала, Мостик возьмёт её событие, а не то, что заканчивается. Из Календаря macOS больше не берутся отменённые встречи, те, от которых вы отказались, и отказавшиеся участники.
 
 ### Диктовка
+- Посреди фразы больше не появляются внезапные точки, вопросительные знаки и заглавные буквы. Раньше каждая пауза раздумья выглядела для Мостика концом предложения. Теперь новый кусок речи он слушает вместе с концом предыдущего и по смыслу решает, кончилась ли фраза. Работает на всех языках, причёсывание для этого не нужно. Слова рядом с паузами тоже распознаются точнее.
 - Советов у слов под вопросом стало гораздо меньше, и ошибаются они реже. Mostik советует только английское слово или название, которое знает, и только когда услышанное не похоже на обычное слово. Другие формы русских слов, чужие имена и куски фраз больше не предлагаются. Советы у прежних диктовок остаются как были.
 
 ### Исправлено
@@ -36,6 +37,7 @@ English:
 - A note-taking bot among the invitees no longer prevents Mostik from naming the other person, and an email like petr.ivanov@… is shown as a name.
 - When you name a speaker, the calendar invitees are listed under the field, one click each. If you pick another event for a meeting, the only other speaker’s name is updated.
 - Back-to-back meetings: if you join the next one a couple of minutes early, Mostik picks its event, not the one that is ending. From the macOS calendar, Mostik no longer takes cancelled meetings, meetings you declined, or invitees who declined.
+- Stray periods, question marks and capital letters no longer show up in the middle of a sentence. Mostik used to treat every thinking pause as the end of a sentence. Now it listens to each new stretch of speech together with the end of the previous one and decides by meaning. It works in every language and does not need text polishing. Words next to pauses are recognized more accurately too.
 - Far fewer suggestions next to unsure words, and fewer wrong ones. Mostik now suggests only an English word or name it knows, and only when what it heard isn’t an ordinary word. Other forms of Russian words, guessed names and fragments of phrases are no longer suggested. Suggestions on earlier dictations stay as they were.
 - A list opened with the mouse no longer shows a focus ring on its first item. Keyboard control still works: the ring appears on the first key press, or right away if you opened the list from the keyboard.
 

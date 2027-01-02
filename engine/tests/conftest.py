@@ -42,6 +42,14 @@ def network_up(monkeypatch):
     monkeypatch.setattr(polish, "api_reachable", lambda *args, **kwargs: True)
 
 
+@pytest.fixture
+def windows_apart(monkeypatch):
+    """Каждое окно распознаётся отдельно, без конца прошлого: для поддельных моделей «один вызов — одно окно»."""
+    from mostik_engine import session
+
+    monkeypatch.setattr(session, "CONTEXT_S", 0.0)
+
+
 def tone(seconds: float, freq: float = 220.0, amp: float = 0.3) -> np.ndarray:
     t = np.arange(int(seconds * SR)) / SR
     return (amp * np.sin(2 * np.pi * freq * t)).astype(np.float32)
