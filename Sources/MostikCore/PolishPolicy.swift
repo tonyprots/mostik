@@ -165,6 +165,9 @@ public struct PolishSettings: Codable, Equatable, Sendable {
         sealed && consentedBackend.isCloud ? .off : consentedBackend
     }
 
+    /// Контекст у курсора сейчас кому-то нужен: причёсывание работает и контекст не выключен.
+    public var contextInUse: Bool { effectiveBackend != .off && context.enabled }
+
     /// Полировать ли диктовку в этом приложении. nil — не полировать (в `start` уходит без `polish`).
     public func decide(bundleID: String, isAgent: Bool) -> PolishRequest? {
         let backend = effectiveBackend

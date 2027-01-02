@@ -66,10 +66,11 @@ final class GlossaryLearningController {
 
     // MARK: L1 — слежение за полем
 
-    /// Вставка дошла: следим за полем. Прошлое слежение досчитывается сразу.
+    /// Вставка дошла: следим за полем. Обучение на правках (L1) включено всегда: поле только читается,
+    /// повторённая правка попадает в словарь лишь после «Запомнить». Прошлое слежение досчитывается сразу.
     func inserted(_ record: InsertionRecord) {
         finishWatch()
-        guard model.settings.learnFromEdits, record.check != .notInserted, record.after != nil else { return }
+        guard record.check != .notInserted, record.after != nil else { return }
         watch = Watch(record: record, started: Date(), last: record.after?.value)
         timer = Timer.scheduledTimer(withTimeInterval: EditWatch.interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }

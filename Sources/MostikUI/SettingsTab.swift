@@ -590,9 +590,13 @@ struct SettingsTab: View {
     // MARK: pane recognition
 
     @ViewBuilder private var recognitionPane: some View {
-        FormGroup(title: L("Точность", "Accuracy")) { accuracyRows }
+        FormGroup(title: L("Точность", "Accuracy")) {
+            engineRow
+            Observing(object: model.models) { accuracyRows }
+        }
 
-        ModelsSection(models: model.models, languages: model.usedLanguages)
+        // Моделей, которые уже стоят, не показываем: с ними нечего делать. Группа видна, пока чего-то не хватает.
+        ModelsSection(models: model.models)
             .id(SettingsRoute.models)
 
         FormGroup(title: L("Для разработчиков", "For developers")) { developerRows }
@@ -602,70 +606,86 @@ struct SettingsTab: View {
             .id(SettingsRoute.doctor)
     }
 
-    /// Без второй модели переключатель включён, но ничего не делает: говорим об этом и где её скачать.
     /// Русскую диктовку проверяет английская модель, английскую — Parakeet (`eu`).
-    private var verifyHint: String {
+    private var verifyModel: ModelRow? {
         let purpose = model.settings.language == "ru" ? "en" : "eu"
-        if let row = model.models.rows.first(where: { $0.purpose == purpose }), !row.installed {
-            let size = ModelCatalog.size(row.size, russian: L10n.isRussian)
-            return L("Пока не работает: нужна модель \(row.label), \(size). Скачать её можно ниже.",
-                     "Not working yet: it needs the \(row.label) model, \(size). You can download it below.")
-        }
-        return L("Вторая модель помечает сомнительные слова. Вставка на полсекунды дольше.",
-                 "A second model marks doubtful words. Pasting takes half a second longer.")
+        return model.models.rows.first { $0.purpose == purpose }
     }
 
     private var developerTermsRow: ModelRow? { model.models.rows.first { $0.purpose == "ru-dev" } }
 
-    /// Включение само ставит модель в очередь загрузки: она весит 7 МБ, отдельная кнопка тут лишняя.
-    private var developerTerms: Binding<Bool> {
-        let setting = bind(\.developerTerms)
+    /// Включили — недостающая модель качается сама, отдельной кнопки для этого нет.
+    private func toggle(_ key: WritableKeyPath<MostikSettings, Bool>, downloading row: ModelRow?) -> Binding<Bool> {
+        let setting = bind(key)
         return Binding(get: { setting.wrappedValue }, set: { on in
             setting.wrappedValue = on
-            if on, let row = developerTermsRow, !row.installed { model.models.start([row.key]) }
+            if on, let row, !row.installed { model.models.start([row.key]) }
         })
     }
 
-    private var developerTermsHint: String {
-        if model.settings.developerTerms, let row = developerTermsRow, !row.installed {
-            return model.models.scheduled(row.key)
-                ? L("Скачивается модель \(row.label).", "Downloading the \(row.label) model.")
-                : L("Пока не работает: модель \(row.label) не скачана. Скачать её можно ниже.",
-                    "Not working yet: the \(row.label) model isn’t downloaded. You can download it below.")
+    /// Вторая строка подсказки: сколько весит модель и что с ней сейчас.
+    private func modelNote(_ row: ModelRow?) -> String {
+        guard let row else { return "" }
+        let size = ModelCatalog.size(row.size, russian: L10n.isRussian)
+        let state = row.installed ? L("уже скачана", "already downloaded")
+            : model.models.scheduled(row.key) ? L("скачивается", "downloading")
+            : L("скачается, когда включите", "downloads when you turn this on")
+        return "\n" + L("Модель \(row.label), \(size): \(state).", "\(row.label) model, \(size): \(state).")
+    }
+
+    /// Тумблер включён, а модели нет: загрузка или кнопка, если её остановили или она не начиналась.
+    @ViewBuilder private func modelDownload(_ row: ModelRow?, on: Bool) -> some View {
+        // Нужную самой диктовке модель показывает группа «Модели» ниже.
+        if on, let row, !row.installed, !model.models.missing.contains(where: { $0.key == row.key }) {
+            FormRow(title: L("Без модели не работает", "Needs the model to work"),
+                    hint: model.models.progress[row.key].map {
+                        ModelCatalog.size($0.done, russian: L10n.isRussian) + L(" из ", " of ") + ModelCatalog.size($0.total, russian: L10n.isRussian)
+                    } ?? row.label, warning: true) {
+                if model.models.scheduled(row.key) {
+                    Button(L("Остановить", "Pause")) { model.models.cancel() }
+                        .buttonStyle(.mostik(.secondary, compact: true))
+                } else {
+                    Button(L("Скачать", "Download")) { model.models.start([row.key]) }
+                        .buttonStyle(.mostik(.secondary, compact: true))
+                }
+            }
+            if let p = model.models.progress[row.key] { ModelBar(fraction: p.fraction).padding(.bottom, DS.Space.s) }
         }
-        return L("Чаще пишет Docker, README и JSON латиницей. Для тех, кто диктует про разработку.",
-                 "Writes Docker, README and JSON in Latin letters more often. For people who dictate about software.")
+    }
+
+    /// Распознавание ещё запускается или не запустилось. Готово — строки нет.
+    @ViewBuilder private var engineRow: some View {
+        if model.engineStatus != .ready {
+            FormRow(title: L("Распознавание речи", "Speech recognition"), hint: nil) {
+                HStack(spacing: 6) {
+                    StatusDot(color: engine.color, size: 7)
+                    Text(engine.text).font(TType.body).foregroundStyle(Palette.inkSecondary).lineLimit(2)
+                }
+            }
+            FormDivider()
+        }
     }
 
     @ViewBuilder private var accuracyRows: some View {
         if model.hasSpeechRules {
             FormToggle(title: L("Второе распознавание терминов", "Second pass for terms"),
-                       hint: verifyHint,
-                       isOn: bind(\.verify))
+                       hint: L("Вторая модель помечает сомнительные слова. Вставка на полсекунды дольше.",
+                               "A second model marks doubtful words. Pasting takes half a second longer.") + modelNote(verifyModel),
+                       isOn: toggle(\.verify, downloading: verifyModel))
+            modelDownload(verifyModel, on: model.settings.verify)
         } else {
             FormCollapsed(title: L("Второе распознавание терминов", "Second pass for terms"), reason: model.noSpeechRulesReason)
         }
         if model.usedLanguages.contains("ru"), developerTermsRow != nil {
             FormDivider()
             FormToggle(title: L("IT-термины в русской речи", "Tech terms in Russian speech"),
-                       hint: developerTermsHint,
-                       details: L("Русскую диктовку распознаёт GigaAM-Dev, вариант той же модели; скачать нужно 7 МБ. Обычные слова, похожие на названия, она иногда тоже пишет латиницей. Встречи расшифровываются как раньше.",
-                                  "Russian dictation uses GigaAM-Dev, a variant of the same model; the download is 7 MB. It sometimes puts ordinary words that resemble product names in Latin letters. Meetings are transcribed as before."),
-                       isOn: developerTerms)
+                       hint: L("Чаще пишет Docker, README и JSON латиницей. Для тех, кто диктует про разработку.",
+                               "Writes Docker, README and JSON in Latin letters more often. For people who dictate about software.") + modelNote(developerTermsRow),
+                       details: L("Русскую диктовку распознаёт GigaAM-Dev, вариант той же модели. Обычные слова, похожие на названия, она иногда тоже пишет латиницей. Встречи расшифровываются как раньше.",
+                                  "Russian dictation uses GigaAM-Dev, a variant of the same model. It sometimes puts ordinary words that resemble product names in Latin letters. Meetings are transcribed as before."),
+                       isOn: toggle(\.developerTerms, downloading: developerTermsRow))
+            modelDownload(developerTermsRow, on: model.settings.developerTerms)
         }
-        FormDivider()
-        FormToggle(title: L("Учиться на правках", "Learn from edits"),
-                   hint: L("Предложит запомнить слово, которое вы поправили дважды.", "Offers to remember a word you fixed twice."),
-                   details: L("Минуту после вставки Mostik сверяет поле с тем, что вставил. Если вы второй раз поправите слово так же, Mostik предложит запомнить написание. До вашего ответа такие пары слов хранятся на этом Mac, не больше 200. В словарь попадает только то, что вы подтвердили. Поля паролей не читаются.",
-                              "For a minute after inserting, Mostik compares the field with what it inserted. The second time you fix a word the same way, it offers to remember the spelling. Until you answer, these word pairs stay on this Mac, 200 at most. Only what you confirm goes into the glossary. Password fields are never read."),
-                   isOn: bind(\.learnFromEdits))
-        FormDivider()
-        FormToggle(title: L("Держать микрофон наготове", "Keep the microphone ready"),
-                   hint: L("Первое слово не обрежется. Значок микрофона будет гореть всё время.",
-                           "The first word isn’t cut off. The microphone icon stays on."),
-                   details: L("Mostik не начинает запись без клавиши. С Bluetooth-гарнитурой не работает: она портит звук.",
-                              "Mostik never records without the key. Doesn’t work with Bluetooth headsets: they degrade the audio."),
-                   isOn: bind(\.warmMicrophone))
     }
 
     @ViewBuilder private var developerRows: some View {
@@ -679,15 +699,7 @@ struct SettingsTab: View {
             FormDivider()
             projectRows
         }
-        FormDivider()
         PolishExtrasSection(model: model, parts: [.advanced])
-        FormDivider()
-        FormRow(title: L("Движок распознавания", "Recognition engine"), hint: nil) {
-            HStack(spacing: 6) {
-                StatusDot(color: engine.color, size: 7)
-                Text(engine.text).font(TType.body).foregroundStyle(Palette.inkSecondary).lineLimit(1)
-            }
-        }
         // П10 С3: свой Python — только в debug-сборке; в выпуске движок берёт встроенный.
         if EnginePaths.honorsExplicitPython() {
             FormDivider()
@@ -900,7 +912,12 @@ struct SettingsSidebar: View {
     }
 
     @ViewBuilder private var results: some View {
-        let found = SettingsIndex.search(query).filter { model.visibleSettingsPanes.contains($0.pane) }
+        let found = SettingsIndex.search(query).filter {
+            // Вставка по ходу и буфер видны, только когда им есть с чем работать.
+            model.visibleSettingsPanes.contains($0.pane)
+                && ($0.id != "streamInsert" || model.settings.polish.effectiveBackend == .mlx)
+                && ($0.id != "contextClipboard" || model.settings.polish.contextInUse)
+        }
         if found.isEmpty {
             Text(L("Ничего не нашлось.", "Nothing found."))
                 .font(TType.callout).foregroundStyle(Palette.inkSecondary)

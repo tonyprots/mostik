@@ -21,10 +21,15 @@ English text follows each release.
 - Вопросы по встречам живут в одном месте: поле «Спросить или найти…» над списком. Кнопка справа от вкладок убрана, ⌘K работает с любой вкладки.
 
 ### Настройки
-- Новый раздел «Распознавание»: точность, модели, настройки для разработчиков и диагностика. Раньше это было свёрнуто в «Приватность и данные → Дополнительно», теперь всё видно сразу.
+- Новый раздел «Распознавание»: точность, настройки для разработчиков и диагностика. Раньше это было свёрнуто в «Приватность и данные → Дополнительно».
+- У «Второго распознавания терминов» и «IT-терминов» видно, сколько весит модель. Включили настройку, и модель скачается сама. Списка установленных моделей больше нет: модели показываются, только когда чего-то не хватает.
+- Диагностика сжимается до строки «Всё хорошо», а если что-то не так, показывает только проблемы. Полный список открывает «Подробнее».
+- «Учиться на правках» работает всегда, переключателя нет, даже если раньше он был выключен. Слово попадает в словарь только после «Запомнить», поля паролей не читаются.
+- «Держать микрофон наготове» убрано: микрофон открывается, только когда вы начинаете диктовку.
+- «Вставлять по ходу причёсывания» видно, только когда текст правит модель на этом Mac.
 - В «Приватности и данных» у каждой строки «Что уходит с этого Mac» теперь свой переключатель: отправку можно включить и выключить сразу, не переходя в другой раздел. Облако по-прежнему включается только после предупреждения и вашего согласия.
 - «Встречи» идут по порядку: перед встречей, во время, после. Всё на виду, ничего не свёрнуто.
-- Ни одна настройка не исчезла и не поменяла значение.
+- Остальные настройки на месте и значений не поменяли.
 
 ### Словарь и диктовки
 - «Словарь» открывается на «Моих словах». Добавить слово можно в одной строке: как пишется и, если нужно, как слышится. Ниже — правки, которые вы сделали дважды, и ваши слова таблицей. Перенос из Handy, Wispr Flow, CSV-файла и буфера собран в кнопку «Перенести из…».
@@ -48,10 +53,15 @@ English:
 - The Meetings tab is calmer. There is one “Record meeting” button at the top; “In-person meeting”, where your Mac works as a recorder, and “Transcribe a recording” are in the list at its arrow. Terms for the next meeting are gone: words from your glossary are used anyway. Meetings are grouped by day. The next meeting takes two lines, and a click opens its agenda and your prep note. A transcript that failed can be retried right from the list.
 - A meeting being recorded has its own page: a large timer, Pause and Finish, with a note field below that takes one line and grows as you type. Return saves the note at the second you started typing it. The page also says what happens to the audio and slides, and the live transcript runs right below the note. On Macs with 8 GB of memory it is still off; you can turn it on here, and the draft starts from that point.
 - Questions about meetings live in one place: the “Ask or find…” field above the list. The button next to the tabs is gone; ⌘K works from any tab.
-- There is a new Recognition section: accuracy, models, developer settings and diagnostics. These used to be folded away in Privacy & Data → Advanced; now everything is visible at once.
+- There is a new Recognition section: accuracy, developer settings and diagnostics. These used to be folded away in Privacy & Data → Advanced.
+- “Second pass for terms” and “Tech terms in Russian speech” show how much their model weighs, and turning one on downloads it. The list of installed models is gone: models appear only when something is missing.
+- Diagnostics shrink to a single “All good” line, or list only the problems. Details opens the full list.
+- Learning from edits is always on, with no switch, even if you had turned it off. A word goes into the glossary only after you press Remember, and password fields are never read.
+- “Keep the microphone ready” is gone: the microphone opens only when you start dictating.
+- “Insert while polishing” appears only when the on-device model polishes your text.
 - In Privacy & Data, the rows under “What leaves this Mac” now have their own switches, so you can turn sending on or off right there instead of going to another section. The cloud still turns on only after a warning and your consent.
 - Meetings settings now follow the order of a meeting: before, during and after. Nothing is folded away.
-- No setting was removed, and none changed its value.
+- All other settings are still there and kept their values.
 - The Glossary opens on My words. Adding a word takes one line: how it is spelled and, if needed, how it is heard. Below are the corrections you made twice and your words as a table. Importing from Handy, Wispr Flow, a CSV file or the clipboard is under “Import from…”.
 - On the left are My words, All words and “Where else to look for words”: the project, folders and calendar.
 - The list of dictations shows which text didn’t reach the field, with a “not inserted” tag.

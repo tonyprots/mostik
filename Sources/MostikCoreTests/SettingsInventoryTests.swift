@@ -123,8 +123,6 @@ enum SettingsInventory {
         e("Запись экрана", "privacy", "permissions.screenCapture"),
         // Распознавание: точность, модели, для разработчиков, диагностика
         e("Перепроверка", "recognition", "\\.verify"),
-        e("Микрофон наготове", "recognition", "\\.warmMicrophone"),
-        e("Учиться на правках", "recognition", "\\.learnFromEdits"),
         e("Термины из кода", "recognition", "\\.codeTerms"),
         e("Проект сам", "recognition", "\\.autoProject"),
         e("Папка проекта", "recognition", "onChooseProject"),
@@ -161,6 +159,9 @@ enum SettingsInventory {
         ("Лимит слов под вопросом", "doubtLimit"),
         // проверка обновлений всегда включена — ни вопроса при первом запуске, ни переключателя.
         ("Проверять обновления", "updateChecks"),
+        // обучение на правках работает всегда; микрофон открывается только по клавише.
+        ("Учиться на правках", "learnFromEdits"),
+        ("Микрофон наготове", "warmMicrophone"),
     ]
 
     /// Кусок SettingsTab.swift от `// MARK: pane <раздел>` до следующего такого же.

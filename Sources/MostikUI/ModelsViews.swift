@@ -18,38 +18,30 @@ struct ModelBar: View {
     }
 }
 
-/// Группа «Модели» в Настройках (П8, пункт 5): строка на модель, размер, статус, ход загрузки.
+/// Группа «Модели» в Настройках (П8, пункт 5): только то, чего не хватает или что качается.
+/// Установленных нет: ни поставить, ни удалить их здесь нельзя. Модели по желанию (IT-термины, причёсывание,
+/// второе распознавание) скачиваются у своих настроек.
 struct ModelsSection: View {
     @ObservedObject var models: ModelsModel
-    /// Языки, на которых человек диктует: модель только для чужого языка в списке не нужна.
-    var languages: [String]
 
-    /// Русская модель — тем, кто диктует по-русски, Parakeet — на его языках и по-английски (перепроверка). Уже скачанная видна всегда.
     private var rows: [ModelRow] {
-        models.rows.filter { row in
-            switch row.purpose {
-            case "ru": return row.installed || languages.contains("ru")
-            case "ru-dev": return row.installed || languages.contains("ru")
-            case "eu": return row.installed || languages.contains { $0 == "en" || row.neededFor(language: $0) }
-            default: return true
-            }
-        }
+        let needed = Set(models.missing.map(\.key))
+        return models.rows.filter { !$0.installed && (needed.contains($0.key) || $0.purpose == "diarization") }
     }
 
     var body: some View {
-        FormGroup(title: L("Модели", "Models"), accessory: AnyView(actions)) {
-            if !models.known {
-                FormNote(text: L("Движок ещё не ответил.", "The engine hasn’t answered yet."))
-            }
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                if index > 0 { FormDivider() }
-                line(row)
-            }
-            if let error = models.error {
-                FormDivider()
-                Text(error).font(TType.callout).foregroundStyle(Palette.record)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, DS.Space.s)
+        if !rows.isEmpty || models.error != nil {
+            FormGroup(title: L("Модели", "Models"), accessory: AnyView(actions)) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    if index > 0 { FormDivider() }
+                    line(row)
+                }
+                if let error = models.error {
+                    if !rows.isEmpty { FormDivider() }
+                    Text(error).font(TType.callout).foregroundStyle(Palette.record)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, DS.Space.s)
+                }
             }
         }
     }
@@ -73,19 +65,14 @@ struct ModelsSection: View {
                     hint: purpose(row) + " · " + ModelCatalog.size(row.size, russian: L10n.isRussian)) {
                 status(row)
             }
-            if let p = models.progress[row.key], !row.installed {
+            if let p = models.progress[row.key] {
                 ModelBar(fraction: p.fraction).padding(.bottom, DS.Space.s)
             }
         }
     }
 
     @ViewBuilder private func status(_ row: ModelRow) -> some View {
-        if row.installed {
-            HStack(spacing: 6) {
-                StatusDot(color: Palette.accent)
-                Text(L("Установлена", "Installed")).font(TType.body).foregroundStyle(Palette.inkSecondary)
-            }
-        } else if let p = models.progress[row.key] {
+        if let p = models.progress[row.key] {
             Text(ModelCatalog.size(p.done, russian: L10n.isRussian) + L(" из ", " of ")
                  + ModelCatalog.size(p.total, russian: L10n.isRussian))
                 .font(TType.body.monospacedDigit()).foregroundStyle(Palette.inkSecondary)
@@ -110,12 +97,8 @@ struct ModelsSection: View {
         switch row.purpose {
         case "vad": return L("Отличает речь от тишины, нужна всегда", "Tells speech from silence, always needed")
         case "ru": return L("Русская диктовка", "Russian dictation")
-        case "ru-dev": return L("IT-термины в русской диктовке. Скачивается отдельно", "Tech terms in Russian dictation. Separate download")
         case "en": return L("Диктовка на английском и многих других языках, выбор между двумя языками", "Dictation in English and many other languages, telling two languages apart")
-        case "eu": return languages.contains { row.neededFor(language: $0) }
-            ? L("Диктовка на немецком, французском, испанском и ещё семи языках", "Dictation in German, French, Spanish and seven more languages")
-            : L("Перепроверка английской диктовки. Скачивается отдельно", "Second pass for English dictation. Separate download")
-        case "llm": return L("Локальная правка текста и сводки встреч. Скачивается отдельно", "On-device text editing and meeting summaries. Separate download")
+        case "eu": return L("Диктовка на немецком, французском, испанском и ещё семи языках", "Dictation in German, French, Spanish and seven more languages")
         case "diarization": return L("Разделение встречи по голосам", "Splits a meeting by speaker")
         default: return row.required ? L("Обязательная", "Required") : L("По желанию", "Optional")
         }

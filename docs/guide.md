@@ -14,7 +14,7 @@ For a short introduction and installation, see the [README](../README.md). This 
 
 - **Recognised while you talk.** Mostik transcribes your speech in short windows as you go. After you release the
   key, it finishes the text, rechecking it if you downloaded a second model and polishing it if you turned that on, and pastes it.
-- **An optional second model.** It is a separate download in Settings → Recognition → Models. In its own process (Whisper Turbo for Russian, Parakeet
+- **An optional second model.** Settings → Recognition → “Second pass for terms” shows its size and downloads it when you turn it on. In its own process (Whisper Turbo for Russian, Parakeet
   TDT v3 for English) it rechecks what the main model heard. Where the two disagree, the word is marked in the history: **Remember** fixes it and adds it to your
   glossary, **Dismiss** stops Mostik from suggesting that pair again.
 - **Speech rules.** Say "new paragraph", "new line" or "scratch that", and Mostik breaks the line or removes the
@@ -42,7 +42,7 @@ field. ⌃⌘Z undoes the last paste, ⌃⌘R swaps in the raw transcript. Nothi
   in the code.
 - **It learns from your edits.** For a minute after pasting, Mostik compares the field with what it typed (password
   fields are never read). Correct a word the same way a second time, and it offers to remember it. Only what you confirm
-  goes into the glossary, and learning can be turned off.
+  goes into the glossary.
 - **Import** your words from Handy, Wispr Flow, a CSV file or the clipboard, with a preview of what is new: press “Import from…” in My words.
 
 <img src="images/en/hud-learn-suggestion.png" width="480" alt="Mostik suggestion card: You corrected this twice, cloud code to Claude Code, with No and Remember buttons">

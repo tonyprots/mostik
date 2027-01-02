@@ -14,14 +14,9 @@ public struct MostikSettings: Codable, Equatable, Sendable {
     public var autoLanguage: Bool = false
     /// Свой список для автоопределения; nil — языки Mac (`Locale.preferredLanguages`).
     public var autoLanguages: [String]? = nil
-    /// Обучение на правках (L1): 60 с после вставки поле перечитывается (только чтение),
-    /// повторённая правка предлагается в словарь — запоминается только после «Запомнить».
-    public var learnFromEdits: Bool = true
     /// "rightOption" | "rightCommand" | "fn"
     public var holdKey: String = "rightOption"
     public var toggleShortcutEnabled: Bool = true
-    /// Выключен по умолчанию: открытый микрофон держит оранжевый индикатор macOS.
-    public var warmMicrophone: Bool = false
     /// Микрофон для записи Mostik по UID устройства (R3b, `MicChoice`); пусто — «Как в системе».
     /// Вход по умолчанию в macOS Mostik не меняет.
     public var micDeviceUID: String = ""
@@ -169,10 +164,8 @@ public struct MostikSettings: Codable, Equatable, Sendable {
         language = (try? c.decodeIfPresent(String.self, forKey: .language)) ?? d.language
         autoLanguage = (try? c.decodeIfPresent(Bool.self, forKey: .autoLanguage)) ?? d.autoLanguage
         autoLanguages = (try? c.decodeIfPresent([String].self, forKey: .autoLanguages)) ?? d.autoLanguages
-        learnFromEdits = (try? c.decodeIfPresent(Bool.self, forKey: .learnFromEdits)) ?? d.learnFromEdits
         holdKey = (try? c.decodeIfPresent(String.self, forKey: .holdKey)) ?? d.holdKey
         toggleShortcutEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .toggleShortcutEnabled)) ?? d.toggleShortcutEnabled
-        warmMicrophone = (try? c.decodeIfPresent(Bool.self, forKey: .warmMicrophone)) ?? d.warmMicrophone
         micDeviceUID = (try? c.decodeIfPresent(String.self, forKey: .micDeviceUID)) ?? d.micDeviceUID
         micDeviceName = (try? c.decodeIfPresent(String.self, forKey: .micDeviceName)) ?? d.micDeviceName
         myName = (try? c.decodeIfPresent(String.self, forKey: .myName)) ?? d.myName

@@ -92,16 +92,13 @@ struct SettingsIndex {
             // Распознавание
             Item(id: "verify", pane: .recognition, title: L("Второе распознавание терминов", "Second pass for terms"), keywords: "verify double-check перепроверка проверка второй движок"),
             Item(id: "developerTerms", pane: .recognition, title: L("IT-термины в русской речи", "Tech terms in Russian speech"), keywords: "gigaam dev docker developer разработчик термины латиница программист"),
-            Item(id: "warmMicrophone", pane: .recognition, title: L("Держать микрофон наготове", "Keep the microphone ready"), keywords: "microphone микрофон тёплый"),
-            Item(id: "learnFromEdits", pane: .recognition, title: L("Учиться на правках", "Learn from edits"), keywords: "learn правки словарь"),
             Item(id: "codeTerms", pane: .recognition, title: L("Термины из кода", "Terms from code"), keywords: "code developer разработчик код репозиторий repository проект project", reveal: dev),
             Item(id: "autoProject", pane: .recognition, title: L("Определять проект сам", "Detect the project"), keywords: "project git проект", reveal: dev),
             Item(id: "projectPath", pane: .recognition, title: L("Папка проекта", "Project folder"), keywords: "folder папка словарь glossary", reveal: dev),
             Item(id: "contextClipboard", pane: .recognition, title: L("Буфер обмена как подсказка модели", "Clipboard as a hint for the model"), keywords: "clipboard буфер", reveal: dev),
             Item(id: "streamInsert", pane: .recognition, title: L("Вставлять по ходу причёсывания", "Insert while polishing"), keywords: "stream потоковая", reveal: dev),
-            Item(id: "engine", pane: .recognition, title: L("Движок распознавания", "Recognition engine"), keywords: "engine python движок", reveal: dev),
             Item(id: "models", pane: .recognition, title: L("Модели", "Models"), keywords: "models download скачать модель parakeet whisper gemma", reveal: SettingsRoute.models),
-            Item(id: "doctor", pane: .recognition, title: L("Диагностика", "Diagnostics"), keywords: "doctor diagnostics логи logs проверка", reveal: SettingsRoute.doctor),
+            Item(id: "doctor", pane: .recognition, title: L("Диагностика", "Diagnostics"), keywords: "engine python движок doctor diagnostics логи logs проверка", reveal: SettingsRoute.doctor),
         ]
     }
 
