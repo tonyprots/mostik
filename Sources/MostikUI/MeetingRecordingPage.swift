@@ -202,12 +202,11 @@ struct RecordingNoteField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.xs) {
             VStack(alignment: .leading, spacing: DS.Space.xxs) {
-                // Поле стоит в одном и том же месте дерева в обоих видах: иначе с первой буквой пропал бы фокус.
-                HStack(spacing: DS.Space.s) {
-                    field.frame(maxWidth: .infinity, alignment: .leading)
-                    if !hasText { anchor }
-                }
-                .frame(minHeight: DS.hit)
+                // Поле всегда одно и той же ширины, подсказка лежит поверх пустого: иначе с первой буквой пропал бы
+                // фокус, а длинный текст переносился бы по прежней, узкой ширине.
+                field
+                    .frame(maxWidth: .infinity, minHeight: DS.hit, alignment: .leading)
+                    .overlay(alignment: .trailing) { if !hasText { anchor } }
                 if hasText {
                     HStack(spacing: DS.Space.s) {
                         Spacer(minLength: 0)
