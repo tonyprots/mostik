@@ -120,6 +120,13 @@ final class SpeakersController {
         speakers.onConfirm = { [weak self] meeting, label in
             self?.edit(meeting, { try await $0.speakerConfirm(folder: $1, label: label) }, done: Self.remembered)
         }
+        speakers.onRememberVoice = { [weak self] meeting, label, name in
+            self?.edit(meeting, { try await $0.speakerRename(folder: $1, label: label, name: name) }, done: { reply in
+                Self.remembered(reply) ?? (L10n.isRussian
+                    ? "Голос не запомнен: отпечаток с этой встречи уже стёрт или память на голоса выключена."
+                    : "Voice not remembered: this meeting’s voiceprint is already erased, or voice memory is off.")
+            })
+        }
         speakers.onReject = { [weak self] meeting, label in
             self?.edit(meeting, { try await $0.speakerReject(folder: $1, label: label) })
         }

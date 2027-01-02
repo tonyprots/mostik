@@ -9,20 +9,23 @@
   по метке принято решение («Это он», «Не он», имя), файл — когда решать нечего или
   через `PENDING_DAYS` дней. «Забыть» человека убирает и похожие на него кластеры (П10 С8).
 
-Как совпадение становится подсказкой (пороги heed, MIT):
+Как совпадение становится подсказкой:
 
 - у говорящего на встрече не меньше `MIN_SPEECH_SECONDS` речи;
-- косинус с лучшим человеком ≥ `MATCH_THRESHOLD`; оценка человека — лучший из его образцов;
-- лучший опережает второго человека не меньше чем на `MATCH_MARGIN`.
+- похожесть на лучшего человека не ниже порога модели (`Limits`); человек оценивается по лучшему образцу;
+- лучший опережает второго не меньше чем на `MATCH_MARGIN`.
+
+Имя, которое назвал другой источник (окно звонка, календарь), голос подтверждает или отклоняет: `clues`
+отдаёт подсказки в `name_evidence`, имя выбирает он.
 
 Подсказка не подставляется молча: имя появляется в расшифровке только после
 «Это он» или когда человек сам назвал говорящего. Тогда вектор встречи
 добавляется к образцам этого человека (переименование в существующее имя —
 слияние). Дорожка микрофона («Я») не участвует никогда.
 
-Модель голоса — интерфейс `VoiceEmbedder`. Боевая реализация — `FluidAudioEmbedder`:
-та же модель WeSpeaker из pyannote community-1 (CoreML, 256 чисел), которой
-transcriber уже делит говорящих; лежит локально, ничего не скачивается.
+Отпечаток считает ReDimNet2 (`voice_print`). Пока её нет — `VoiceEmbedder`, боевая реализация
+`FluidAudioEmbedder`: WeSpeaker из pyannote community-1 (CoreML, 256 чисел), которой transcriber делит
+говорящих. Образцы разных моделей не сравниваются.
 Для тестов — детерминированная `StubEmbedder`.
 """
 
@@ -38,16 +41,47 @@ import subprocess
 import tempfile
 import threading
 import uuid
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Protocol
+from typing import TYPE_CHECKING, Any, Iterable, Protocol
 
 from .paths import mostik_home
+
+if TYPE_CHECKING:
+    from .name_evidence import NameEvidence
 
 SCHEMA = "mostik.voices"
 VERSION = 1
 MIN_SPEECH_SECONDS = 4.0
-MATCH_THRESHOLD = 0.62
 MATCH_MARGIN = 0.08
+
+
+@dataclass(frozen=True)
+class Limits:
+    """Пороги похожести одной модели голоса. Замер — docs/voice-memory.md, «Насколько это точно»."""
+    match: float  # похож: предложить имя
+    invited: float  # то же, когда этот человек есть среди приглашённых
+    agree: float  # голос подтверждает имя, которое назвал другой источник
+    deny: float  # голос точно другой
+    confidence: tuple[tuple[float, float], ...]  # похожесть → вероятность, что узнан верно
+
+
+FLUID_LIMITS = Limits(match=0.62, invited=0.55, agree=0.45, deny=0.2, confidence=((0.7, 0.95), (0.62, 0.9), (0.0, 0.7)))
+PRINT_LIMITS = Limits(match=0.66, invited=0.6, agree=0.5, deny=0.25, confidence=((0.7, 0.95), (0.66, 0.9), (0.0, 0.7)))
+
+
+def limits_for(model: str) -> Limits:
+    from .voice_print import MODEL_ID
+
+    return PRINT_LIMITS if model == MODEL_ID else FLUID_LIMITS
+
+
+AGREE_CONFIDENCE = 0.7
+DENY_SECONDS = 10.0
+DENY_SAMPLES = 2
+DENY_CONFIDENCE = 0.9
+DENY_CONFIDENCE_ONE = 0.7
+SOURCE = "voice"
 MAX_SAMPLES = 10
 PENDING_DAYS = 30  # П10 С8: нерешённые отпечатки третьих лиц не живут дольше месяца
 ME = "Я"
@@ -56,6 +90,7 @@ SEPARATOR = " + "
 MAIN_THRESHOLD = 0.7
 
 Spans = dict[str, list[tuple[float, float]]]
+Voice = dict[str, list[float]]  # {модель: вектор}
 
 # Р2 Н7: «эпоха» памяти. Стирание и выключение памяти её меняют; встреча запоминает эпоху на старте
 # и после смены отпечатков не пишет — ни в `pending/`, ни подсказками в `transcript.json`.
@@ -103,6 +138,18 @@ def cosine(left: list[float], right: list[float]) -> float:
     dot = sum(a * b for a, b in zip(left, right))
     norm = math.sqrt(sum(a * a for a in left) * sum(b * b for b in right))
     return dot / norm if norm > 0 else 0.0
+
+
+def person_score(person: dict[str, Any], voice: Voice) -> tuple[float, int, Limits]:
+    """Похожесть голоса на человека — лучший косинус среди образцов одной модели, сколько их и пороги модели.
+
+    `voice` — `{модель: вектор}`, главная модель первая: к прежней обращаемся, только если образцов главной нет.
+    """
+    for model, vector in voice.items():
+        samples = [s["vector"] for s in person.get("samples") or [] if s.get("model") == model and s.get("vector")]
+        if samples:
+            return max(cosine(vector, sample) for sample in samples), len(samples), limits_for(model)
+    return 0.0, 0, limits_for("")
 
 
 # --------------------------------------------------------------------------
@@ -357,21 +404,45 @@ class VoiceStore:
         key = clean_name(name).casefold()
         return next((p for p in self._load()["people"] if p["name"].casefold() == key), None)
 
-    def match(self, vector: list[float], model: str) -> dict[str, Any] | None:
-        """Лучший человек по косинусу, если прошёл пороги heed; иначе None."""
+    def known(self, name: str) -> dict[str, Any] | None:
+        """Человек из памяти по имени из звонка или календаря: то же имя или его полная форма, если она одна."""
+        from .speaker_timeline import same_person
+
+        exact = self.find(name)
+        if exact:
+            return exact
+        similar = [p for p in self._load()["people"] if same_person(clean_name(name), p["name"])]
+        return similar[0] if len(similar) == 1 else None
+
+    def only_old(self, model: str) -> bool:
+        """Есть люди, у которых нет ни одного образца модели `model`."""
+        return any(all(s.get("model") != model for s in p.get("samples") or []) for p in self._load()["people"])
+
+    def match(self, voice: Voice, *, attendees: Iterable[str] = ()) -> dict[str, Any] | None:
+        """Самый похожий человек, если прошёл порог и опережает второго; иначе None.
+
+        `attendees` — приглашённые: человеку из списка хватает порога ниже.
+        """
+        from .speaker_timeline import same_person
+
         scored = []
         for person in self._load()["people"]:
-            samples = [s["vector"] for s in person.get("samples") or [] if s.get("model") == model]
+            score, samples, limits = person_score(person, voice)
             if samples:
-                scored.append((max(cosine(vector, sample) for sample in samples), person))
+                scored.append((score - limits.match, score, limits, person))
         if not scored:
             return None
-        scored.sort(key=lambda item: -item[0])
-        best, person = scored[0]
-        second = scored[1][0] if len(scored) > 1 else 0.0
-        if best < MATCH_THRESHOLD or best - second < MATCH_MARGIN:
+        scored.sort(key=lambda item: -item[0])  # запас над порогом сравним и у разных моделей
+        over, best, limits, person = scored[0]
+        invited = [name for name in attendees if clean_name(name)]
+        expected = any(same_person(name, person["name"]) for name in invited)
+        if best < (limits.invited if expected else limits.match):
             return None
-        return {"person_id": person["id"], "name": person["name"], "score": round(best, 3), "second": round(second, 3)}
+        if len(scored) > 1 and over - scored[1][0] < MATCH_MARGIN:
+            return None
+        return {"person_id": person["id"], "name": person["name"], "score": round(best, 3),
+                "second": round(scored[1][1], 3) if len(scored) > 1 else 0.0,
+                "confidence": next((value for bound, value in limits.confidence if best >= bound), 0.0)}
 
     def add_sample(self, name: str, vector: list[float], *, model: str, seconds: float, meeting: str) -> dict[str, Any]:
         """Образец к человеку с этим именем (слияние) или новый человек. Старше `MAX_SAMPLES` — вытесняются."""
@@ -456,7 +527,7 @@ class VoiceStore:
             clusters = pending.get("clusters") or {}
             kept = {label: cluster for label, cluster in clusters.items()
                     if not any(s.get("model") == model
-                               and cosine(cluster.get("vector") or [], s["vector"]) >= MATCH_THRESHOLD
+                               and cosine(cluster.get("vector") or [], s["vector"]) >= limits_for(str(model)).invited
                                for s in samples)}
             if len(kept) != len(clusters):
                 self._write_pending(path, pending, kept)
@@ -577,6 +648,170 @@ def speech_spans(turns: list[dict[str, Any]]) -> Spans:
     return spans
 
 
+@dataclass
+class Heard:
+    """Голоса одной встречи, ещё никуда не записанные: `listen` считает, `clues` сравнивает, `keep` пишет."""
+    meeting: str
+    model: str
+    clusters: dict[str, dict[str, Any]] = field(default_factory=dict)  # {метка: {vector, seconds}}
+    short: list[str] = field(default_factory=list)
+    available: bool = True
+    detail: str = ""
+    # Векторы прежней модели — только чтобы узнать тех, кого запомнили до новой; на диск не идут.
+    old_model: str = ""
+    old: dict[str, list[float]] = field(default_factory=dict)
+    suggestions: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    def voice(self, label: str) -> Voice:
+        vectors = {self.model: self.clusters[label]["vector"]}
+        if label in self.old:
+            vectors[self.old_model] = self.old[label]
+        return vectors
+
+
+def listen(
+    meeting: str,
+    audio: Path | None,
+    turns: list[dict[str, Any]],
+    *,
+    embedder: VoiceEmbedder | None = None,
+    store: VoiceStore | None = None,
+    since: int | None = None,
+) -> Heard:
+    """Отпечаток каждой метки встречи. На диск ничего не пишет: встречу ещё могут отменить.
+
+    Считает ReDimNet2 (`voice_print`); нет её или дорожку она не прочла — `embedder`, векторы FluidAudio.
+    """
+    from . import crash_report, voice_print
+
+    embedder = embedder or default_embedder()
+    if not current(since):
+        raise VoiceMemoryRevoked(meeting)
+    spans = speech_spans(turns)
+    seconds = {label: sum(end - start for start, end in items) for label, items in spans.items()}
+    long_enough = {label: items for label, items in spans.items() if seconds[label] >= MIN_SPEECH_SECONDS}
+    heard = Heard(meeting, embedder.model_id, short=sorted(label for label in spans if label not in long_enough))
+    vectors: dict[str, list[float]] = {}
+    model = voice_print.model_path() if long_enough and audio is not None else None
+    if model:
+        try:
+            vectors = voice_print.embed(model, Path(audio), long_enough)
+        except Exception as error:  # noqa: BLE001 — есть запасной способ
+            crash_report.stderr_line(f"meeting: voice print failed — {type(error).__name__}")
+    if vectors:
+        heard.model = voice_print.MODEL_ID
+        if (store or VoiceStore()).only_old(voice_print.MODEL_ID) and embedder.available()[0]:
+            heard.old_model, heard.old = embedder.model_id, embedder.embed(Path(audio), long_enough)
+    else:
+        ok, detail = embedder.available()
+        if not ok:
+            heard.available, heard.detail = False, detail
+            return heard
+        if long_enough and audio is not None:
+            vectors = embedder.embed(Path(audio), long_enough)
+    heard.clusters = {label: {"vector": vector, "seconds": seconds[label]} for label, vector in vectors.items()}
+    return heard
+
+
+def suggest(heard: Heard, store: VoiceStore, *, attendees: Iterable[str] = ()) -> dict[str, dict[str, Any]]:
+    """`{метка: похожий человек}`. Один человек — одна метка: оставляем самое сильное совпадение."""
+    invited = list(attendees)
+    found: dict[str, dict[str, Any]] = {}
+    for label in heard.clusters:
+        match = store.match(heard.voice(label), attendees=invited)
+        if not match:
+            continue
+        rival = next((key for key, value in found.items() if value["person_id"] == match["person_id"]), None)
+        if rival and found[rival]["score"] >= match["score"]:
+            continue
+        if rival:
+            del found[rival]
+        found[label] = {"label": label, **match}
+    return found
+
+
+def clues(heard: Heard, others: Iterable[NameEvidence], store: VoiceStore | None = None, *,
+          attendees: Iterable[str] = ()) -> list[NameEvidence]:
+    """Подсказки голоса для `name_evidence.decide`.
+
+    1. На кого из знакомых похожа метка (`suggest`; запоминается в `heard.suggestions`).
+    2. Сверка чужих подсказок `others`: источник назвал метку именем знакомого — голос подтверждает
+       или отказывает. Отказ пишется только про уже названные имена: список всех, кого помнит
+       Mostik, в папку встречи не попадает.
+    """
+    from . import name_evidence
+
+    store = store or VoiceStore()
+    heard.suggestions = suggest(heard, store, attendees=attendees)
+    result = [name_evidence.evidence(label, item["name"], SOURCE, item["confidence"], "голос похож")
+              for label, item in sorted(heard.suggestions.items())]
+    checked: set[tuple[str, str]] = {(label, item["person_id"]) for label, item in heard.suggestions.items()}
+    for other in others:
+        cluster = heard.clusters.get(other.label)
+        person = store.known(other.name) if cluster and not other.denies else None
+        if person is None or (other.label, person["id"]) in checked:
+            continue
+        checked.add((other.label, person["id"]))
+        score, samples, limits = person_score(person, heard.voice(other.label))
+        if not samples:
+            continue
+        if score >= limits.agree:
+            result.append(name_evidence.evidence(other.label, person["name"], SOURCE, AGREE_CONFIDENCE, "голос тот же"))
+        elif score < limits.deny and cluster["seconds"] >= DENY_SECONDS:
+            # Один образец мог достаться не тому человеку: он снимает догадку, но не увиденное в звонке.
+            sure = DENY_CONFIDENCE if samples >= DENY_SAMPLES else DENY_CONFIDENCE_ONE
+            result.append(name_evidence.evidence(other.label, person["name"], SOURCE, sure, "голос другой", denies=True))
+    return result
+
+
+def keep(heard: Heard, store: VoiceStore | None = None, *, named: dict[str, NameEvidence] | None = None,
+         since: int | None = None) -> dict[str, Any]:
+    """Записать векторы встречи в `pending/` и вернуть блок `voices` для расшифровки (без векторов).
+
+    `named` — решение `name_evidence.decide`: про метку, у которой уже есть это имя, не спрашиваем.
+    Образцов людям здесь не добавляем: отпечаток появляется, только когда говорящего назвал пользователь.
+    """
+    from . import name_evidence
+
+    store = store or VoiceStore()
+    block: dict[str, Any] = {"enabled": True, "model": heard.model, "suggestions": [], "pending": [], "short": heard.short}
+    if not heard.available:
+        return {**block, "available": False, "detail": heard.detail}
+    with LOCK:  # стирание приходит либо до записи (откажемся), либо после (сотрёт)
+        if not current(since):
+            raise VoiceMemoryRevoked(heard.meeting)
+        if heard.clusters:
+            store.save_pending(heard.meeting, heard.model, heard.clusters, since=since)
+    try:
+        store.prune_pending()
+    except OSError:
+        pass
+    block["pending"] = sorted(heard.clusters)
+    # Метка уже носит это имя — спрашивать не о чем; носит другое — подсказка покажет расхождение.
+    block["suggestions"] = [item for label, item in sorted(heard.suggestions.items())
+                            if not (named and label in named and clean_name(named[label].name).casefold()
+                                    == item["name"].casefold())]
+    block["offer"] = _offer(heard, store, named or {}, {item["label"] for item in block["suggestions"]})
+    return block
+
+
+def _offer(heard: Heard, store: VoiceStore, named: dict[str, NameEvidence], doubted: set[str]) -> list[str]:
+    """Метки, у которых в окне встречи будет «Запомнить голос»: имя поставил Mostik, а голос этого
+    человека памяти ещё не знаком. Голос похож на другого (`doubted`) — не предлагаем.
+    """
+    offer = []
+    for label, chosen in sorted(named.items()):
+        if label not in heard.clusters or label in doubted:
+            continue
+        person = store.known(chosen.name)
+        if person is not None:
+            score, samples, limits = person_score(person, heard.voice(label))
+            if samples and score >= limits.agree:
+                continue
+        offer.append(label)
+    return offer
+
+
 def remember_meeting(
     meeting: str,
     audio: Path | None,
@@ -586,50 +821,15 @@ def remember_meeting(
     store: VoiceStore | None = None,
     since: int | None = None,
 ) -> dict[str, Any]:
-    """Векторы говорящих встречи → `pending/` и подсказки «похоже на X». В расшифровку — без векторов.
+    """Всё сразу, без других источников имён: векторы → `pending/` и подсказки «похоже на X».
 
     `since` — эпоха памяти на старте встречи: если память за это время стёрли или выключили,
     `VoiceMemoryRevoked` (Р2 Н7).
     """
-    embedder = embedder or default_embedder()
     store = store or VoiceStore()
-    if not current(since):
-        raise VoiceMemoryRevoked(meeting)
-    ok, detail = embedder.available()
-    block: dict[str, Any] = {"enabled": True, "model": embedder.model_id, "suggestions": [], "pending": [], "short": []}
-    if not ok:
-        return {**block, "available": False, "detail": detail}
-    spans = speech_spans(turns)
-    seconds = {label: sum(end - start for start, end in items) for label, items in spans.items()}
-    long_enough = {label: items for label, items in spans.items() if seconds[label] >= MIN_SPEECH_SECONDS}
-    block["short"] = sorted(label for label in spans if label not in long_enough)
-    if not long_enough or audio is None:
-        return block
-    vectors = embedder.embed(Path(audio), long_enough)
-    clusters = {label: {"vector": vector, "seconds": seconds[label]} for label, vector in vectors.items()}
-    if clusters:
-        store.save_pending(meeting, embedder.model_id, clusters, since=since)
-    elif not current(since):
-        raise VoiceMemoryRevoked(meeting)
-    try:
-        store.prune_pending()
-    except OSError:
-        pass
-    block["pending"] = sorted(clusters)
-    suggestions: dict[str, dict[str, Any]] = {}
-    for label, cluster in clusters.items():
-        found = store.match(cluster["vector"], embedder.model_id)
-        if not found:
-            continue
-        # Один человек — одна метка: оставляем самое сильное совпадение.
-        rival = next((key for key, value in suggestions.items() if value["person_id"] == found["person_id"]), None)
-        if rival and suggestions[rival]["score"] >= found["score"]:
-            continue
-        if rival:
-            del suggestions[rival]
-        suggestions[label] = {"label": label, **found}
-    block["suggestions"] = [suggestions[label] for label in sorted(suggestions)]
-    return block
+    heard = listen(meeting, audio, turns, embedder=embedder, store=store, since=since)
+    clues(heard, (), store)
+    return keep(heard, store, since=since)
 
 
 def wipe(meetings_root: Path, store: VoiceStore | None = None) -> tuple[int, int]:
@@ -640,31 +840,64 @@ def wipe(meetings_root: Path, store: VoiceStore | None = None) -> tuple[int, int
         return forgotten, drop_person_suggestions(meetings_root, None)
 
 
-def drop_person_suggestions(meetings_root: Path, person_id: str | None = None) -> int:
-    """Убрать подсказки забытого человека (или всех) из `transcript.json` встреч и снимков для «Отменить правку».
-
-    Возвращает, сколько встреч почищено; снимки (`history/speakers-*.json`) не считаются.
-    """
-    changed = 0
+def _speaker_documents(meetings_root: Path) -> Iterable[tuple[Path, dict[str, Any]]]:
+    """Расшифровки встреч и снимки для «Отменить правку»."""
     if not meetings_root.is_dir():
-        return 0
+        return
     for path in [*meetings_root.glob("*/transcript.json"), *meetings_root.glob("*/history/speakers-*.json")]:
         try:
             document = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
-        voices = document.get("voices") if isinstance(document, dict) else None
-        if not isinstance(voices, dict) or not voices.get("suggestions"):
+        if isinstance(document, dict):
+            yield path, document
+
+
+def drop_person_suggestions(meetings_root: Path, person_id: str | None = None, name: str = "") -> int:
+    """Убрать подсказки забытого человека (`person_id` и его `name`) или всех из `transcript.json` встреч и снимков для «Отменить правку».
+
+    Возвращает, сколько встреч почищено; снимки (`history/speakers-*.json`) не считаются.
+    """
+    changed = 0
+    forgotten = clean_name(name).casefold()
+    for path, document in _speaker_documents(meetings_root):
+        voices = document.get("voices") if isinstance(document.get("voices"), dict) else {}
+        suggestions = voices.get("suggestions") or []
+        kept = [s for s in suggestions if person_id is not None and s.get("person_id") != person_id]
+        # Сверка голоса с именами из других источников — тоже след памяти.
+        evidence = document.get("speaker_evidence") or []
+        clean = [item for item in evidence if item.get("source") != SOURCE
+                 or (person_id is not None and clean_name(item.get("name")).casefold() != forgotten)]
+        offered = person_id is None and bool(voices.get("offer"))
+        if len(kept) == len(suggestions) and len(clean) == len(evidence) and not offered:
             continue
-        kept = [s for s in voices["suggestions"] if person_id is not None and s.get("person_id") != person_id]
-        if len(kept) == len(voices["suggestions"]):
-            continue
-        voices["suggestions"] = kept
-        if person_id is None:
-            voices["pending"] = []
+        if voices:
+            voices["suggestions"] = kept
+            if person_id is None:
+                voices["pending"] = []
+                voices["offer"] = []
+        if evidence:
+            document["speaker_evidence"] = clean
         _write_json(path, document)
         changed += path.name == "transcript.json"
     return changed
+
+
+def rename_person_suggestions(meetings_root: Path, person_id: str, old: str, new_id: str, new: str) -> None:
+    """Человека переименовали или слили с другим: его подсказки и сверка голоса во встречах — под новым
+    именем. Иначе «Забыть» их потом не найдёт."""
+    before = clean_name(old).casefold()
+    for path, document in _speaker_documents(meetings_root):
+        voices = document.get("voices") if isinstance(document.get("voices"), dict) else {}
+        suggestions = [s for s in voices.get("suggestions") or [] if s.get("person_id") == person_id]
+        evidence = [item for item in document.get("speaker_evidence") or []
+                    if item.get("source") == SOURCE and clean_name(item.get("name")).casefold() == before]
+        for item in suggestions:
+            item["person_id"], item["name"] = new_id, new
+        for item in evidence:
+            item["name"] = new
+        if suggestions or evidence:
+            _write_json(path, document)
 
 
 def _write_json(path: Path, data: Any) -> None:
