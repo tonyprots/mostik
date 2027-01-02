@@ -3,6 +3,14 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English text follows each release.
 
+## Не выпущено
+
+### Исправлено
+- Список, открытый мышью, больше не обводит рамкой первый пункт. Управление с клавиатуры осталось: рамка появляется по первой клавише, а если список открыт с клавиатуры — сразу.
+
+English:
+- A list opened with the mouse no longer shows a focus ring on its first item. Keyboard control still works: the ring appears on the first key press, or right away if you opened the list from the keyboard.
+
 ## 0.1.22 — 2027-01-02
 
 ### Встречи

@@ -42,6 +42,7 @@ struct PopoverActionList: View {
             }
         }
         .padding(6)
+        .quietFocusWhenOpenedByMouse()
     }
 }
 

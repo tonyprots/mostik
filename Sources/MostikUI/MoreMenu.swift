@@ -20,6 +20,7 @@ struct ActionList<Content: View, Face: View>: View {
                     .padding(6)
                     .frame(minWidth: 220, alignment: .leading)
                     .fixedSize()
+                    .quietFocusWhenOpenedByMouse()
                     .environment(\.pickMoreItem) { action in
                         shown = false
                         // Сначала закрыть список: вопрос «Удалить?» и другие окна поверх него не открываются.
