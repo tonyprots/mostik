@@ -3,11 +3,7 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English text follows each release.
 
-## Не выпущено
-
-### Плашка диктовки
-- После отпускания клавиши в плашке одна надпись «Расшифровка» и одна полоса до готового текста. Раньше надпись менялась на «Сверяю» и «Причёсываю», и полоса от этого прыгала.
-- Из плашки убран выбор языка. Он остался в Настройках → Основное.
+## 0.1.23 — 2027-01-02
 
 ### Встречи
 - Мостик узнаёт имя собеседника по самому разговору. Если к нему обращаются («Ксюш, а по срокам что?», «Спасибо, Тимур») или он представляется сам, реплики подписываются именем. Лучше всего это работает на разговоре вдвоём и когда встреча есть в календаре. Если опоры мало, имя остаётся подсказкой «возможно». Всё считается на этом Mac, без модели и без интернета.
@@ -16,7 +12,7 @@ English text follows each release.
 - Имена читаются и тогда, когда окно Телемоста или Zoom на другом рабочем столе. Телемост в браузере — тоже, пока его вкладка открыта. Нужен доступ «Запись экрана»; картинка для этого не сохраняется и никуда не уходит.
 - Гость, который подписан одним словом («Мария»), тоже узнаётся. Зелёный фон плитки без видео больше не принимается за рамку говорящего.
 - Teams: Мостик узнаёт, кто говорит, по окну звонка. Включать субтитры для этого больше не обязательно. Способ взят из открытых разборов Teams, на своих звонках ещё не проверен; если имена не появились, включите субтитры, как раньше.
-- Если источники называют разных людей, например в окне звонка один, а в календаре другой, Мостик оставляет «Собеседник 1» и показывает оба имени как возможные. Раньше побеждало имя из календаря. Имя, которое вы убрали, само больше не вернётся.
+- Если источники называют разных людей, Мостик верит окну звонка, когда видел там, кто говорит. Если видел только список участников, а в календаре другой человек, остаётся «Собеседник 1», и оба имени показаны как возможные. Раньше побеждало имя из календаря. Имя, которое вы убрали, само больше не вернётся.
 - Мостик лучше узнаёт знакомых по голосу: с другим микрофоном, в шуме и после одного короткого разговора. Имя по-прежнему только предлагается. Новая модель, 19 МБ, скачается сама, если «Узнавать собеседников по голосу» включено. Людей, которых Мостик уже помнит, он узнаёт и дальше.
 - Голос проверяет имена из календаря и окна звонка. Если имя знакомое, а голос точно другой, останется «Собеседник 1».
 - У имени, которое Мостик поставил сам, появилась кнопка «Запомнить голос». Нажмите, и на следующих встречах он узнает этого человека по голосу. Сам Мостик голоса по-прежнему не запоминает.
@@ -26,6 +22,8 @@ English text follows each release.
 - Встречи подряд: если зайти на следующую за пару минут до начала, Мостик возьмёт её событие, а не то, что заканчивается. Из Календаря macOS больше не берутся отменённые встречи, те, от которых вы отказались, и отказавшиеся участники.
 
 ### Диктовка
+- После отпускания клавиши в плашке одна надпись «Расшифровка» и одна полоса до готового текста. Раньше надпись менялась на «Сверяю» и «Причёсываю», и полоса от этого прыгала.
+- Из плашки убран выбор языка. Он остался в Настройках → Основное.
 - Посреди фразы больше не появляются внезапные точки, вопросительные знаки и заглавные буквы. Раньше каждая пауза раздумья выглядела для Мостика концом предложения. Теперь новый кусок речи он слушает вместе с концом предыдущего и по смыслу решает, кончилась ли фраза. Работает на всех языках, причёсывание для этого не нужно. Слова рядом с паузами тоже распознаются точнее.
 - Советов у слов под вопросом стало гораздо меньше, и ошибаются они реже. Mostik советует только английское слово или название, которое знает, и только когда услышанное не похоже на обычное слово. Другие формы русских слов, чужие имена и куски фраз больше не предлагаются. Советы у прежних диктовок остаются как были.
 
@@ -33,15 +31,13 @@ English text follows each release.
 - Список, открытый мышью, больше не обводит рамкой первый пункт. Управление с клавиатуры осталось: рамка появляется по первой клавише, а если список открыт с клавиатуры — сразу.
 
 English:
-- After you release the key, the pill shows one label, “Transcribing”, and one progress bar until the text is ready. The label used to change to “Checking” and “Polishing”, which made the bar jump.
-- The language menu is gone from the pill. Choose the language in Settings → General.
 - Mostik recognises people by the conversation itself. When someone is addressed by name (“Michelle, what do you think?”, “Thanks, Tim”) or introduces themselves, their lines get that name. It works best one-on-one and when the meeting is in your calendar. With little to go on, the name stays a “possible” hint. Everything runs on this Mac, with no model and no internet.
 - One person on a call is now far less often split into several. Complete silence between phrases used to confuse speaker separation, so a one-on-one could end up with an extra “Speaker 2” and “Speaker 3”. Meetings that are already transcribed stay as they are.
 - Names are now picked up from the call window far more often. Mostik only needs to see a named tile highlighted twice while that voice is talking. Before, the window had to be visible for more than half of the person’s speech.
 - Names are also read when the Telemost or Zoom window is on another desktop, and for Telemost in a browser while its tab is open. This needs Screen Recording access; the picture is not saved and never leaves your Mac.
 - A guest shown with a single word (“Maria”) is recognised too, and a green tile without video is no longer mistaken for the speaker’s frame.
 - Teams: Mostik can now tell who is speaking from the call window, so captions are no longer required. The method comes from published teardowns of Teams and hasn’t been tried on our own calls yet; if names don’t appear, turn captions on as before.
-- When sources disagree, for example the call window shows one person and the calendar another, Mostik keeps “Speaker 1” and lists both names as possible. The calendar name used to win. A name you removed no longer comes back by itself.
+- When sources disagree, Mostik trusts the call window if it saw who was speaking there. If it only saw the list of participants and the calendar names someone else, the line stays “Speaker 1” and both names are listed as possible. The calendar name used to win. A name you removed no longer comes back by itself.
 - Mostik recognises familiar voices better: with a different microphone, in noise and after a single short conversation. It still only suggests the name. The new 19 MB model downloads by itself if “Recognise people by voice” is on. People Mostik already remembers are still recognised.
 - The voice now checks names taken from the calendar and the call window. If the name is familiar but the voice is clearly someone else’s, the line stays “Speaker 1”.
 - Names that Mostik filled in by itself now have a “Remember voice” button. Click it, and at later meetings Mostik will recognise that person by voice. It still never remembers voices on its own.
@@ -49,6 +45,8 @@ English:
 - A note-taking bot among the invitees no longer prevents Mostik from naming the other person, and an email like petr.ivanov@… is shown as a name.
 - When you name a speaker, the calendar invitees are listed under the field, one click each. If you pick another event for a meeting, the only other speaker’s name is updated.
 - Back-to-back meetings: if you join the next one a couple of minutes early, Mostik picks its event, not the one that is ending. From the macOS calendar, Mostik no longer takes cancelled meetings, meetings you declined, or invitees who declined.
+- After you release the key, the pill shows one label, “Transcribing”, and one progress bar until the text is ready. The label used to change to “Checking” and “Polishing”, which made the bar jump.
+- The language menu is gone from the pill. Choose the language in Settings → General.
 - Stray periods, question marks and capital letters no longer show up in the middle of a sentence. Mostik used to treat every thinking pause as the end of a sentence. Now it listens to each new stretch of speech together with the end of the previous one and decides by meaning. It works in every language and does not need text polishing. Words next to pauses are recognized more accurately too.
 - Far fewer suggestions next to unsure words, and fewer wrong ones. Mostik now suggests only an English word or name it knows, and only when what it heard isn’t an ordinary word. Other forms of Russian words, guessed names and fragments of phrases are no longer suggested. Suggestions on earlier dictations stay as they were.
 - A list opened with the mouse no longer shows a focus ring on its first item. Keyboard control still works: the ring appears on the first key press, or right away if you opened the list from the keyboard.

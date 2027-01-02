@@ -138,7 +138,7 @@ The button stays there for about an hour after the blocked launch. If it is gone
 | Microphone | dictation and your side of a meeting | on first launch |
 | Accessibility | to hear the dictation key and paste text | on first launch |
 | System audio recording | the other side of a call | on your first meeting recording |
-| Screen recording | snapshots of the call window | only if you turn snapshots on |
+| Screen recording | snapshots of the call window and who is speaking in it | only if you turn snapshots on |
 | Calendars | meeting titles and attendees | only if you choose macOS calendars |
 
 </details>
