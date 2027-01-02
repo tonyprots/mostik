@@ -117,6 +117,7 @@ final class CallSpeakerObserver {
     var framesAllowed: () -> Bool = { false }
     private let frames = CallFrameSpeakers()
     private var lastCount: Int?
+    private var lastTitle: String?
     private var handle: FileHandle?
     private var dump: AXTreeDump?
     /// Устройство окна Телемоста без текстов — раз на версию клиента (`CallWindowOutline`).
@@ -156,7 +157,7 @@ final class CallSpeakerObserver {
         handle = nil
         try? captionHandle?.close()
         captionHandle = nil
-        frames.reset()
+        frames.finish()
         outline = nil
         writeCanary(at: elapsed())
     }
@@ -212,7 +213,7 @@ final class CallSpeakerObserver {
         }
         guard let target else { return }
         let usesFrames = Self.usesFrames(target)
-        if usesFrames { frames.poll(allowed: framesAllowed(), count: lastCount, window: Self.frameWindow(target)) }
+        if usesFrames { frames.poll(allowed: framesAllowed(), count: lastCount, window: Self.frameWindow(target, meeting: lastTitle)) }
         var enable: pid_t? = nil
         if target.isWeb, ticks - (enabledAt[target.pid] ?? -Self.enableRetryTicks) >= Self.enableRetryTicks {
             enable = target.pid
@@ -249,6 +250,7 @@ final class CallSpeakerObserver {
                     var frameTiles = 0, frameActive = false
                     if usesFrames {
                         self.lastCount = snapshot.count
+                        self.lastTitle = snapshot.title ?? self.lastTitle
                         let frame = self.frames.tiles
                         frameTiles = frame.count
                         frameActive = frame.contains(where: \.active)
@@ -316,9 +318,9 @@ final class CallSpeakerObserver {
     /// Окно для кадров — всегда окно самой цели: у браузера по заголовку вкладки, у Zoom и десктопного
     /// Телемоста — самое большое окно процесса цели. Не окно приложения с микрофоном: его может держать
     /// Telegram рядом с Zoom-вебинаром.
-    nonisolated static func frameWindow(_ target: Target) -> CallObservation.FrameWindow? {
+    nonisolated static func frameWindow(_ target: Target, meeting: String? = nil) -> CallObservation.FrameWindow? {
         switch target {
-        case .zoom(let pid), .telemostDesktop(let pid): return .init(pid: pid, title: nil)
+        case .zoom(let pid), .telemostDesktop(let pid): return .init(pid: pid, title: nil, meeting: meeting)
         case .web(let pid, _, let window?): return .init(pid: pid, title: window)
         case .web, .captions: return nil
         }
@@ -383,6 +385,7 @@ final class CallSpeakerObserver {
         if let old = target { finishCaptions(old.source) }
         frames.reset()  // плашки прежнего окна к новому не относятся
         lastCount = nil
+        lastTitle = nil
         target = next
         namesSeen = false
         captionsSeen = false
@@ -418,6 +421,19 @@ final class CallSpeakerObserver {
         for window in AX.windows(app) {
             guard let title = AX.string(window, kAXTitleAttribute), let kind = WebCallSpeakers.kind(windowTitle: title) else { continue }
             return .web(owner.processIdentifier, kind, window: title)
+        }
+        return hiddenTelemostTab(pid: owner.processIdentifier)
+    }
+
+    /// Вкладка Телемоста в окне браузера на другом рабочем столе: в дереве Accessibility таких окон нет,
+    /// а в списке окон есть. Страницу не прочесть, но имена и рамка видны по кадру. Заголовки система
+    /// отдаёт только с разрешением «Запись экрана», без него и кадра не будет.
+    nonisolated static func hiddenTelemostTab(pid: pid_t) -> Target? {
+        let windows = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        for window in windows where window[kCGWindowOwnerPID as String] as? pid_t == pid {
+            guard window[kCGWindowLayer as String] as? Int == 0, let title = window[kCGWindowName as String] as? String,
+                  WebCallSpeakers.kind(windowTitle: title) == .telemost else { continue }
+            return .web(pid, .telemost, window: title)
         }
         return nil
     }

@@ -6,7 +6,7 @@ func runNamePlatesTests() {
     typealias Pixels = NamePlates.Pixels
 
     /// Кадр 400×300: светлый фон, плитка 20…220 × 20…180 с плашкой внизу слева, по желанию — зелёная рамка.
-    func frame(green: Bool, plateText: Bool = true) -> Pixels {
+    func frame(green: Bool, plateText: Bool = true, tile: (UInt8, UInt8, UInt8) = (120, 110, 100)) -> Pixels {
         let width = 400, height = 300, row = width * 4
         var data = [UInt8](repeating: 230, count: row * height)
         func fill(_ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int, _ rgb: (UInt8, UInt8, UInt8)) {
@@ -15,7 +15,7 @@ func runNamePlatesTests() {
                 data[i] = rgb.0; data[i + 1] = rgb.1; data[i + 2] = rgb.2; data[i + 3] = 255
             } }
         }
-        fill(20, 20, 220, 180, (120, 110, 100))  // видео плитки
+        fill(20, 20, 220, 180, tile)  // видео плитки
         if green {
             fill(20, 20, 220, 23, (40, 200, 70)); fill(20, 177, 220, 180, (40, 200, 70))
             fill(20, 20, 23, 180, (40, 200, 70)); fill(217, 20, 220, 180, (40, 200, 70))
@@ -57,6 +57,47 @@ func runNamePlatesTests() {
         check(NamePlates.framed(plates[0], in: lit), "зелёная рамка слева и снизу — говорит")
         check(!NamePlates.framed(plates[0], in: frame(green: false)), "без рамки — молчит")
         equal(NamePlates.tiles(plates, in: lit), [.init(name: "Пётр Иванов", active: true, isSelf: false)], "плитка ленты")
+    }
+
+    // MARK: зелёный фон плитки без видео — не рамка
+    do {
+        let plate = NamePlates.Plate(name: "Пётр Иванов", x: 36, y: 154, width: 90, height: 12)
+        check(!NamePlates.framed(plate, in: frame(green: false, tile: (40, 200, 70))), "залита зелёным — не говорит")
+        check(NamePlates.framed(plate, in: frame(green: true, tile: (40, 90, 200))), "рамка на синем фоне — говорит")
+        check(NamePlates.framed(plate, in: frame(green: true, tile: (47, 158, 91))), "рамка на зелёном фоне другого оттенка — говорит")
+        // Соседняя плитка с зелёным фоном: слева и снизу от чужой плашки много зелёного, но это не рамка.
+        let width = 400, height = 300, row = width * 4
+        var data = [UInt8](repeating: 40, count: row * height)
+        for y in 0..<height { for x in 0..<width where x < 100 || y > 200 {
+            let i = y * row + x * 4
+            data[i] = 47; data[i + 1] = 158; data[i + 2] = 91
+        } }
+        let near = NamePlates.Plate(name: "Анна Ли", x: 118, y: 176, width: 90, height: 12)
+        check(!NamePlates.framed(near, in: Pixels(width: width, height: height, bytesPerRow: row, data: data)), "зелёный сосед — не рамка")
+    }
+
+    // MARK: имя из одного слова — только после рамки
+    do {
+        check(NamePlates.looksLikeOneWordName("Мария"), "гость без фамилии")
+        check(!NamePlates.looksLikeOneWordName("Участники"), "кнопка")
+        check(!NamePlates.looksLikeOneWordName("API"), "аббревиатура")
+        let guest = NamePlates.Plate(name: "Мария", x: 36, y: 154, width: 50, height: 12, oneWord: true)
+        var tracker = NamePlates.Tracker()
+        equal(tracker.update([guest]) + tracker.update([guest]), [], "рамки не было — может быть закладкой")
+        equal(tracker.update([guest], framed: [0]).map(\.name), ["Мария"], "увидели в рамке — участник")
+        equal(tracker.update([guest]).map(\.name), ["Мария"], "и дальше без рамки")
+    }
+
+    // MARK: темп снимков
+    do {
+        typealias Pace = NamePlates.Pace
+        equal(Pace.interval(onScreen: true, failures: 0), 1, "на виду — раз в секунду")
+        equal(Pace.interval(onScreen: false, failures: 1), 3, "другой стол — раз в три")
+        equal(Pace.interval(onScreen: true, failures: 20), Pace.longest, "не снимается — реже, но не бесконечно")
+        let tiles = [ZoomSpeakers.Tile(name: "Пётр Иванов", active: true, isSelf: false)]
+        equal(Pace.fresh(tiles, age: 1, interval: 3), tiles, "свежий кадр")
+        equal(Pace.fresh(tiles, age: 2.5, interval: 3).map(\.active), [false], "рамка уже могла перейти, имя остаётся")
+        equal(Pace.fresh(tiles, age: 6, interval: 3), [], "кадров нет давно")
     }
 
     // MARK: устойчивость между проходами

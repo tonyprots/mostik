@@ -41,6 +41,17 @@ MIN_SECONDS = 4.0
 # Доля речи метки под лучшим именем и перевес над вторым.
 MIN_SHARE = 0.5
 MIN_LEAD_RATIO = 2.0
+# Окно звонка видно не всегда: человек уходит на другой стол, плитки закрывает показ экрана. Тогда под
+# именем лишь малая часть речи метки, и хватает нескольких увиденных моментов: в разных репликах метки
+# видели, что говорит этот человек, и почти не видели другого. Замер — docs/speaker-names-research.md,
+# «Сколько моментов нужно».
+MOMENT_S = 0.5
+MIN_MOMENTS = 2
+MOMENTS_SECONDS = 2.0
+# Доля имени среди всего, что под меткой увидели (а не среди всей её речи).
+MOMENTS_SHARE = 0.6
+# Имя, которое под другой меткой видели вчетверо дольше, — скорее хвост подсветки, чем этот голос.
+MOMENTS_RIVAL = 0.25
 # Последний снимок ленты действует не дольше: дальше приложение могло просто перестать писать.
 MAX_TAIL_S = 30.0
 # Один на один мелкие метки — обрывки того же голоса на стыках реплик
@@ -53,6 +64,8 @@ class Interval:
     start: float
     end: float
     name: str
+    # False — не пометка «говорит», а единственный открытый микрофон: таким моментам веры меньше.
+    seen: bool = True
 
 
 @dataclass(frozen=True)
@@ -62,10 +75,17 @@ class Naming:
     seconds: float
     share: float
     source: str
+    # Насколько верить имени, 0…1; None — источник уверенность не считает.
+    confidence: float | None = None
+    # В скольких репликах метки видели, что говорит этот человек (только пометка «говорит»).
+    moments: int = 0
 
     def to_dict(self) -> dict[str, Any]:
-        return {"name": self.name, "seconds": round(self.seconds, 1), "share": round(self.share, 2),
-                "source": self.source}
+        row = {"name": self.name, "seconds": round(self.seconds, 1), "share": round(self.share, 2),
+               "source": self.source}
+        if self.moments:
+            row["moments"] = self.moments
+        return row
 
 
 def _key(name: str) -> str:
@@ -130,7 +150,7 @@ def intervals(events: list[dict[str, Any]], *, own: Iterable[str] = (), end: flo
         # до первого слова, поэтому без упреждения. Двое с микрофоном — неизвестно кто.
         open_mics = {_key(name): name for name in event.get("unmuted") or []}
         if len(open_mics) == 1:
-            result.append(Interval(event["at"], stop, next(iter(open_mics.values()))))
+            result.append(Interval(event["at"], stop, next(iter(open_mics.values())), seen=False))
     return result
 
 
@@ -139,16 +159,23 @@ def _overlap(a_start: float, a_end: float, b_start: float, b_end: float) -> floa
 
 
 def match(turns: list[dict[str, Any]], spans: list[Interval], *, source: str = "") -> dict[str, Naming]:
-    """Метка → имя, если одно имя явно преобладает в её речи.
+    """Метка → имя, если одно имя явно преобладает в её речи или его несколько раз видели говорящим.
 
     Берутся реплики системной дорожки с одной меткой (`label`, без « + »). Для метки
-    складываются секунды её речи под каждым именем ленты. Имя ставится, если под ним
-    не меньше `MIN_SECONDS`, это не меньше `MIN_SHARE` всей речи метки и вдвое
-    больше, чем под вторым именем. Одно имя на две метки — допустимо: диаризация
-    иногда делит одного человека надвое.
+    складываются секунды её речи под каждым именем ленты. Имя ставится по одному из правил:
+
+    - **преобладание**: под именем не меньше `MIN_SECONDS`, это не меньше `MIN_SHARE` всей речи
+      метки и вдвое больше, чем под вторым именем;
+    - **моменты**: пометку «говорит» у этого имени видели не меньше чем в `MIN_MOMENTS` репликах метки,
+      вместе не меньше `MOMENTS_SECONDS`, и это `MOMENTS_SHARE` всего, что под меткой увидели. Сколько
+      метка говорила, пока окна не было видно, не важно.
+
+    Одно имя на две метки — допустимо: диаризация иногда делит одного человека надвое.
     """
     totals: dict[str, float] = {}
     by_name: dict[str, dict[str, float]] = {}
+    seen: dict[str, dict[str, float]] = {}
+    moments: dict[str, dict[str, int]] = {}
     shown: dict[str, str] = {}
     for turn in turns:
         label = turn.get("label")
@@ -158,6 +185,7 @@ def match(turns: list[dict[str, Any]], spans: list[Interval], *, source: str = "
         if end <= start:
             continue
         totals[label] = totals.get(label, 0.0) + (end - start)
+        here: dict[str, float] = {}
         for span in spans:
             seconds = _overlap(start, end, span.start, span.end)
             if seconds > 0:
@@ -165,14 +193,38 @@ def match(turns: list[dict[str, Any]], spans: list[Interval], *, source: str = "
                 shown.setdefault(key, " ".join(span.name.split()))
                 names = by_name.setdefault(label, {})
                 names[key] = names.get(key, 0.0) + seconds
+                if span.seen:
+                    here[key] = here.get(key, 0.0) + seconds
+        for key, seconds in here.items():
+            names = seen.setdefault(label, {})
+            names[key] = names.get(key, 0.0) + seconds
+            if seconds >= MOMENT_S:
+                counts = moments.setdefault(label, {})
+                counts[key] = counts.get(key, 0) + 1
+    longest: dict[str, float] = {}
+    for names in seen.values():
+        for key, seconds in names.items():
+            longest[key] = max(longest.get(key, 0.0), seconds)
+
+    def leader(names: dict[str, float]) -> tuple[str, float, float]:
+        ranked = sorted(names.items(), key=lambda item: item[1], reverse=True)
+        return ranked[0][0], ranked[0][1], ranked[1][1] if len(ranked) > 1 else 0.0
+
     result: dict[str, Naming] = {}
     for label, names in by_name.items():
-        ranked = sorted(names.items(), key=lambda item: item[1], reverse=True)
-        best_key, best = ranked[0]
-        second = ranked[1][1] if len(ranked) > 1 else 0.0
+        key, best, second = leader(names)
         share = best / totals[label] if totals.get(label) else 0.0
         if best >= MIN_SECONDS and share >= MIN_SHARE and best >= MIN_LEAD_RATIO * second:
-            result[label] = Naming(label, shown[best_key], best, share, source)
+            result[label] = Naming(label, shown[key], best, share, source, moments=moments.get(label, {}).get(key, 0))
+            continue
+        if label not in seen:
+            continue
+        key, best, second = leader(seen[label])
+        count = moments.get(label, {}).get(key, 0)
+        if (count >= MIN_MOMENTS and best >= MOMENTS_SECONDS and best >= MIN_LEAD_RATIO * second
+                and best >= MOMENTS_SHARE * sum(seen[label].values()) and best >= MOMENTS_RIVAL * longest[key]):
+            result[label] = Naming(label, shown[key], best, best / totals[label], source,
+                                   confidence=0.87 if count == MIN_MOMENTS else 0.92, moments=count)
     return result
 
 
@@ -536,7 +588,9 @@ def resolve(folder: Path, turns: list[dict[str, Any]], *, own: Iterable[str] = (
     spans = intervals(events, own=own, end=duration) if events else []
     named = match(turns, spans, source=source) if events else {}
     # Субтитры называют метку не хуже пометки «говорит»; спорят с ней — оставляем ленту, субтитры в подсказки.
-    clues = [name_evidence.evidence(label, naming.name, naming.source or "timeline") for label, naming in named.items()]
+    clues = [name_evidence.evidence(label, naming.name, naming.source or "timeline", naming.confidence,
+                                    f"говорил в окне звонка, моментов: {naming.moments}" if naming.moments else "")
+             for label, naming in named.items()]
     for label, naming in captioned.items():
         agrees = label not in named or same_person(named[label].name, naming.name) or _key(named[label].name) == _key(naming.name)
         clues.append(name_evidence.evidence(label, naming.name, naming.source, None if agrees else "medium"))

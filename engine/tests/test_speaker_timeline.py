@@ -59,6 +59,30 @@ def test_match_needs_enough_speech_and_share():
     assert st.match([turn("Собеседник 1", 0, 20)], spans) == {}           # 5 из 20 с — меньше половины
 
 
+def test_two_seen_moments_name_a_label_when_the_window_was_mostly_hidden():
+    # Голос говорил 300 с, окно видели дважды по паре секунд — раньше имени не было (доля речи мала).
+    turns = [turn("Собеседник 1", i * 20, i * 20 + 15) for i in range(20)] + [turn("Собеседник 2", 405, 440)]
+    spans = [st.Interval(2, 4, "Пётр"), st.Interval(101, 103, "Пётр")]
+    named = st.match(turns, spans, source="telemost-desktop")
+    assert set(named) == {"Собеседник 1"}
+    assert named["Собеседник 1"].name == "Пётр" and named["Собеседник 1"].moments == 2
+    assert named["Собеседник 1"].to_dict()["moments"] == 2
+
+
+def test_moments_need_two_turns_agreement_and_no_stronger_rival_label():
+    turns = [turn("Собеседник 1", i * 20, i * 20 + 15) for i in range(20)]
+    one = [st.Interval(2, 7, "Пётр")]
+    assert st.match(turns, one) == {}                                                # один момент — мало
+    split = [*one, st.Interval(21, 23, "Пётр"), st.Interval(41, 46, "Мария")]
+    assert st.match(turns, split) == {}                                              # увидели двоих
+    mic = [st.Interval(2, 4, "Пётр", seen=False), st.Interval(21, 23, "Пётр", seen=False)]
+    assert st.match(turns, mic) == {}                                                # открытый микрофон — не «говорит»
+    # Под второй меткой имя видели 2 с, под первой — 20 с: это хвост подсветки после его реплики.
+    tail = [turn("Собеседник 2", 400, 415), turn("Собеседник 2", 420, 435)]
+    spans = [st.Interval(0, 10, "Пётр"), st.Interval(20, 30, "Пётр"), st.Interval(400, 401, "Пётр"), st.Interval(420, 421, "Пётр")]
+    assert set(st.match(turns + tail, spans)) == {"Собеседник 1"}
+
+
 def test_names_case_and_spaces_merge():
     spans = [st.Interval(0, 3, "Пётр  Иванов"), st.Interval(3, 6, "пётр иванов")]
     named = st.match([turn("Собеседник 1", 0, 6)], spans)

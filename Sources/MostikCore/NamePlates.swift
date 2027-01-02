@@ -8,6 +8,7 @@ import Foundation
 /// Плашка с именем — светлый текст на тёмной полупрозрачной подложке внизу слева в плитке
 /// (Телемост, Zoom, Meet рисуют её одинаково). Говорящего клиент обводит рамкой плитки — у Телемоста
 /// и Zoom она зелёная: столбец и строка зелёных пикселей слева и снизу от плашки.
+/// Имя ставит движок по нескольким таким моментам (`speaker_timeline.match`), поэтому снимать всё подряд не нужно.
 /// Порог «зелёного» снят на кадрах Телемоста 3.3; для Zoom — допущение до калибровки.
 public enum NamePlates {
     /// Кадр: RGBA по 8 бит, строки сверху вниз.
@@ -45,8 +46,11 @@ public enum NamePlates {
     public struct Plate: Equatable, Sendable {
         public var name: String
         public var x: Int, y: Int, width: Int, height: Int
-        public init(name: String, x: Int, y: Int, width: Int, height: Int) {
-            self.name = name; self.x = x; self.y = y; self.width = width; self.height = height
+        /// Одно слово («Мария»): так же выглядит закладка на показанном экране. Верим, только если плитку
+        /// хоть раз видели в рамке говорящего (`Tracker`).
+        public var oneWord: Bool
+        public init(name: String, x: Int, y: Int, width: Int, height: Int, oneWord: Bool = false) {
+            self.name = name; self.x = x; self.y = y; self.width = width; self.height = height; self.oneWord = oneWord
         }
         var centerX: Int { x + width / 2 }
         var centerY: Int { y + height / 2 }
@@ -66,12 +70,17 @@ public enum NamePlates {
     /// светлый текст на тёмном, — и закладки («Чайка»), кнопки («Спросить Алису AI») и адреса
     /// иначе становятся участниками. Одно слово (гость без фамилии, логин) не берём: лучше не
     /// назвать, чем назвать закладку. Обрезанное многоточием имя Zoom — берём.
-    public static func looksLikeName(_ text: String) -> Bool {
+    public static func looksLikeName(_ text: String) -> Bool { looksLikeName(text, words: 2...3) }
+
+    /// Одно слово с заглавной — гость без фамилии («Мария»). Само по себе не имя, см. `Plate.oneWord`.
+    public static func looksLikeOneWordName(_ text: String) -> Bool { looksLikeName(text, words: 1...1) }
+
+    static func looksLikeName(_ text: String, words allowed: ClosedRange<Int>) -> Bool {
         var clean = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         while let last = clean.last, last == "." || last == "…" { clean.removeLast() }
-        guard (4...40).contains(clean.count), !interfaceWords.contains(clean.lowercased()) else { return false }
+        guard (allowed.upperBound == 1 ? 3...20 : 4...40).contains(clean.count), !interfaceWords.contains(clean.lowercased()) else { return false }
         let words = clean.split(separator: " ")
-        guard (2...3).contains(words.count) else { return false }
+        guard allowed.contains(words.count) else { return false }
         return words.allSatisfy { word in
             guard let first = word.first, first.isUppercase, word.count >= 2 else { return false }
             let letters = word.filter { $0 != "-" && $0 != "'" && $0 != "’" }
@@ -80,7 +89,8 @@ public enum NamePlates {
             let cyrillic = letters.filter { ("а"..."я").contains($0.lowercased()) || $0 == "ё" || $0 == "Ё" }.count
             guard cyrillic == 0 || cyrillic == letters.count else { return false }
             // Аббревиатуры («ISATT», «API») — не имена.
-            return letters.count <= 3 || letters.contains(where: \.isLowercase)
+            // В имени из двух-трёх слов короткое слово может быть инициалами, одиночное «API» — нет.
+            return letters.count <= 3 && words.count > 1 || letters.contains(where: \.isLowercase)
         }
     }
 
@@ -108,8 +118,9 @@ public enum NamePlates {
     public static func plates(_ lines: [Line], in pixels: Pixels) -> [Plate] {
         lines.compactMap { line in
             let name = line.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-            guard looksLikeName(name), onDarkPlate(line, in: pixels) else { return nil }
-            return Plate(name: name, x: line.x, y: line.y, width: line.width, height: line.height)
+            let oneWord = looksLikeOneWordName(name)
+            guard oneWord || looksLikeName(name), onDarkPlate(line, in: pixels) else { return nil }
+            return Plate(name: name, x: line.x, y: line.y, width: line.width, height: line.height, oneWord: oneWord)
         }
     }
 
@@ -123,28 +134,59 @@ public enum NamePlates {
     static let frameShare = 0.8
 
     /// Обведена ли плитка этой плашки рамкой говорящего: слева от плашки есть зелёный столбец,
-    /// а под ней — зелёная строка (рамка плитки огибает угол, где лежит плашка).
+    /// а под ней — зелёная строка (рамка плитки огибает угол, где лежит плашка). Обе — тонкие линии:
+    /// толстое зелёное рядом — это соседняя плитка с зелёным фоном, а не рамка.
     public static func framed(_ plate: Plate, in pixels: Pixels) -> Bool {
-        let reach = max(24, plate.height * 3)
+        let reach = max(24, plate.height * 3), thickest = max(6, plate.height / 2)
         // Столбец слева: от двух высот плашки над ней до её низа — рамка идёт по краю плитки.
         let columnTop = max(0, plate.y - plate.height * 2), columnBottom = min(pixels.height - 1, plate.y + plate.height)
-        guard columnBottom - columnTop >= plate.height * 2 else { return false }
-        var left = false
-        for x in stride(from: plate.x - 1, through: max(0, plate.x - reach), by: -1) {
-            var green = 0
-            for y in columnTop...columnBottom where isGreen(pixels.rgb(x, y)) { green += 1 }
-            if Double(green) / Double(columnBottom - columnTop + 1) >= frameShare { left = true; break }
-        }
-        guard left else { return false }
         // Строка снизу — прямо под плашкой: правее плитка может кончиться раньше, чем кончится строка.
         let rowLeft = max(0, plate.x), rowRight = min(pixels.width - 1, plate.x + plate.width)
-        guard rowRight - rowLeft >= 8 else { return false }
-        for y in stride(from: plate.y + plate.height, through: min(pixels.height - 1, plate.y + plate.height + reach), by: 1) {
-            var green = 0
-            for x in rowLeft...rowRight where isGreen(pixels.rgb(x, y)) { green += 1 }
-            if Double(green) / Double(rowRight - rowLeft + 1) >= frameShare { return true }
+        guard columnBottom - columnTop >= plate.height * 2, rowRight - rowLeft >= 8 else { return false }
+        let fill = greenFill(plate, in: pixels)
+        func onFrame(_ x: Int, _ y: Int) -> Bool {
+            let pixel = pixels.rgb(x, y)
+            guard isGreen(pixel) else { return false }
+            guard let fill else { return true }
+            return abs(pixel.r - fill.r) + abs(pixel.g - fill.g) + abs(pixel.b - fill.b) > 40
         }
-        return false
+        /// Первая зелёная полоса по пути от плашки — не толще рамки.
+        func thinLine(_ lines: StrideThrough<Int>, _ share: (Int) -> Double) -> Bool {
+            var thickness = 0
+            for line in lines {
+                if share(line) >= frameShare { thickness += 1 } else if thickness > 0 { break }
+            }
+            return (1...thickest).contains(thickness)
+        }
+        let column = thinLine(stride(from: plate.x - 1, through: max(0, plate.x - reach - thickest), by: -1)) { x in
+            guard x >= 0, x < pixels.width else { return 0 }
+            var green = 0
+            for y in columnTop...columnBottom where onFrame(x, y) { green += 1 }
+            return Double(green) / Double(columnBottom - columnTop + 1)
+        }
+        guard column else { return false }
+        let bottom = plate.y + plate.height
+        return thinLine(stride(from: bottom, through: min(pixels.height - 1, bottom + reach + thickest), by: 1)) { y in
+            var green = 0
+            for x in rowLeft...rowRight where onFrame(x, y) { green += 1 }
+            return Double(green) / Double(rowRight - rowLeft + 1)
+        }
+    }
+
+    /// Плитка без видео, залитая зелёным (фон аватара), — её цвет, иначе nil. Рамку на ней ищем по отличию
+    /// от заливки; того же цвета — не найдём, и человек просто останется без пометки «говорит».
+    static func greenFill(_ plate: Plate, in pixels: Pixels) -> (r: Int, g: Int, b: Int)? {
+        let top = max(0, plate.y - plate.height * 2), bottom = max(0, plate.y - plate.height / 2)
+        let left = max(0, plate.x), right = min(pixels.width, plate.x + plate.width)
+        guard bottom > top, right > left else { return nil }
+        var green = 0, sum = (r: 0, g: 0, b: 0)
+        for y in top..<bottom { for x in left..<right {
+            let pixel = pixels.rgb(x, y)
+            if isGreen(pixel) { green += 1 }
+            sum.r += pixel.r; sum.g += pixel.g; sum.b += pixel.b
+        } }
+        let total = (bottom - top) * (right - left)
+        return green * 2 > total ? (sum.r / total, sum.g / total, sum.b / total) : nil
     }
 
     /// Лишние плашки, когда клиент сказал, сколько людей в звонке: имён больше счётчика — значит,
@@ -180,14 +222,16 @@ public enum NamePlates {
             var plate: Plate
             var seen: Int
             var missed: Int
+            /// Плитку видели в рамке говорящего.
+            var lit: Bool
         }
         var entries: [Entry] = []
         public init() {}
 
-        /// Новый проход → плашки, которым можно верить.
-        public mutating func update(_ plates: [Plate]) -> [Plate] {
+        /// Новый проход → плашки, которым можно верить. `framed` — какие из них сейчас в рамке (по месту в списке).
+        public mutating func update(_ plates: [Plate], framed: Set<Int> = []) -> [Plate] {
             var matched = Set<Int>()
-            for plate in plates {
+            for (number, plate) in plates.enumerated() {
                 if let index = entries.indices.first(where: { index in
                     !matched.contains(index) && NamePlates.key(entries[index].plate.name) == NamePlates.key(plate.name)
                         && abs(entries[index].plate.centerX - plate.centerX) <= Self.tolerance
@@ -196,9 +240,10 @@ public enum NamePlates {
                     entries[index].plate = plate
                     entries[index].seen += 1
                     entries[index].missed = 0
+                    entries[index].lit = entries[index].lit || framed.contains(number)
                     matched.insert(index)
                 } else {
-                    entries.append(Entry(plate: plate, seen: 1, missed: 0))
+                    entries.append(Entry(plate: plate, seen: 1, missed: 0, lit: framed.contains(number)))
                     matched.insert(entries.count - 1)
                 }
             }
@@ -208,7 +253,7 @@ public enum NamePlates {
         }
 
         public var stable: [Plate] {
-            entries.filter { $0.seen >= Self.confirmPasses && $0.missed == 0 }.map(\.plate)
+            entries.filter { $0.seen >= Self.confirmPasses && $0.missed == 0 && (!$0.plate.oneWord || $0.lit) }.map(\.plate)
         }
 
         public mutating func reset() { entries = [] }
@@ -221,6 +266,31 @@ public enum NamePlates {
     /// Плашки → плитки ленты: имя и рамка говорящего. Микрофон и «я» по кадру не видны.
     public static func tiles(_ plates: [Plate], in pixels: Pixels) -> [ZoomSpeakers.Tile] {
         plates.map { ZoomSpeakers.Tile(name: $0.name, active: framed($0, in: pixels), isSelf: false) }
+    }
+
+    /// Как часто смотреть на окно и сколько верить увиденной рамке.
+    public enum Pace {
+        /// Окно на виду — раз в секунду.
+        public static let visible: TimeInterval = 1
+        /// Окно на другом рабочем столе снимается дороже (коротким потоком) — реже: имени хватает нескольких моментов.
+        public static let hidden: TimeInterval = 3
+        /// Снимок не удаётся (окно свёрнуто) — пауза растёт до этой.
+        public static let longest: TimeInterval = 30
+        /// Рамка старше уже могла перейти к другому: плашки остаются, «говорит» — нет.
+        public static let activeFor: TimeInterval = 1.5
+
+        /// Пауза до следующего снимка: `failures` — неудачи подряд.
+        public static func interval(onScreen: Bool, failures: Int) -> TimeInterval {
+            let base = onScreen ? visible : hidden
+            return failures <= 1 ? base : min(longest, base * pow(2, Double(min(failures, 8) - 1)))
+        }
+
+        /// Плитки снимка возрастом `age`: рамка гаснет раньше, чем забываются имена.
+        public static func fresh(_ tiles: [ZoomSpeakers.Tile], age: TimeInterval, interval: TimeInterval) -> [ZoomSpeakers.Tile] {
+            guard age <= interval + 2 else { return [] }
+            guard age > activeFor else { return tiles }
+            return tiles.map { tile in var tile = tile; tile.active = false; return tile }
+        }
     }
 
     /// Плитки из кадра поверх снимка Accessibility. Нет плиток в дереве (Телемост) — берём кадровые.
