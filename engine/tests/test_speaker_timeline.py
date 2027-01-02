@@ -330,3 +330,15 @@ def test_title_partner_drops_bracket_tags():
     own = ["Олег Петров"]
     assert title_partner("1х1 Олег/ Ульяна [weekly]", own) == "Ульяна"
     assert title_partner("Олег х Зоя (перенос)", own) == "Зоя"
+
+
+def test_teams_lag_shifts_spans_and_blocks_turn_moves(tmp_path):
+    """Пометка Teams опаздывает: отрезок сдвинут, а короткие реплики по ней не переносим."""
+    rows = [{"at": 2.0, "active": ["Пётр"], "source": "teams"}, {"at": 12.0, "active": ["Мария"], "source": "teams"},
+            {"at": 22.0, "active": [], "source": "teams"}]
+    write_timeline(tmp_path, rows)
+    spans = st.intervals(st.load(tmp_path), end=30.0)
+    assert [(s.name, round(s.start, 1), s.end) for s in spans] == [("Пётр", 0.0, 10.5), ("Мария", 9.9, 20.5)]
+    resolution = st.resolve(tmp_path, [turn("Собеседник 1", 0, 10), turn("Собеседник 2", 10.5, 20)])
+    assert {label: n.name for label, n in resolution.named.items()} == {"Собеседник 1": "Пётр", "Собеседник 2": "Мария"}
+    assert resolution.spans == []
