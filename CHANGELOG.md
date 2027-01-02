@@ -6,6 +6,7 @@ English text follows each release.
 ## Не выпущено
 
 ### Встречи
+- Мостик узнаёт имя собеседника по самому разговору. Если к нему обращаются («Ксюш, а по срокам что?», «Спасибо, Тимур») или он представляется сам, реплики подписываются именем. Лучше всего это работает на разговоре вдвоём и когда встреча есть в календаре. Если опоры мало, имя остаётся подсказкой «возможно». Всё считается на этом Mac, без модели и без интернета.
 - Один собеседник теперь гораздо реже распадается на нескольких. Раньше полная тишина между репликами сбивала разделение по голосам, и на разговоре вдвоём появлялись лишние «Собеседник 2» и «Собеседник 3». Уже расшифрованные встречи не меняются.
 - Если источники называют разных людей, например в окне звонка один, а в календаре другой, Мостик оставляет «Собеседник 1» и показывает оба имени как возможные. Раньше побеждало имя из календаря. Имя, которое вы убрали, само больше не вернётся.
 
@@ -13,6 +14,7 @@ English text follows each release.
 - Список, открытый мышью, больше не обводит рамкой первый пункт. Управление с клавиатуры осталось: рамка появляется по первой клавише, а если список открыт с клавиатуры — сразу.
 
 English:
+- Mostik recognises people by the conversation itself. When someone is addressed by name (“Michelle, what do you think?”, “Thanks, Tim”) or introduces themselves, their lines get that name. It works best one-on-one and when the meeting is in your calendar. With little to go on, the name stays a “possible” hint. Everything runs on this Mac, with no model and no internet.
 - One person on a call is now far less often split into several. Complete silence between phrases used to confuse speaker separation, so a one-on-one could end up with an extra “Speaker 2” and “Speaker 3”. Meetings that are already transcribed stay as they are.
 - When sources disagree, for example the call window shows one person and the calendar another, Mostik keeps “Speaker 1” and lists both names as possible. The calendar name used to win. A name you removed no longer comes back by itself.
 - A list opened with the mouse no longer shows a focus ring on its first item. Keyboard control still works: the ring appears on the first key press, or right away if you opened the list from the keyboard.
