@@ -125,10 +125,15 @@ struct PolishExtrasSection: View {
                           L("Выделение и до 256 знаков до и после курсора помогают модели написать имена и термины как в поле. Текст поля в результат не копируется. Поля паролей, менеджеры паролей и банки — никогда.",
                             "The selection and up to 256 characters around the cursor help spell names and terms. Field text is never copied into the result. Password fields, password managers and banks — never."),
                           \.enabled)
-            FormDivider()
-            contextToggle(L("Отдавать контекст и в облако", "Send context to the cloud too"),
-                          L("Выключено — контекст видит только модель на этом Mac.", "Off: only the on-device model sees it."),
-                          nil, \.toCloud, enabled: p.context.enabled, warning: p.context.toCloud && p.effectiveBackend.isCloud)
+            if p.context.enabled {
+                FormSub {
+                    contextToggle(L("Отдавать контекст и в облако", "Send context to the cloud too"),
+                                  p.effectiveBackend.isCloud && !p.context.toCloud
+                                      ? L("Выключено: Claude и Codex этот текст не увидят и поправят имена без подсказки.", "Off: Claude and Codex don’t see this text and fix names without the hint.")
+                                      : L("Выключено — контекст видит только модель на этом Mac.", "Off: only the on-device model sees it."),
+                                  nil, \.toCloud, warning: p.context.toCloud && p.effectiveBackend.isCloud)
+                }
+            }
         }
     }
 
@@ -141,6 +146,18 @@ struct PolishExtrasSection: View {
             FormGroup(title: L("Сценарии по приложению и сайту", "Scenarios per app and site")) { scenarioRows }
         } else {
             scenarioRows
+        }
+    }
+
+    /// Сначала готовые сценарии, потом открытые сейчас приложения.
+    private var scenarioItems: [PopoverAction] {
+        Scenario.presets.map { preset in
+            PopoverAction(id: "preset-" + preset.id, title: preset.name, hint: L("Готовый сценарий", "Template"), symbol: "sparkles") { addScenario(preset) }
+        } + AppName.running().map { app in
+            PopoverAction(id: app.id, title: app.name, symbol: "app") {
+                let preset = Scenario.presets.first { $0.apps.contains(app.id) }
+                addScenario(preset ?? Scenario(name: app.name, apps: [app.id]))
+            }
         }
     }
 
@@ -161,22 +178,14 @@ struct PolishExtrasSection: View {
             }
             FormDivider()
             HStack(spacing: DS.Space.xs) {
-                Menu(L("Добавить сценарий", "Add scenario")) {
-                    Section(L("Открытые приложения", "Open apps")) {
-                        ForEach(AppName.running(), id: \.id) { app in
-                            Button(app.name) {
-                                let preset = Scenario.presets.first { $0.apps.contains(app.id) }
-                                addScenario(preset ?? Scenario(name: app.name, apps: [app.id]))
-                            }
-                        }
+                PopoverMenu(items: scenarioItems, width: 260) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
+                        Text(L("Добавить сценарий", "Add scenario")).font(TType.body)
                     }
-                    Section(L("Готовые сценарии", "Templates")) {
-                        ForEach(Scenario.presets, id: \.id) { preset in
-                            Button(preset.name) { addScenario(preset) }
-                        }
-                    }
+                    .foregroundStyle(Palette.accent)
+                    .frame(minHeight: DS.hit)
                 }
-                .fixedSize()
                 Button(L("+ Пустой", "+ Blank")) { addScenario(Scenario(name: L("Новый сценарий", "New scenario"))) }
                     .buttonStyle(.mostik(.secondary, compact: true))
                 Spacer(minLength: 0)
@@ -232,10 +241,7 @@ struct PolishExtrasSection: View {
                                 ("edit", L("Редактура", "Edit"))], selection: $previewMode)
                 .onChange(of: previewMode) { extras.preview.cancel() }
             if previewMode == "edit" {
-                Picker(L("Стиль", "Style"), selection: $variant) {
-                    ForEach(TonePreview.variants, id: \.0) { tag, title in Text(title).tag(tag) }
-                }
-                    .pickerStyle(.menu)
+                FormMenu(options: TonePreview.variants.map { ($0.0, $0.1) }, selection: $variant, label: L("Стиль", "Style"))
                     .onChange(of: variant) { extras.preview.cancel() }
             }
             if previewMode != "source" {
@@ -309,8 +315,9 @@ struct PolishExtrasSection: View {
                                   "Needs the connection below; without it the text waits until the agent finishes."),
                        isOn: Binding(get: { model.settings.agentVoice.midTurn },
                                      set: { v in var s = model.settings; s.agentVoice.midTurn = v; model.onUpdateSettings(s) }))
-            FormDivider()
-            queueHooksRow
+            if model.settings.agentVoice.midTurn || extras.queueHooksInstalled {
+                FormSub { queueHooksRow }
+            }
         }
     }
 
@@ -319,7 +326,7 @@ struct PolishExtrasSection: View {
     private var packsRow: some View {
         VStack(alignment: .leading, spacing: 0) {
             FormRow(title: L("Стили из папки", "Styles from a folder"),
-                    hint: L("Указания и замены слов; ⌃⌘Y — стиль по кругу.", "Instructions and word swaps; ⌃⌘Y cycles styles."),
+                    hint: L("Папка с вашими указаниями и заменами слов. ⌃⌘Y переключает стили по кругу.", "A folder with your instructions and word swaps. ⌃⌘Y cycles through styles."),
                     details: L("Папка на стиль: prompt.md с указаниями и dictionary.txt с терминами и заменами «кубер → Kubernetes». ⌃⌘Y переключает стиль по кругу — встроенные, затем файлы.",
                                "A folder per style: prompt.md with instructions and dictionary.txt with terms and “kube → Kubernetes” replacements. ⌃⌘Y cycles styles — built-in, then files.")) {
                 HStack(spacing: DS.Space.xs) {

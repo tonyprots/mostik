@@ -62,8 +62,9 @@ struct SettingsTab: View {
         }
     }
 
-    private static let scrollTargets: Set<String> = [SettingsRoute.meetingModel, SettingsRoute.models,
-                                                     SettingsRoute.developer, SettingsRoute.doctor]
+    private static let scrollTargets: Set<String> = [SettingsRoute.meetingModel, SettingsRoute.meetingDeveloper, SettingsRoute.models,
+                                                     SettingsRoute.developer, SettingsRoute.doctor,
+                                                     "triggers", "apps", "voice", "styles", "more", "agentDeveloper"]
 
     private var header: some View {
         VStack(alignment: .leading, spacing: DS.Space.xxs) {
@@ -128,15 +129,14 @@ struct SettingsTab: View {
                        hint: L("Нажмите клавишу дважды — говорите, не держа её. Ещё раз — стоп.",
                                "Tap the key twice to talk without holding it. Tap again to stop."),
                        isOn: bind(\.handsFreeDoubleTap))
-            FormDivider()
-            // Окошко диктовки перетаскивается мышью (решение автора); вернуть — здесь.
-            FormRow(title: L("Окошко диктовки", "Dictation window"),
-                    hint: model.hudMoved
-                        ? L("Стоит там, куда вы его перетащили.", "It stays where you dragged it.")
-                        : L("Внизу по центру экрана. Его можно перетащить мышью.", "Bottom centre of the screen. Drag it to move it.")) {
-                Button(L("Вернуть на место", "Move back")) { model.onResetHUDPosition() }
-                    .buttonStyle(.mostik(.secondary, compact: true))
-                    .disabled(!model.hudMoved)
+            // Окошко диктовки перетаскивается мышью (решение автора); строка есть, только когда его есть куда вернуть.
+            if model.hudMoved {
+                FormDivider()
+                FormRow(title: L("Окошко диктовки", "Dictation window"),
+                        hint: L("Стоит там, куда вы его перетащили.", "It stays where you dragged it.")) {
+                    Button(L("Вернуть вниз экрана", "Move back to the bottom")) { model.onResetHUDPosition() }
+                        .buttonStyle(.mostik(.secondary, compact: true))
+                }
             }
         }
 
@@ -163,13 +163,7 @@ struct SettingsTab: View {
                        isOn: bind(\.launchAtLogin))
         }
 
-        // Редкое — свёрнуто со сводкой; если что-то уже включено, группа открыта сразу.
-        let mouseOn = model.settings.mouseTrigger != "off"
-        let headsetOn = model.settings.headsetTrigger
-        FormDisclosure(title: L("Другие способы начать запись", "Other ways to start recording"),
-                       contents: L("Сочетание, мышь, гарнитура", "Shortcut, mouse, headset"),
-                       state: otherTriggersState(mouse: mouseOn, headset: headsetOn, toggle: model.settings.toggleShortcutEnabled),
-                       open: mouseOn || headsetOn || model.settingsReveal == "triggers") {
+        FormGroup(title: L("Другие способы начать запись", "Other ways to start recording")) {
             FormToggle(title: L("Начать и остановить сочетанием", "Start and stop with a shortcut"),
                        keys: ["⌥", "Space"],
                        hint: L("Из любого приложения. Другие приложения это сочетание не получат.",
@@ -190,14 +184,7 @@ struct SettingsTab: View {
                                   "The keyboard media key stops controlling music too."),
                        isOn: bind(\.headsetTrigger))
         }
-    }
-
-    private func otherTriggersState(mouse: Bool, headset: Bool, toggle: Bool) -> String {
-        var on: [String] = []
-        if toggle { on.append(L("сочетание", "shortcut")) }
-        if mouse { on.append(L("мышь", "mouse")) }
-        if headset { on.append(L("гарнитура", "headset")) }
-        return on.isEmpty ? L("всё выключено", "all off") : L("включено: ", "on: ") + on.joined(separator: ", ")
+        .id("triggers")
     }
 
     // MARK: pane text
@@ -222,7 +209,7 @@ struct SettingsTab: View {
                 PolishCloudConsent(model: model)
             } else if backend == .claude {
                 FormDivider()
-                FormRow(title: L("Через что", "Run through"), hint: cloudCLIHint) {
+                FormRow(title: L("Какой программой", "Which app to use"), hint: cloudCLIHint) {
                     Segmented(options: [(PolishCLI.auto, L("Сам", "Auto")), (.claude, "Claude"), (.codex, "Codex")],
                               selection: Binding(get: { model.settings.polish.cli },
                                                  set: { choice in
@@ -259,16 +246,13 @@ struct SettingsTab: View {
 
         // Слепой раунд 4: сценарии и прежние «Исключения» — одна группа с явным порядком.
         let p = model.settings.polish
-        let appRules = p.scenarios.count + p.forcedOff.count
-        FormDisclosure(title: L("Приложения и сайты", "Apps and sites"),
-                       contents: L("Сценарии и исключения", "Scenarios and exceptions"),
-                       state: appRules == 0 ? L("везде общие правила", "general rules everywhere")
-                                            : L10n.plural(appRules, ru: "своё правило", "своих правила", "своих правил",
-                                                          en: "custom rule", "custom rules"),
-                       open: appRules > 0 || model.settingsReveal == "apps") {
-            FormNote(text: L("Что важнее: сценарий → исключение → общие правила. Подошли несколько сценариев — действует верхний.",
-                             "What wins: scenario → exception → general rules. If several scenarios match, the top one wins."))
-            FormDivider()
+        FormGroup(title: L("Приложения и сайты", "Apps and sites")) {
+            // Порядок важен, только когда правил больше одного.
+            if p.scenarios.count + p.forcedOff.count > 1 {
+                FormNote(text: L("Что важнее: сценарий → исключение → общие правила. Подошли несколько сценариев — действует верхний.",
+                                 "What wins: scenario → exception → general rules. If several scenarios match, the top one wins."))
+                FormDivider()
+            }
             PolishExtrasSection(model: model, parts: [.scenarios])
             if backend != .off {
                 FormDivider()
@@ -284,68 +268,38 @@ struct SettingsTab: View {
             }
         }
 
-        // Действия голосом — реже нужны, чем правила: свёрнуты, пока ничего не включено.
-        let editOn = model.settings.voiceEdit
-        let intentsOn = model.settings.voiceIntents.enabled
-        FormDisclosure(title: L("Действия голосом", "Voice actions"),
-                       contents: L("Правка выделенного, встречи и письма", "Edit a selection, events and emails"),
-                       state: voiceActionsState(edit: editOn, intents: intentsOn),
-                       open: editOn || intentsOn || model.settingsReveal == "voice") {
+        .id("apps")
+
+        FormGroup(title: L("Действия голосом", "Voice actions")) {
             VoiceEditSettingsRow(model: model)
             FormDivider()
             VoiceIntentSettingsSection(model: model)  // D6: действия голосом по ⌃⌘K
         }
+        .id("voice")
 
-        FormDisclosure(title: backend == .off ? L("Разовые режимы", "One-off modes") : L("Стили и разовые режимы", "Styles and one-off modes"),
-                       contents: L("Перевод, задача для агента", "Translation, task for an agent"),
-                       state: backend == .off ? L("нужна модель", "model required") : stylesState,
-                       open: model.settingsReveal == "styles", grouped: false) {
-            PolishExtrasSection(model: model, parts: backend == .off ? [.modes] : [.styleFiles, .modes, .tone])
+        // Разовым режимам и стилям нужна модель: без неё их нет.
+        if backend != .off {
+            PolishExtrasSection(model: model, parts: [.styleFiles, .modes, .tone])
+                .id("styles")
         }
-    }
-
-    private func voiceActionsState(edit: Bool, intents: Bool) -> String {
-        var on: [String] = []
-        if edit { on.append(L("правка", "edit")) }
-        if intents { on.append(L("встречи и письма", "events and emails")) }
-        return on.isEmpty ? L("всё выключено", "all off") : L("включено: ", "on: ") + on.joined(separator: ", ")
-    }
-
-    /// Какой стиль действует сейчас: встроенный или из папки.
-    private var stylesState: String {
-        if let id = model.settings.polish.pack, let pack = model.polishExtras.packs.first(where: { $0.id == id }) {
-            return L("стиль «\(pack.name)»", "style “\(pack.name)”")
-        }
-        return L("встроенный стиль", "built-in style")
     }
 
     /// Строка модели на этом Mac из каталога движка (`purpose == "llm"`).
     private var localModelRow: ModelRow? { model.models.rows.first { $0.purpose == "llm" } }
 
-    /// Модель выбрана, но не скачана: «Скачать» и ход загрузки прямо под выбором.
+    /// Модель выбрана, но не скачана: ход загрузки прямо под выбором.
     private var localModelMissing: some View {
         Observing(object: model.models) {
             if let row = localModelRow, !row.installed {
                 FormDivider()
-                localModelDownload(row)
+                ModelDownloadRow(models: model.models, row: row)
             }
         }
     }
 
-    private func localModelDownload(_ row: ModelRow) -> some View {
-        FormRow(title: L("Модель на этом Mac", "On-device model"),
-                hint: L("Не установлена · ", "Not installed · ") + ModelCatalog.size(row.size, russian: L10n.isRussian),
-                warning: true) {
-            if let p = model.models.progress[row.key] {
-                Text(ModelCatalog.size(p.done, russian: L10n.isRussian) + L(" из ", " of ")
-                     + ModelCatalog.size(p.total, russian: L10n.isRussian))
-                    .font(TType.body.monospacedDigit()).foregroundStyle(Palette.inkSecondary)
-            } else {
-                Button(L("Скачать", "Download")) { model.models.start([row.key]) }
-                    .buttonStyle(.mostik(.secondary, compact: true))
-                    .disabled(model.models.downloading)
-            }
-        }
+    /// Выбрали модель на этом Mac, а её нет — качается сама, размер и «Остановить» видны под выбором.
+    private func downloadLocalModel() {
+        if let row = localModelRow, !row.installed, !model.models.scheduled(row.key) { model.models.start([row.key]) }
     }
 
     /// Claude включён: где сейчас текст и как вернуть. Строка сводки приватности — тут же, тем же видом.
@@ -493,6 +447,7 @@ struct SettingsTab: View {
         s.polish.backend = backend
         s.polish.pausedBackend = nil  // выбор в Настройках главнее быстрого выключателя в меню
         model.onUpdateSettings(s)
+        if backend == .mlx { downloadLocalModel() }
     }
 
     // MARK: pane meetings
@@ -533,6 +488,7 @@ struct SettingsTab: View {
                                                  var s = model.settings
                                                  s.meetingBackend = choice.backend
                                                  model.onUpdateSettings(s)
+                                                 if choice == .mlx { downloadLocalModel() }
                                              }))
                     .accessibilityLabel(L("Модель для встреч", "Model for meetings"))
             }
@@ -563,17 +519,23 @@ struct SettingsTab: View {
 
         PolishExtrasSection(model: model, parts: [.midTurn])
 
-        FormGroup(title: L("Окна агентов и терминал", "Agent windows and terminal")) {
-            AgentVoiceSection(model: model, part: .tmux)
-            FormDivider()
+        FormGroup(title: L("Окна агентов и рабочие часы", "Agent windows and working hours")) {
             FormRow(title: L("Приложения агентов", "Agent apps"),
                     hint: L("Mostik сам находит окна с агентом.", "Mostik finds agent windows by itself."),
                     details: agentDetectionDetails) { EmptyView() }
             AppOverrideList(overrides: model.settings.agentPolicy.forcedOn.map { ($0, true) } + model.settings.agentPolicy.forcedOff.map { ($0, false) },
                             onTitle: L("агент", "agent"), offTitle: L("не агент", "not agent"),
                             set: { bundle, on in setOverride(bundle, on) })
+            FormDivider()
             AgentToolsSection(model: model, part: .more)
         }
+        .id("more")
+
+        FormGroup(title: L("Для разработчиков", "For developers")) {
+            AgentToolsSection(model: model, part: .developer)
+            AgentVoiceSection(model: model, part: .tmux)
+        }
+        .id("agentDeveloper")
     }
 
     private var agentDetectionDetails: String {
@@ -908,6 +870,8 @@ struct SettingsSidebar: View {
             // Вставка по ходу и буфер видны, только когда им есть с чем работать.
             model.visibleSettingsPanes.contains($0.pane)
                 && ($0.id != "streamInsert" || model.settings.polish.effectiveBackend == .mlx)
+                && ($0.id != "tmuxPaste" || model.agentVoice.tmuxAvailable)
+                && ($0.reveal != "styles" || model.settings.polish.consentedBackend != .off)
                 && ($0.id != "askCloud" || MeetingCloudPolicy.cloudAllowed(model.settings))
                 && ($0.id != "contextClipboard" || model.settings.polish.contextInUse)
         }

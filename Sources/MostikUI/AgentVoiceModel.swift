@@ -79,13 +79,13 @@ struct AgentVoiceSection: View {
     }
 
     @ViewBuilder private var tmux: some View {
+        // Нет tmux — нечего и показывать: он только у тех, кто работает в терминале.
         if voice.tmuxAvailable {
-            toggle(L("Вставлять в панель tmux", "Paste into a tmux pane"),
-                   L("Текст попадёт прямо в окно агента, буфер обмена не трогается.", "Text goes straight into the agent’s pane; the clipboard is untouched."),
+            FormDivider()
+            toggle(L("Вставлять прямо в tmux", "Paste straight into tmux"),
+                   L("Если терминал открыт через tmux, текст попадёт сразу к агенту, а буфер обмена не изменится.",
+                     "If your terminal runs tmux, text goes straight to the agent and the clipboard stays as it was."),
                    tmuxDetails, \.tmuxPaste)
-        } else {
-            FormCollapsed(title: L("Вставлять в панель tmux", "Paste into a tmux pane"),
-                          reason: L("tmux не найден: установите его и перезапустите Mostik.", "tmux not found: install it and restart Mostik."))
         }
     }
 
@@ -112,13 +112,14 @@ struct AgentVoiceSection: View {
                          "When Claude Code finishes a turn or needs permission — a sound and a voice: “Mostik needs your permission.” Different sounds. Waits while you dictate."),
                        \.announce)
                 if s.announce {
-                    FormDivider()
-                    hooksRow
-                    AgentVoicePickerRows(model: model)  // A1: выбор установленного голоса
-                    FormDivider()
-                    toggle(L("Читать первую фразу ответа", "Read the first sentence of the reply"),
-                           L("После «готово» — начало ответа, без кода и ссылок.", "After “done”, the start of the reply, no code or links."),
-                           nil, \.announceSummary)
+                    FormSub {
+                        hooksRow
+                        AgentVoicePickerRows(model: model)  // A1: выбор установленного голоса
+                        FormDivider()
+                        toggle(L("Читать первую фразу ответа", "Read the first sentence of the reply"),
+                               L("После «готово» — начало ответа, без кода и ссылок.", "After “done”, the start of the reply, no code or links."),
+                               nil, \.announceSummary)
+                    }
                 }
             }
         }

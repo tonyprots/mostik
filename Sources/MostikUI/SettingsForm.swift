@@ -107,79 +107,6 @@ struct FormGroup<Content: View>: View {
     }
 }
 
-/// Группа, свёрнутая до заголовка со сводкой (R3b): редкие настройки не занимают экран,
-/// пока их не раскрыли. Включённая настройка внутри — повод открыть группу сразу.
-/// Сводка у всех групп в одном формате (слепой раунд 4): «что внутри · состояние»,
-/// без сочетаний клавиш — они живут кейкапами в строках.
-struct FormDisclosure<Content: View>: View {
-    let title: String
-    /// Что внутри, словами: «Модели, второе распознавание, диагностика».
-    let contents: String
-    /// Состояние сейчас: «5 моделей установлено», «всё выключено».
-    let state: String
-    /// Внутри что-то мешает работе: состояние охрой, чтобы беда не пряталась за свёрнутым блоком.
-    let warning: Bool
-    @State private var open: Bool
-    /// `false` — внутри уже свои группы (`FormGroup`): раскрытое идёт ими, без карточки вокруг карточек.
-    let grouped: Bool
-    @ViewBuilder var content: Content
-
-    init(title: String, contents: String, state: String, warning: Bool = false, open: Bool = false, grouped: Bool = true,
-         @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.contents = contents
-        self.state = state
-        self.warning = warning
-        self.grouped = grouped
-        _open = State(initialValue: open)
-        self.content = content()
-    }
-
-    /// Сводка одной строкой — для VoiceOver и проверок формата.
-    static func summary(contents: String, state: String) -> String { contents + " · " + state }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DS.Space.xs) {
-            Button { withAnimation(Motion.spring) { open.toggle() } } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .rotationEffect(.degrees(open ? 90 : 0))
-                        .frame(width: 12)
-                    Text(title).font(FormType.groupTitle).fixedSize()
-                    Spacer(minLength: DS.Space.s)
-                    if !open {
-                        (Text(contents + " · ").foregroundStyle(Palette.inkSecondary)
-                         + Text(state).foregroundStyle(warning ? Palette.doubt : Palette.ink))
-                            .font(FormType.hint)
-                            .lineLimit(1)
-                            .truncationMode(.head)
-                    }
-                }
-                .foregroundStyle(Palette.inkSecondary)
-                // Слева — по заголовкам групп, справа — по правой колонке контролов в карточках.
-                .padding(.leading, DS.Space.xxs)
-                .padding(.trailing, DS.Space.m)
-                .frame(minHeight: DS.hit)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(title)
-            .accessibilityValue(open ? L("развёрнуто", "expanded") : Self.summary(contents: contents, state: state))
-            .accessibilityAddTraits(.isHeader)
-            if open {
-                if grouped {
-                    FormGroup { content }
-                        .transition(.opacity)
-                } else {
-                    VStack(alignment: .leading, spacing: DS.Space.l) { content }
-                        .transition(.opacity)
-                }
-            }
-        }
-    }
-}
-
 /// Разделитель строк внутри группы.
 struct FormDivider: View {
     var body: some View { Hairline() }
@@ -429,10 +356,11 @@ struct FormMenu<Value: Hashable>: View {
     let options: [(Value, String)]
     @Binding var selection: Value
     let label: String
-    @Environment(\.mostikSnapshot) private var snapshot
 
     var body: some View {
-        if snapshot {
+        PopoverMenu(items: options.enumerated().map { i, option in
+            PopoverAction(id: "\(i)", title: option.1, symbol: option.0 == selection ? "checkmark" : "") { selection = option.0 }
+        }, width: 220) {
             HStack(spacing: 6) {
                 Text(current).font(TType.body).foregroundStyle(Palette.ink)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
@@ -443,17 +371,9 @@ struct FormMenu<Value: Hashable>: View {
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous).strokeBorder(Palette.edgeStrong))
             .frame(minHeight: DS.hit)
-        } else {
-            Picker(label, selection: $selection) {
-                ForEach(options.indices, id: \.self) { i in
-                    Text(options[i].1).tag(options[i].0)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .fixedSize()
-            .frame(minHeight: DS.hit)
         }
+        .accessibilityLabel(label)
+        .accessibilityValue(current)
     }
 
     private var current: String { options.first { $0.0 == selection }?.1 ?? "—" }
@@ -502,7 +422,6 @@ struct AppOverrideList: View {
     var set: (String, Bool?) -> Void
     @State private var typing = false
     @State private var typed = ""
-    @Environment(\.mostikSnapshot) private var snapshot
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -540,25 +459,19 @@ struct AppOverrideList: View {
                         .buttonStyle(.mostik(.quiet, compact: true))
                     Button(L("Добавить", "Add")) { add(typed) }
                         .buttonStyle(.mostik(.secondary, compact: true))
-                } else if snapshot {
-                    addLabel
                 } else {
-                    Menu {
-                        let apps = AppName.running().filter { app in !overrides.contains { $0.0 == app.id } }
-                        ForEach(apps, id: \.id) { app in
-                            Button(app.name) { set(app.id, onTitle != nil) }
-                        }
-                        if !apps.isEmpty { Divider() }
-                        Button(L("Другое — по идентификатору…", "Other, by identifier…")) { typing = true }
-                    } label: { addLabel }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
+                    PopoverMenu(items: addItems, width: 260) { addLabel }
                 }
                 Spacer(minLength: 0)
             }
             .frame(minHeight: 44)
         }
+    }
+
+    private var addItems: [PopoverAction] {
+        AppName.running().filter { app in !overrides.contains { $0.0 == app.id } }
+            .map { app in PopoverAction(id: app.id, title: app.name, symbol: "app") { set(app.id, onTitle != nil) } }
+            + [PopoverAction(id: "other", title: L("Другое — по идентификатору…", "Other, by identifier…"), symbol: "keyboard") { typing = true }]
     }
 
     private var addLabel: some View {

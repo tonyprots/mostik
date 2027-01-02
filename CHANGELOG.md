@@ -32,6 +32,9 @@ English text follows each release.
 - Вышли со звонка, и запись остановится сама. Если по календарю прошло 90 % встречи, сразу. Если меньше или встречи в календаре нет, через минуту, и это можно отменить. Вернулись на звонок, и запись идёт дальше. Переключателя нет. Раньше запись останавливалась и по времени в календаре, даже если разговор продолжался.
 - Слайды звонка снимаются по умолчанию, если у Mostik есть доступ «Запись экрана». У тех, кто уже пользуется Mostik, остаётся прежний выбор.
 - «Узнавать собеседников по голосу» само скачивает модель голоса. Вместо трёх режимов шума и эха один переключатель «Убирать эхо, если звонок звучит вслух».
+- В «Основном», «Тексте» и «Агентах» больше нет свёрнутых блоков и серых переключателей: видно только то, что сейчас работает. Подпункты стоят с отступом под своей настройкой. Всё для разработчиков собрано внизу «Агентов».
+- Выбрали модель «На этом Mac», и она скачается сама. Размер и «Остановить» видны под выбором.
+- Списки в настройках («Добавить сценарий», «Добавить приложение», срок хранения, микрофон, голос) открываются в собственном окошке, а не в системном меню, которое на macOS 27.3 не открывалось.
 - Остальные настройки на месте и значений не поменяли.
 
 ### Словарь и диктовки
@@ -67,6 +70,9 @@ English:
 - When you leave a call, recording stops by itself. If 90% of the calendar meeting has passed, it stops right away. If less, or there is no calendar event, it stops after a minute, and you can cancel that. Return to the call and recording goes on. There is no switch. Before, recording could also stop at the calendar end time even while people were still talking.
 - Call slides are captured by default if Mostik has Screen Recording access. If you already use Mostik, your earlier choice stays.
 - “Recognise people by voice” downloads the voice model itself. Instead of three noise and echo modes there is one switch, “Remove echo when the call plays out loud”.
+- General, Text and Agents no longer have collapsed blocks or greyed-out switches: you see only what works right now, with sub-options indented under their setting. Everything for developers is at the bottom of Agents.
+- Choose the on-device model and it downloads by itself, with its size and Pause shown below the choice.
+- Lists in Settings (“Add scenario”, “Add an app”, how long to keep things, microphone, voice) open in Mostik’s own popover instead of the system menu, which did not open on macOS 27.3.
 - All other settings are still there and kept their values.
 - The Glossary opens on My words. Adding a word takes one line: how it is spelled and, if needed, how it is heard. Below are the corrections you made twice and your words as a table. Importing from Handy, Wispr Flow, a CSV file or the clipboard is under “Import words…”.
 - On the left you see how many words Mostik listens for and of which kinds, then My words, All words and “Where else to look for words”: the project, folders and calendar. A word’s icon has the color of its kind.

@@ -105,7 +105,7 @@ enum SettingsInventory {
         e("Рабочие часы до", "agents", "\\.workEnd", "AgentToolsModel.swift", via: "AgentToolsSection(model: model, part: .more)"),
         e("Выходные", "agents", "\\.weekends", "AgentToolsModel.swift", via: "AgentToolsSection(model: model, part: .more)"),
         e("Участники встречи", "agents", "\\.includeAttendees", "AgentToolsModel.swift", via: "AgentToolsSection(model: model, part: .more)"),
-        e("Команда mostik", "agents", "cliRow", "AgentToolsModel.swift", via: "AgentToolsSection(model: model, part: .more)"),
+        e("Команда mostik", "agents", "cliRow", "AgentToolsModel.swift", via: "AgentToolsSection(model: model, part: .developer)"),
         // Приватность и данные
         e("Что уходит с этого Mac", "privacy", "PrivacyLedger"),
         e("Ничего не отправлять", "privacy", "s.sendNothing = on", "PrivacySettingsViews.swift", via: "SendNothingSection"),

@@ -590,19 +590,20 @@ struct AgentVoicePickerRows: View {
                         .foregroundStyle(Palette.inkSecondary)
                 }
             } else {
-                Menu {
-                    ForEach(options) { voice in
-                        Button(label(voice)) {
-                            var s = model.settings
-                            s.agentVoice[keyPath: keyPath] = voice.id
-                            model.onUpdateSettings(s)
-                        }
+                PopoverMenu(items: options.map { voice in
+                    PopoverAction(id: voice.id, title: label(voice), symbol: voice.id == chosen?.id ? "checkmark" : "") {
+                        var s = model.settings
+                        s.agentVoice[keyPath: keyPath] = voice.id
+                        model.onUpdateSettings(s)
                     }
-                } label: {
-                    Text(chosen.map(label) ?? "—").font(TType.body)
+                }) {
+                    HStack(spacing: 4) {
+                        Text(chosen.map(label) ?? "—").font(TType.body).foregroundStyle(Palette.ink)
+                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Palette.inkSecondary)
+                    }
+                    .frame(minHeight: DS.hit)
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
                 Button { if let chosen { live.onPreviewVoice(chosen.id, sample) } } label: {
                     Image(systemName: "play.fill").font(.system(size: 11, weight: .semibold))
                 }

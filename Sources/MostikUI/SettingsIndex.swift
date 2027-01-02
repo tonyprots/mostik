@@ -72,10 +72,10 @@ struct SettingsIndex {
             Item(id: "fileMentions", pane: .agents, title: L("Ссылки на файлы проекта", "Project file mentions"), keywords: "@file файл"),
             Item(id: "announce", pane: .agents, title: L("Озвучивать агента", "Speak agent updates"), keywords: "voice hooks озвучка голос premium"),
             Item(id: "midTurn", pane: .agents, title: L("Диктовать, пока агент занят", "Dictate while the agent is busy"), keywords: "queue hooks очередь"),
-            Item(id: "tmuxPaste", pane: .agents, title: L("Вставлять в панель tmux", "Paste into a tmux pane"), keywords: "tmux terminal терминал", reveal: "more"),
+            Item(id: "tmuxPaste", pane: .agents, title: L("Вставлять прямо в tmux", "Paste straight into tmux"), keywords: "tmux terminal терминал", reveal: "agentDeveloper"),
             Item(id: "agentApps", pane: .agents, title: L("Приложения агентов", "Agent apps"), keywords: "bundle id cursor zed редактор", reveal: "more"),
-            Item(id: "agentHint", pane: .agents, title: L("Ближайшая встреча — агенту на старте", "Your next meeting, to the agent at start"), keywords: "hook calendar календарь рабочие часы выходные участники attendees", reveal: "more"),
-            Item(id: "mostikCommand", pane: .agents, title: L("Команда mostik в терминале", "The mostik command in a terminal"), keywords: "cli json spec", reveal: "more"),
+            Item(id: "agentHint", pane: .agents, title: L("Рассказать агенту о ближайшей встрече", "Tell the agent about your next meeting"), keywords: "hook calendar календарь рабочие часы выходные участники attendees", reveal: "more"),
+            Item(id: "mostikCommand", pane: .agents, title: L("Команда mostik в терминале", "The mostik command in a terminal"), keywords: "cli json spec", reveal: "agentDeveloper"),
             Item(id: "meetingSuggestions", pane: .meetings, title: L("Предложения после встречи", "Suggestions after a meeting"), keywords: "задачи термины имена предложения tasks proposals"),
             Item(id: "askCloud", pane: .meetings, title: L("Облачный ИИ для вопросов", "Cloud AI for questions"), keywords: "спросить ask cloud claude codex вопрос", reveal: SettingsRoute.meetingModel),
             // Приватность

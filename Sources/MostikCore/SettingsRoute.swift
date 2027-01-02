@@ -29,6 +29,8 @@ public enum SettingsRoute: Equatable, Sendable {
     public static let doctor = "doctor"
     /// Группа «После встречи» в разделе «Встречи»: к ней прокручивают.
     public static let meetingModel = "meetingModel"
+    /// Свои скрипты в разделе «Встречи».
+    public static let meetingDeveloper = "meetingDeveloper"
 
     /// Прежние разделы (9 штук) → новый раздел и что в нём раскрыть.
     /// Старое имя могло остаться в ссылке из кода или в памяти окна — ведём туда, где теперь его настройки.
