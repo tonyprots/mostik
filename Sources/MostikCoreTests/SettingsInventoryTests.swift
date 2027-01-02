@@ -81,7 +81,7 @@ enum SettingsInventory {
         e("Облачный ИИ для вопросов", "meetings", "bind(\\.askCloud)", "AgentUXViews.swift", via: "AssistantSettingsSection(model: model, part: .askCloud)"),
         e("Подсказки во время встречи", "meetings", "\\.meetingAssist.hints", "MeetingAssistViews.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
         e("⌃⌘M", "meetings", "\\.meetingLive.hotkey", "MeetingLiveViews.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
-        e("Шумоподавление встреч", "meetings", "\\.meetingLive.meetingVoiceProcessing", "MeetingLiveViews.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
+        e("Убирать эхо, если звонок звучит вслух", "meetings", "$0.meetingLive.meetingVoiceProcessing = on", "MeetingLiveViews.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
         // GAP-5: был умолчанием без контрола; на Mac с 8 ГБ выключен по умолчанию — нужен переключатель.
         e("Расшифровка по ходу встречи", "meetings", "\\.meetingLive.liveTranscript", "MeetingLiveViews.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
         e("Своя команда", "meetings", "\\.meetingHook.enabled", "MeetingSettingsSection.swift", via: "MeetingHookRows"),
