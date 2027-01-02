@@ -134,39 +134,59 @@ public enum NamePlates {
     static let frameShare = 0.8
 
     /// Обведена ли плитка этой плашки рамкой говорящего: слева от плашки есть зелёный столбец,
-    /// а под ней — зелёная строка (рамка плитки огибает угол, где лежит плашка).
+    /// а под ней — зелёная строка (рамка плитки огибает угол, где лежит плашка). Обе — тонкие линии:
+    /// толстое зелёное рядом — это соседняя плитка с зелёным фоном, а не рамка.
     public static func framed(_ plate: Plate, in pixels: Pixels) -> Bool {
-        let reach = max(24, plate.height * 3)
+        let reach = max(24, plate.height * 3), thickest = max(6, plate.height / 2)
         // Столбец слева: от двух высот плашки над ней до её низа — рамка идёт по краю плитки.
         let columnTop = max(0, plate.y - plate.height * 2), columnBottom = min(pixels.height - 1, plate.y + plate.height)
-        guard columnBottom - columnTop >= plate.height * 2 else { return false }
-        var left = false
-        for x in stride(from: plate.x - 1, through: max(0, plate.x - reach), by: -1) {
-            var green = 0
-            for y in columnTop...columnBottom where isGreen(pixels.rgb(x, y)) { green += 1 }
-            if Double(green) / Double(columnBottom - columnTop + 1) >= frameShare { left = true; break }
-        }
-        guard left, !onGreen(plate, in: pixels) else { return false }
         // Строка снизу — прямо под плашкой: правее плитка может кончиться раньше, чем кончится строка.
         let rowLeft = max(0, plate.x), rowRight = min(pixels.width - 1, plate.x + plate.width)
-        guard rowRight - rowLeft >= 8 else { return false }
-        for y in stride(from: plate.y + plate.height, through: min(pixels.height - 1, plate.y + plate.height + reach), by: 1) {
-            var green = 0
-            for x in rowLeft...rowRight where isGreen(pixels.rgb(x, y)) { green += 1 }
-            if Double(green) / Double(rowRight - rowLeft + 1) >= frameShare { return true }
+        guard columnBottom - columnTop >= plate.height * 2, rowRight - rowLeft >= 8 else { return false }
+        let fill = greenFill(plate, in: pixels)
+        func onFrame(_ x: Int, _ y: Int) -> Bool {
+            let pixel = pixels.rgb(x, y)
+            guard isGreen(pixel) else { return false }
+            guard let fill else { return true }
+            return abs(pixel.r - fill.r) + abs(pixel.g - fill.g) + abs(pixel.b - fill.b) > 40
         }
-        return false
+        /// Первая зелёная полоса по пути от плашки — не толще рамки.
+        func thinLine(_ lines: StrideThrough<Int>, _ share: (Int) -> Double) -> Bool {
+            var thickness = 0
+            for line in lines {
+                if share(line) >= frameShare { thickness += 1 } else if thickness > 0 { break }
+            }
+            return (1...thickest).contains(thickness)
+        }
+        let column = thinLine(stride(from: plate.x - 1, through: max(0, plate.x - reach - thickest), by: -1)) { x in
+            guard x >= 0, x < pixels.width else { return 0 }
+            var green = 0
+            for y in columnTop...columnBottom where onFrame(x, y) { green += 1 }
+            return Double(green) / Double(columnBottom - columnTop + 1)
+        }
+        guard column else { return false }
+        let bottom = plate.y + plate.height
+        return thinLine(stride(from: bottom, through: min(pixels.height - 1, bottom + reach + thickest), by: 1)) { y in
+            var green = 0
+            for x in rowLeft...rowRight where onFrame(x, y) { green += 1 }
+            return Double(green) / Double(rowRight - rowLeft + 1)
+        }
     }
 
-    /// Плитка без видео, залитая зелёным (фон аватара): зелёное вокруг плашки — не рамка. Рамка тонкая,
-    /// поэтому над плашкой, внутри плитки, зелёного почти нет.
-    static func onGreen(_ plate: Plate, in pixels: Pixels) -> Bool {
+    /// Плитка без видео, залитая зелёным (фон аватара), — её цвет, иначе nil. Рамку на ней ищем по отличию
+    /// от заливки; того же цвета — не найдём, и человек просто останется без пометки «говорит».
+    static func greenFill(_ plate: Plate, in pixels: Pixels) -> (r: Int, g: Int, b: Int)? {
         let top = max(0, plate.y - plate.height * 2), bottom = max(0, plate.y - plate.height / 2)
         let left = max(0, plate.x), right = min(pixels.width, plate.x + plate.width)
-        guard bottom > top, right > left else { return false }
-        var green = 0
-        for y in top..<bottom { for x in left..<right where isGreen(pixels.rgb(x, y)) { green += 1 } }
-        return green * 2 > (bottom - top) * (right - left)
+        guard bottom > top, right > left else { return nil }
+        var green = 0, sum = (r: 0, g: 0, b: 0)
+        for y in top..<bottom { for x in left..<right {
+            let pixel = pixels.rgb(x, y)
+            if isGreen(pixel) { green += 1 }
+            sum.r += pixel.r; sum.g += pixel.g; sum.b += pixel.b
+        } }
+        let total = (bottom - top) * (right - left)
+        return green * 2 > total ? (sum.r / total, sum.g / total, sum.b / total) : nil
     }
 
     /// Лишние плашки, когда клиент сказал, сколько людей в звонке: имён больше счётчика — значит,

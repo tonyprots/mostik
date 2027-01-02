@@ -64,6 +64,16 @@ func runNamePlatesTests() {
         let plate = NamePlates.Plate(name: "Пётр Иванов", x: 36, y: 154, width: 90, height: 12)
         check(!NamePlates.framed(plate, in: frame(green: false, tile: (40, 200, 70))), "залита зелёным — не говорит")
         check(NamePlates.framed(plate, in: frame(green: true, tile: (40, 90, 200))), "рамка на синем фоне — говорит")
+        check(NamePlates.framed(plate, in: frame(green: true, tile: (47, 158, 91))), "рамка на зелёном фоне другого оттенка — говорит")
+        // Соседняя плитка с зелёным фоном: слева и снизу от чужой плашки много зелёного, но это не рамка.
+        let width = 400, height = 300, row = width * 4
+        var data = [UInt8](repeating: 40, count: row * height)
+        for y in 0..<height { for x in 0..<width where x < 100 || y > 200 {
+            let i = y * row + x * 4
+            data[i] = 47; data[i + 1] = 158; data[i + 2] = 91
+        } }
+        let near = NamePlates.Plate(name: "Анна Ли", x: 118, y: 176, width: 90, height: 12)
+        check(!NamePlates.framed(near, in: Pixels(width: width, height: height, bytesPerRow: row, data: data)), "зелёный сосед — не рамка")
     }
 
     // MARK: имя из одного слова — только после рамки
