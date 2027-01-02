@@ -33,6 +33,7 @@ from . import echo_cancel
 from . import isolation
 from . import meeting_cancel
 from . import meeting_folder as folder_contract
+from . import name_address
 from . import name_evidence
 from . import privacy
 from . import speaker_confidence
@@ -1281,6 +1282,7 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
     clues = list(resolution.clues) if resolution else []
     if name:
         clues.append(name_evidence.evidence(f"{INTERLOCUTOR} 1", name, "calendar"))
+    clues += name_address.clues(turns, invited=others_invited, own=own)
     # Голосовая память: на кого похожа метка и сходится ли голос с именами из других источников.
     # Здесь только расчёт; отпечатки пишутся ниже, после последней точки отмены.
     heard = _listen_voices(payload, out_dir, turns, evidence) if use_voices and not in_room else None
