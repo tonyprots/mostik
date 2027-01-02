@@ -42,17 +42,14 @@ public struct CallWindowOutline: Equatable, Sendable {
     /// Имя объекта интерфейса: последние части пути. Части не из латиницы и длинные числа
     /// (номер встречи, участника) скрываются.
     public static func safeIdentifier(_ identifier: String) -> String {
-        identifier.split(separator: ".").suffix(4).map { part -> String in
-            guard part.count <= 60, part.allSatisfy({ ($0.isASCII && ($0.isLetter || $0.isNumber)) || "_:<>-".contains($0) })
-            else { return "?" }
-            var out = "", digits = ""
-            func flush() { out += digits.count > 3 ? "#" : digits; digits = "" }
-            for character in part {
-                if character.isNumber { digits.append(character) } else { flush(); out.append(character) }
-            }
-            flush()
-            return out
-        }.joined(separator: ".")
+        let parts: [Substring] = identifier.split(separator: ".")
+        return parts.suffix(4).map { safePart(String($0)) }.joined(separator: ".")
+    }
+
+    private static func safePart(_ part: String) -> String {
+        let allowed = part.allSatisfy { ($0.isASCII && ($0.isLetter || $0.isNumber)) || "_:<>-".contains($0) }
+        guard part.count <= 60, allowed else { return "?" }
+        return part.replacingOccurrences(of: "[0-9]{4,}", with: "#", options: .regularExpression)
     }
 
     public static func line(_ element: Element) -> String {
