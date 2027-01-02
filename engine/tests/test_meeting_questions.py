@@ -264,6 +264,20 @@ def test_frames_ocr_goes_to_index_and_summary_inputs(tmp_path):
     assert "биллинга" in inputs.images[0]["ocr"]
 
 
+def test_many_frames_cover_the_whole_meeting(tmp_path):
+    """Слайдов больше, чем влезает в сводку: берём равномерно, а не первые минуты."""
+    frames = tmp_path / "frames"
+    frames.mkdir()
+    for minute in range(40):
+        name = f"00{minute:02d}00.jpg"
+        (frames / name).write_bytes(b"\xff\xd8\xff")
+        (frames / f"{name}.ocr.txt").write_text(f"слайд {minute}", encoding="utf-8")
+    paths = [image["path"] for image in meeting_ai.load_inputs(tmp_path).images]
+    assert len(paths) == len(set(paths)) == meeting_ai.MAX_IMAGES
+    assert paths == sorted(paths)
+    assert paths[0] == "frames/000000.jpg" and paths[-1] >= "frames/003500.jpg"
+
+
 # --- протокол ------------------------------------------------------------------------
 
 @pytest.fixture

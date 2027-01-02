@@ -9,11 +9,11 @@ import MostikCore
 extension Snapshots {
     static func settingsPaneShot(_ pane: SettingsPane) -> (name: String, height: CGFloat) {
         switch pane {
-        case .general: return ("settings-general", 720)
-        case .text: return ("settings-text", 1190)
-        case .meetings: return ("settings-meetings-pane", 2000)
-        case .agents: return ("settings-agents", 840)
-        case .recognition: return ("settings-recognition", 720)
+        case .general: return ("settings-general", 1200)
+        case .text: return ("settings-text", 1760)
+        case .meetings: return ("settings-meetings-pane", 1420)
+        case .agents: return ("settings-agents", 1400)
+        case .recognition: return ("settings-recognition", 620)
         case .privacy: return ("settings-privacy", 1440)
         }
     }
@@ -96,7 +96,7 @@ extension Snapshots {
             m.models.start(["gigaam-dev"])
             m.models.progressed(key: "gigaam-v4", done: 412_000_000, total: 946_998_954)
             m.doctor.checks = doctorProblems()
-            write(SettingsWindowView(model: m), "check-settings-recognition-problems", dir, width: 900, height: 1500, dark: true)
+            write(SettingsWindowView(model: m), "check-settings-recognition-problems", dir, width: 900, height: 1000, dark: true)
         }
         // Пауза, сроки хранения и выключенный FileVault; рядом — «Текст» с выбранным облаком на паузе.
         for pane in [SettingsPane.privacy, .text] {

@@ -101,8 +101,11 @@ struct AgentToolsSection: View {
             FormDivider()
             codexRow
             FormDivider()
-            desktopRow
-            FormDivider()
+            // Пакета нет в сборке — ставить нечего, строки нет.
+            if tools.desktopPackageReady {
+                desktopRow
+                FormDivider()
+            }
             // После волны 2 настройка правит не только хук, но и ответы MCP о календаре
             // (list_calendar_events, get_brief) — поэтому она здесь, а не под выключателем хука.
             attendeesToggle
@@ -302,7 +305,6 @@ struct AgentToolsSection: View {
                 hint: L("Встречи только на чтение; прочитанное уйдёт в облако Anthropic.", "Meetings, read-only; what Claude reads goes to Anthropic’s cloud."),
                 details: AgentIntegration.claudeDesktopDetails()) {
             Button(L("Установить…", "Install…")) { tools.onOpenDesktop() }
-                .disabled(!tools.desktopPackageReady)
                 .buttonStyle(.mostik(.secondary, compact: true))
         }
     }

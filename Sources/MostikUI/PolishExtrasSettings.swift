@@ -149,7 +149,7 @@ struct PolishExtrasSection: View {
         }
     }
 
-    /// Сначала готовые сценарии, потом открытые сейчас приложения.
+    /// Сначала готовые сценарии, потом открытые сейчас приложения, в конце — пустой.
     private var scenarioItems: [PopoverAction] {
         Scenario.presets.map { preset in
             PopoverAction(id: "preset-" + preset.id, title: preset.name, hint: L("Готовый сценарий", "Template"), symbol: "sparkles") { addScenario(preset) }
@@ -158,7 +158,9 @@ struct PolishExtrasSection: View {
                 let preset = Scenario.presets.first { $0.apps.contains(app.id) }
                 addScenario(preset ?? Scenario(name: app.name, apps: [app.id]))
             }
-        }
+        } + [PopoverAction(id: "blank", title: L("Пустой сценарий", "Blank scenario"), hint: L("Всё настроите сами", "Set everything up yourself"), symbol: "plus") {
+            addScenario(Scenario(name: L("Новый сценарий", "New scenario")))
+        }]
     }
 
     private var scenarioRows: some View {
@@ -186,8 +188,6 @@ struct PolishExtrasSection: View {
                     .foregroundStyle(Palette.accent)
                     .frame(minHeight: DS.hit)
                 }
-                Button(L("+ Пустой", "+ Blank")) { addScenario(Scenario(name: L("Новый сценарий", "New scenario"))) }
-                    .buttonStyle(.mostik(.secondary, compact: true))
                 Spacer(minLength: 0)
             }
             .padding(.top, DS.Space.s)
@@ -287,20 +287,22 @@ struct PolishExtrasSection: View {
 
     /// Редкое — в «Распознавание → Для разработчиков»: буфер обмена как контекст и вставка по ходу.
     /// Строки, которой сейчас не с чем работать, нет: серый тумблер только спрашивает, почему он серый.
-    @ViewBuilder private var advanced: some View {
-        if p.contextInUse {
-            FormDivider()
-            contextToggle(L("Буфер обмена как подсказка модели", "Clipboard as a hint for the model"),
-                          L("Выключен: в буфере бывают пароли и чужие данные.", "Off by default: clipboards hold passwords and others’ data."),
-                          nil, \.clipboard)
-        }
-        if p.effectiveBackend == .mlx {
-            FormDivider()
-            FormToggle(title: L("Вставлять по ходу причёсывания", "Insert while polishing"),
-                       hint: L("Предложения появляются, пока модель пишет дальше.", "Sentences appear while the model keeps writing."),
-                       details: L("Готовые предложения появляются в поле, пока модель пишет дальше. Если финальный текст отличается, Mostik заменит его, пока вы не начали печатать. Иначе положит в буфер.",
-                                  "Finished sentences appear while the model keeps writing. If the final text differs, Mostik replaces it until you start typing; otherwise it goes to the clipboard."),
-                       isOn: Binding(get: { p.streamInsert }, set: { v in update { $0.streamInsert = v } }))
+    private var advanced: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if p.contextInUse {
+                FormDivider()
+                contextToggle(L("Буфер обмена как подсказка модели", "Clipboard as a hint for the model"),
+                              L("Выключен: в буфере бывают пароли и чужие данные.", "Off by default: clipboards hold passwords and others’ data."),
+                              nil, \.clipboard)
+            }
+            if p.effectiveBackend == .mlx {
+                FormDivider()
+                FormToggle(title: L("Вставлять по ходу причёсывания", "Insert while polishing"),
+                           hint: L("Предложения появляются, пока модель пишет дальше.", "Sentences appear while the model keeps writing."),
+                           details: L("Готовые предложения появляются в поле, пока модель пишет дальше. Если финальный текст отличается, Mostik заменит его, пока вы не начали печатать. Иначе положит в буфер.",
+                                      "Finished sentences appear while the model keeps writing. If the final text differs, Mostik replaces it until you start typing; otherwise it goes to the clipboard."),
+                           isOn: Binding(get: { p.streamInsert }, set: { v in update { $0.streamInsert = v } }))
+            }
         }
     }
 

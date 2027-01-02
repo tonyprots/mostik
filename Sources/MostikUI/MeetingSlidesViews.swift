@@ -223,6 +223,7 @@ struct MeetingSlideOverlay: View {
         .onAppear { focused = true }
         .onKeyPress(.leftArrow) { step(-1); return .handled }
         .onKeyPress(.rightArrow) { step(1); return .handled }
+        .onKeyPress(keys: [.delete, .deleteForward]) { _ in remove(); return .handled }
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
     }
@@ -230,6 +231,14 @@ struct MeetingSlideOverlay: View {
     private func step(_ delta: Int) {
         guard let index, slides.indices.contains(index + delta) else { return }
         model.openSlide = OpenSlide(meeting: open.meeting, url: slides[index + delta].url)
+    }
+
+    /// Слайд — в Корзину, открытым становится соседний: лишние подряд удаляются одной клавишей.
+    private func remove() {
+        guard let index else { return }
+        let slide = slides[index]
+        model.openSlide = MeetingSlides.neighbour(of: slide.url, in: slides).map { OpenSlide(meeting: open.meeting, url: $0.url) }
+        assist.onDeleteSlide(open.meeting, slide)
     }
 
     private func card(_ slide: MeetingSlide, index: Int) -> some View {
@@ -253,6 +262,7 @@ struct MeetingSlideOverlay: View {
                     .foregroundStyle(Palette.inkSecondary)
                 Spacer(minLength: DS.Space.s)
                 icon("folder", help: L("Показать в Finder", "Show in Finder")) { model.onRevealInFinder(slide.url) }
+                icon("trash", help: L("Убрать слайд в Корзину (⌫)", "Move slide to Trash (⌫)")) { remove() }
                 if lines.contains(where: { !$0.isMark }) {
                     Button { showInTranscript(slide.at) } label: {
                         Label(L("В расшифровке", "In transcript"), systemImage: "text.quote")
