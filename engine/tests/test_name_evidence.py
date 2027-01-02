@@ -97,3 +97,13 @@ def test_submit_contradiction_removes_guess_and_new_evidence_replaces_old(tmp_pa
     submit(folder, [evidence(A, "Тимур Белов", "context")])
     document = load(folder)
     assert document["speaker_names"] == {A: "Тимур Белов"} and "speaker_hints" not in document
+
+
+def test_submit_swaps_names_without_merging_labels(tmp_path):
+    folder = meeting(tmp_path, GROUP, attendees=PEOPLE)
+    submit(folder, [evidence(A, "Тимур Белов", "zoom"), evidence(B, "Ксения Орлова", "zoom")])
+    submit(folder, [evidence(A, "Ксения Орлова", "zoom"), evidence(B, "Тимур Белов", "zoom")])
+    document = load(folder)
+    assert document["speaker_names"] == {A: "Ксения Орлова", B: "Тимур Белов"}
+    assert [t["label"] for t in document["turns"][1:4]] == [A, "Я", B]
+    assert document["turns"][3]["speaker"] == "Тимур Белов"

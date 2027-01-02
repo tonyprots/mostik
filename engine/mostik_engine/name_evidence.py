@@ -276,11 +276,18 @@ def submit(folder: Path, items: Iterable[NameEvidence], *, attendees: Iterable[s
                                         if label not in {item.label for item in every}}, **decision.hints}
         if not document["speaker_hints"]:
             del document["speaker_hints"]
-        meeting_folder.write_json_atomic(meeting_speakers.transcript_path(folder), document)
+        # Имена ставим все разом и без слияния меток (`rename` слил бы тёзок): решение можно пересмотреть.
+        names = dict(names)
+        voices = meeting_speakers._voices(document)
         for label in sorted({item.label for item in every} - final):
-            current, chosen = names.get(label), decision.named.get(label)
-            if chosen and (current != chosen.name or sources.get(label) != chosen.source):
-                meeting_speakers.rename(folder, label, chosen.name, source=chosen.source)
-            elif current and not chosen:
-                meeting_speakers.unname(folder, label, rejected=False)
+            chosen = decision.named.get(label)
+            if chosen:
+                names[label] = chosen.name
+                voices["suggestions"] = [s for s in voices.get("suggestions") or [] if s.get("label") != label]
+            else:
+                names.pop(label, None)
+            document["speaker_names"] = names
+            meeting_speakers._set_name_source(document, label, chosen.source if chosen else None)
+            meeting_speakers._redisplay(document, label)
+        meeting_speakers.save(folder, document)
     return decision
