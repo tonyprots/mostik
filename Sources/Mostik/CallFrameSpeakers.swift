@@ -167,7 +167,7 @@ final class CallFrameSpeakers {
     nonisolated static func check(files: [String]) -> Int32 {
         for path in files {
             guard let image = NSImage(contentsOfFile: path)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return 2 }
-            let pixels = pixels(image)
+            let pixels = Self.pixels(image)
             let plates = NamePlates.plates(recognize(image), in: pixels)
             let row: [String: Any] = ["file": (path as NSString).lastPathComponent,
                                       "names": plates.filter { !$0.oneWord }.map(\.name),

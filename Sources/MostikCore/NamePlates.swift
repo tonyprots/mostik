@@ -89,7 +89,8 @@ public enum NamePlates {
             let cyrillic = letters.filter { ("а"..."я").contains($0.lowercased()) || $0 == "ё" || $0 == "Ё" }.count
             guard cyrillic == 0 || cyrillic == letters.count else { return false }
             // Аббревиатуры («ISATT», «API») — не имена.
-            return letters.count <= 3 || letters.contains(where: \.isLowercase)
+            // В имени из двух-трёх слов короткое слово может быть инициалами, одиночное «API» — нет.
+            return letters.count <= 3 && words.count > 1 || letters.contains(where: \.isLowercase)
         }
     }
 
