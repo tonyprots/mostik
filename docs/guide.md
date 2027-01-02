@@ -66,7 +66,7 @@ field. ⌃⌘Z undoes the last paste, ⌃⌘R swaps in the raw transcript. Nothi
 - **A brief before the next call.** With a calendar connected, Mostik writes a Markdown file to `briefs/` 10 minutes
   before a meeting: what was agreed last time and who promised what. Your agent can read it through MCP.
 
-<img src="images/en/meeting.png" width="880" alt="Mostik meeting summary: a short overview, what was decided, and notes built from the user's marks">
+<img src="images/en/meeting.png" width="880" alt="Mostik meeting summary: a short overview, notes built from the user's marks, tasks and what was discussed">
 
 ## Styles, translation and voice commands
 

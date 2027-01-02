@@ -59,7 +59,7 @@ Mostik записывает ваш микрофон и звук звонка о�
 
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/ru/meeting-dark.png">
-  <img src="docs/images/ru/meeting.png" width="880" alt="Итог встречи «Запуск сайта»: главное коротко, задачи с исполнителями, о чём говорили и свои заметки">
+  <img src="docs/images/ru/meeting.png" width="880" alt="Итог встречи «Запуск сайта»: главное коротко, свои заметки, задачи с исполнителями и о чём говорили">
 </picture></p>
 
 - **Расшифровка с говорящими.** Имена можно поправить прямо в тексте, а нажав на время, послушать это место.

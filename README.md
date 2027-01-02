@@ -59,7 +59,7 @@ Mostik records your microphone and the call on separate tracks. It works with Zo
 
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/en/meeting-dark.png">
-  <img src="docs/images/en/meeting.png" width="880" alt="Summary of a meeting called Website launch: a short overview, tasks with owners, what was discussed and your own notes">
+  <img src="docs/images/en/meeting.png" width="880" alt="Summary of a meeting called Website launch: a short overview, your own notes, tasks with owners and what was discussed">
 </picture></p>
 
 - **A transcript with speakers.** Fix names right in the text, or click a timestamp to hear that moment.

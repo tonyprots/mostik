@@ -477,7 +477,7 @@ struct MeetingDetail: View {
                         MeetingRecordingPage(model: model, meeting: meeting)
                     } else {
                         stateBlock
-                        MeetingMarkField(model: model, meeting: meeting)
+                        MeetingNotesBlock(notebooks: model.meetingNotebooks, folder: meeting.folder, count: 0) { EmptyView() }
                         // «Продолжить запись» и черновик вместо сорвавшейся расшифровки (W16, GAP-5).
                         MeetingLiveSlot(model: model, meeting: meeting)
                         MeetingAssistSlot(model: model, meeting: meeting)
@@ -510,8 +510,7 @@ struct MeetingDetail: View {
         // Проигрыватель встречи: звук целиком, связанный с текстом.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if meeting.state == .done && !snapshot {
-                MeetingPlayerBar(live: model.meetingLive, meeting: meeting.id,
-                                 note: sectioned ? MeetingNoteButton(model: model, meeting: meeting) : nil)
+                MeetingPlayerBar(live: model.meetingLive, meeting: meeting.id)
             }
         }
         .onAppear { preparePlayer() }

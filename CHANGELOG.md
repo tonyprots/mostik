@@ -9,7 +9,7 @@ English text follows each release.
 - Страница встречи собрана заново. В «Итоге» сразу идут сводка, слайды и ваши заметки, потом задачи, решения и темы. Отдельной вкладки «Задачи» больше нет.
 - Если сводки нет, вверху одна плашка с причиной и кнопкой, а расшифровка открыта сразу под ней.
 - Письмо, задачи и событие собраны в меню «Отправить». Файл расшифровки, ссылка на него и картинки для сводки — в меню «…». Предложения в словарь остались в левой колонке.
-- «Заметка» теперь кнопкой рядом с проигрывателем и встаёт на то место записи, где он стоит.
+- Заметки пишутся во время записи. У прошедшей встречи поля для них больше нет, а сделанные заметки стоят сразу под сводкой и слайдами.
 - Слайды звонка теперь есть на странице встречи. Лента стоит в «Итоге» и «Расшифровке», кадры идут по времени записи. Щелчок увеличивает слайд, стрелки листают. Кнопки под ним включают запись с этой секунды или ведут к реплике в расшифровке. Во время прослушивания в ленте выделен слайд, который тогда был на экране.
 - Сводку по умолчанию делает модель на этом Mac, если она скачана, а другую вы не выбирали. Расшифровка никуда не уходит. Выключенную модель Мостик сам не включит, на Mac с 8 ГБ памяти — тоже.
 - Если сводки нет, у встречи написано почему, и рядом кнопка: «Сделать на этом Mac» или «Скачать модель». Когда модель скачается, сводка этой встречи начнётся сама.
@@ -37,7 +37,7 @@ English:
 - The meeting page is rebuilt. Summary opens with the overview, the slides and your notes, followed by tasks, decisions and topics. There is no separate Tasks tab any more.
 - When there is no summary, a single card at the top says why and offers a button, with the transcript open right below it.
 - The email, tasks and calendar event are in one Send menu. The transcript file, its link and images for the summary are in the “…” menu. Glossary suggestions stay in the left column.
-- Note is now a button next to the player. The note lands at the point where the player is.
+- Notes are written while recording. A finished meeting no longer has a note field; the notes you made sit right below the overview and the slides.
 - Slides captured during a call now show up on the meeting page, in time order, in both Summary and Transcript. Click a slide to enlarge it; the arrow keys switch slides. From there you can play the recording from that moment or jump to the transcript. While the recording plays, the slide that was on screen is highlighted.
 - Summaries are now written by the model on this Mac by default, if it is downloaded and you have not chosen another one. The transcript stays on your Mac. Mostik never turns on a model you turned off, and does not do this by itself on Macs with 8 GB of memory.
 - When a meeting has no summary, it says why, with a button next to it: “Write on this Mac” or “Download the model”. Once the model is downloaded, the summary of that meeting starts by itself.

@@ -1046,7 +1046,9 @@ struct MeetingNotesBlock<Rows: View>: View {
     @ViewBuilder let rows: Rows
 
     var body: some View {
-        let personal = notebooks.books[folder]?.personalNotes ?? []
+        // Черновик остаётся, если запись оборвалась раньше, чем заметку сохранили: его тоже видно.
+        let book = notebooks.books[folder]
+        let personal = (book?.personalNotes ?? []) + (book?.draft.map { [$0] } ?? [])
         if count + personal.count > 0 {
             VStack(alignment: .leading, spacing: DS.Space.s) {
                 MeetingBlockTitle(L("Мои заметки", "My notes"))
