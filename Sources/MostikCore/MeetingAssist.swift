@@ -275,7 +275,13 @@ public enum CallWindow {
             let calls = own.filter { isCall($0.title, kind: .messenger) }
             let pool = calls.isEmpty ? own : calls
             // Окно звонка открывается позже главного, а номера окон растут: берём самое новое.
-            return pool.filter(\.onScreen).max { $0.id < $1.id }
+            let visible = pool.filter(\.onScreen).max { $0.id < $1.id }
+            // Маленькое окошко вместо ушедшего на другой стол звонка. Только среди окон с заголовком звонка:
+            // иначе запомненной могла оказаться переписка.
+            if let known = calls.first(where: { $0.id == remembered }), let visible, visible.area < known.area / 2 {
+                return known
+            }
+            return visible
                 ?? pool.filter { !$0.title.isEmpty }.max { $0.id < $1.id }
         }
         let own = windows.filter { $0.app == app.name && isCall($0.title, kind: app.kind) }

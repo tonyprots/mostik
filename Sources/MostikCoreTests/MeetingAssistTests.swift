@@ -267,6 +267,11 @@ func runMeetingAssistTests() {
         let huddle = Window(id: 4, app: "Slack", title: "Huddle: #general", area: 500_000, onScreen: true)
         let slackMain = Window(id: 5, app: "Slack", title: "general (Channel) - Acme - Slack", area: 2_000_000, onScreen: true)
         equal(CallWindow.pick([slackMain, huddle], app: slack, remembered: nil), huddle)
+        var away = huddle; away.onScreen = false
+        let small = Window(id: 8, app: "Slack", title: "Huddle: #general", area: 90_000, onScreen: true)
+        equal(CallWindow.pick([slackMain, away, small], app: slack, remembered: 4), away, "не маленькое окошко, а сам хадл")
+        var chatAway = chat; chatAway.onScreen = false
+        equal(CallWindow.pick([chatAway, group], app: tgCall, remembered: 3), group, "запомненная переписка окно звонка не вытесняет")
         check(!CallWindow.showsChats(huddle, app: slack), "окно хадла — без предупреждения")
 
         var tab = Window(id: 6, app: "Google Chrome", title: "Meet – abc-defg-hij", area: 1_000_000, onScreen: true)
