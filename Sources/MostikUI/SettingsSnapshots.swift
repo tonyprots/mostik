@@ -96,7 +96,7 @@ extension Snapshots {
             m.models.start(["gigaam-dev"])
             m.models.progressed(key: "gigaam-v4", done: 412_000_000, total: 946_998_954)
             m.doctor.checks = doctorProblems()
-            write(SettingsWindowView(model: m), "check-settings-recognition-problems", dir, width: 900, height: 1000, dark: true)
+            write(SettingsWindowView(model: m), "check-settings-recognition-problems", dir, width: 900, height: 1320, dark: true)
         }
         // Пауза, сроки хранения и выключенный FileVault; рядом — «Текст» с выбранным облаком на паузе.
         for pane in [SettingsPane.privacy, .text] {
