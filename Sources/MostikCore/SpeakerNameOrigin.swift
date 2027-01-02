@@ -11,7 +11,7 @@ import Foundation
 /// - `captions` / `captions:teams,zoom` — субтитры клиента;
 /// - `<клиенты>:roster` — в окне за всю встречу один собеседник;
 /// - `<клиенты>:count+calendar`, `<клиенты>:count+title` — счётчик участников и календарь или название встречи;
-/// - `context` — модель по обращениям в разговоре; `voice` — голосовая память.
+/// - `context` — модель по обращениям в разговоре, `context:address` — правила по обращениям, без модели; `voice` — голосовая память.
 /// Догадки — то же правило, что у агента (`meeting_store._GUESS_MARKERS`): календарь, счётчик,
 /// состав, название, разговор, голос и неизвестный источник.
 public struct SpeakerNameOrigin: Equatable, Sendable {
@@ -62,6 +62,7 @@ public struct SpeakerNameOrigin: Equatable, Sendable {
         case "captions": return .init(kind: .captions, raw: text)
         default: break
         }
+        if lower.hasPrefix("context:") { return .init(kind: .context, raw: text) }
         if lower.hasPrefix("captions:") {
             return .init(kind: .captions, apps: apps(lower.dropFirst("captions:".count)), raw: text)
         }
@@ -159,7 +160,8 @@ public struct SpeakerNameOrigin: Equatable, Sendable {
             return t("Счётчик звонка показывал двоих, имя взято из названия встречи.",
                      "The call showed two people; the name comes from the meeting title.") + guess
         case .context:
-            return t("Модель поняла имя по обращениям в разговоре.", "The model inferred the name from how people addressed each other.") + guess
+            return t("Имя прозвучало в разговоре: к человеку так обратились или он представился.",
+                     "The name came up in the conversation: someone addressed this person by it, or they introduced themselves.") + guess
         case .voiceMemory:
             return t("Голос похож на человека из голосовой памяти.", "The voice resembles someone in voice memory.") + guess
         case .unknown:

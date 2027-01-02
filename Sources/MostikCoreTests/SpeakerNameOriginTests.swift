@@ -24,6 +24,7 @@ func runSpeakerNameOriginTests() {
         ("count+calendar", .countAndCalendar, [], true),
         ("telemost-desktop:count+title", .countAndTitle, ["telemost-desktop"], true),
         ("context", .context, [], true),
+        ("context:address", .context, [], true),
         ("voice", .voiceMemory, [], true),
         ("unknown", .unknown, [], true),
         ("zoom:что-то-новое", .unknown, ["zoom"], true),

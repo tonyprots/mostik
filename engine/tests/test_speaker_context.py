@@ -50,6 +50,7 @@ def test_stems_cover_diminutives_and_latin():
     assert sc.mentions("Ксюш, а ты?", sc.stems("Ксения Орлова"))
     assert not sc.mentions("Ксерокс сломался", sc.stems("Ксения Орлова"))
     assert sc.mentions("Борис, привет", sc.stems("Boris K. Smith"))
+    assert sc.mentions("Hi, Michelle!", sc.stems("Michelle Smith"))
     assert sc.self_intro("Привет, меня зовут Тимур, я из платформы.") == "Тимур"
 
 
@@ -153,3 +154,16 @@ def test_run_meeting_ai_survives_names_failure(tmp_path):
 
     result = mai.run_meeting_ai({"folder": str(folder), "backend": "claude"}, {"claude": FakeBackend(answer)}, None)
     assert result["status"] != "failed" and result["names"]["error"] == "Unparsed"
+
+
+def test_small_model_only_suggests_in_a_group(tmp_path):
+    answer = {"speakers": [{"label": "Собеседник 1", "name": "Тимур Белов", "confidence": "high",
+                            "evidence": "меня зовут Тимур, я из платформы"}]}
+    folder = meeting(tmp_path, GROUP, attendees=["Тимур Белов"])
+    block = sc.identify(folder, mai.Caller(FakeBackend([wrap(answer)]), "ru"), small_model=True)
+    assert block["applied"] == [] and load(folder)["speaker_names"] == {}
+    assert load(folder)["voices"]["suggestions"][0]["name"] == "Тимур Белов"
+    (tmp_path / "two").mkdir()
+    folder = meeting(tmp_path / "two", GROUP[:2], attendees=["Тимур Белов"])
+    sc.identify(folder, mai.Caller(FakeBackend([wrap(answer)]), "ru"), small_model=True)
+    assert load(folder)["speaker_names"] == {"Собеседник 1": "Тимур Белов"}

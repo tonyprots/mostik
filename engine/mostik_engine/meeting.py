@@ -34,6 +34,7 @@ from . import echo_cancel
 from . import isolation
 from . import meeting_cancel
 from . import meeting_folder as folder_contract
+from . import name_address
 from . import name_evidence
 from . import privacy
 from . import speaker_confidence
@@ -1270,6 +1271,7 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
         clues += by_calendar.evidence()
         if by_calendar.reason:
             crash_report.stderr_line(f"meeting: calendar name {by_calendar.reason}")
+    clues += name_address.clues(turns, invited=others_invited, own=own)
     decision = name_evidence.decide(clues, attendees=others_invited, own=own)
     speaker_names = {label: item.name for label, item in decision.named.items()}
     # Откуда имя у метки: агенту и окну встречи важно отличать увиденное в ВКС от догадки по календарю.

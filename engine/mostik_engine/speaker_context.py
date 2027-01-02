@@ -113,7 +113,8 @@ def mentions(text: str, stem_set: set[str], *, capital: bool = False) -> bool:
     for raw in re.findall(r"\w+", unicodedata.normalize("NFKC", text)):
         if capital and not raw[:1].isupper():
             continue
-        word = raw.casefold().replace("ё", "е")
+        # Основы — кириллицей: «Michelle» в английской речи сверяем в той же записи, что имя приглашённого.
+        word = to_cyrillic(raw).replace("ё", "е")
         if any(word.startswith(stem) and len(word) <= len(stem) + 4 for stem in stem_set):
             return True
     return False
@@ -349,8 +350,12 @@ def validate(
 
 # --- шаг целиком ---------------------------------------------------------------------------
 
-def identify(folder: Path, caller: Any, *, model: str | None = None, force: bool = False) -> dict[str, Any] | None:
+def identify(folder: Path, caller: Any, *, model: str | None = None, force: bool = False,
+             small_model: bool = False) -> dict[str, Any] | None:
     """Назвать собеседников по разговору. `caller` — `meeting_ai.Caller` (json(system, user)).
+
+    `small_model` — модель на этом Mac. Вдвоём она имён не путала, а в группе «уверенно» отдавала имя
+    чужой метке (docs/bench-meetings.md, «Имена по обращениям»), поэтому в группе её ответ — подсказка.
 
     None — шаг не нужен (всё названо, нет зацепок, уже делали). Иначе — блок `speaker_context`.
     """
@@ -369,9 +374,11 @@ def identify(folder: Path, caller: Any, *, model: str | None = None, force: bool
     answer = caller.json(SYSTEM, build_prompt(document, invited, labels, excerpt))
     proposals = parse(answer)
     apply, suggest, dropped = validate(proposals, document, invited, mine_stems)
+    voices_heard = [label for label in meeting_speakers._labels_in_order(document) if label != ME]
+    sure = "medium" if small_model and len(voices_heard) > 1 else "high"
     decision = name_evidence.submit(folder, [
         name_evidence.evidence(entry["label"], entry["name"], SOURCE, level)
-        for level, entries in (("high", apply), ("medium", suggest)) for entry in entries])
+        for level, entries in ((sure, apply), ("medium", suggest)) for entry in entries])
     # Имя ставит общее правило: вместе с календарём и голосом средняя догадка может стать именем, а спорная — нет.
     applied = [entry for entry in [*apply, *suggest] if entry["label"] in decision.named
                and decision.named[entry["label"]].name == entry["name"]]
