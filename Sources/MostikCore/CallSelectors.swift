@@ -110,13 +110,19 @@ public struct CallSelectors: Equatable, Sendable {
     public static let meetCaptionsContainer = Key(.meet, "captions_container")
     public static let telemostSpeakingPrefix = Key(.telemostWeb, "speaking_class_prefix")
     public static let teamsCaptions = Key(.teams, "captions_class")
+    public static let teamsTile = Key(.teams, "tile_class")
+    public static let teamsNameSlot = Key(.teams, "name_slot_class")
+    public static let teamsSpeaking = Key(.teams, "speaking_class")
+    public static let teamsSelf = Key(.teams, "self_class")
+    public static let teamsGuest = Key(.teams, "guest", lowercase: true)
     public static let slackCaptions = Key(.slack, "captions_class")
 
     /// Все поля, которые читает код: у каждого должно быть хотя бы одно значение.
     public static let keys: [Key] = [
         zoomCaptionsContainer, zoomMuteMe, zoomUnmuteMe, zoomActive, zoomAudio, zoomMuted, zoomUnmuted,
         zoomSelf, zoomRole, meetTile, meetNameSlot, meetSignal, meetSpeaking, meetSelf, meetPeopleList,
-        meetCaptionsContainer, telemostSpeakingPrefix, teamsCaptions, slackCaptions,
+        meetCaptionsContainer, telemostSpeakingPrefix, teamsCaptions, teamsTile, teamsNameSlot,
+        teamsSpeaking, teamsSelf, teamsGuest, slackCaptions,
     ]
 
     // MARK: загрузка

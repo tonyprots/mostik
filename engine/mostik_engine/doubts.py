@@ -2,7 +2,7 @@
 
 Цепочка по §12.4: гипотезы основной и проверяющей по окнам →
 `find_review_items` → `take_verifier_canonicals` (правки словаря) → отброс
-мелких видов → фильтр терминов (§3) → ранжирование → top-N. Очередь проверки
+мелких видов → `worth_asking` (три правила) → ранжирование → top-N. Очередь проверки
 transcriber на диктовках давала десятки мест (61 в среднем) — агенту нужно
 пять, и только там, где ошибка меняет смысл: названия, имена, код.
 """
@@ -14,7 +14,7 @@ from typing import Iterable
 
 from . import paths  # noqa: F401 — кладёт transcriber в sys.path
 from .speech_rules import is_number_word
-from .wordlists import is_natural_word, is_plain_english
+from .wordlists import is_natural_word, is_plain_english, is_russian_word
 
 from audio_transcription import phonetic  # noqa: E402
 from audio_transcription.glossary import (  # noqa: E402
@@ -26,7 +26,6 @@ from audio_transcription.glossary import (  # noqa: E402
 )
 from audio_transcription.models import Correction, Hypothesis, ReviewItem, Segment  # noqa: E402
 from audio_transcription.reconcile import (  # noqa: E402
-    _equivalent,
     find_review_items,
     normalize_text,
     without_fillers,
@@ -40,20 +39,19 @@ EXCLUDED_KINDS = frozenset(
     {"filler", "equivalent", "disfluency", "verifier_artifact", "verifier_canonical", "verifier_latin", "window"}
 )
 SOURCE_FACTOR = {"project": 3, "personal": 2}
-_LATIN_OR_DIGIT = re.compile(r"[A-Za-z0-9]")
 _DIGIT = re.compile(r"\d")
 _LATIN_LETTER_ANY = re.compile(r"[A-Za-z]")
 _HAS_CYRILLIC = re.compile(r"[А-Яа-яЁё]")
 # Термин проекта — обычное английское слово (`wordlists.is_plain_english`: «video», «slides»):
 # русское «видео» звучит так же, но это не опечатка термина, а перевод. «launchd» — термин.
-_SENTENCE_END = ".!?…"
 _MAX_NGRAM = 3
 MIN_ALIAS_LETTERS = 3
 MAX_SPAN_WORDS = 5
+# Совет человеку — одно название, а не фраза.
+MAX_ADVICE_WORDS = 3
+_INNER_PAUSE = re.compile(r"[.,;:!?…—–]\s")
 # Знаки на краях фрагмента — запись, а не сказанное: «два, три,» в подсказке — это «два, три».
 _EDGE_PUNCTUATION = ".,;:!?…»«\"'()[]—–-"
-# «Раз, два, три» — счёт: «раз» здесь значит «один», и Whisper пишет «1, 2, 3».
-_COUNTING_ONE = re.compile(r"(?<!\w)раз(?=\s+(?:два|2)(?!\w))")
 
 
 @dataclass(frozen=True)
@@ -61,7 +59,7 @@ class Doubt:
     heard: str
     suggestion: str
     context: str
-    # Почему место — сомнение: project / personal / latin / proper.
+    # Почему место — сомнение: project / personal / latin.
     kind: str
     weight: int
     similarity: float
@@ -178,78 +176,10 @@ class TermIndex:
         return best
 
 
-def _proper_noun(item: ReviewItem) -> bool:
-    """Проверяющая написала имя собственное, а основная — нет.
-
-    Заглавная в начале предложения не считается: позиция берётся по контексту
-    проверяющей (слова до расхождения взяты из текста основной, с её точками).
-    """
-
-    def capitals(span: str, context: str) -> list[str]:
-        found: list[str] = []
-        at = context.find(span) if span else -1
-        for index, word in enumerate(span.split()):
-            letters = word.lstrip("«\"'(")
-            if not letters or not letters[0].isupper():
-                continue
-            if index == 0:
-                before = context[:at].rstrip() if at >= 0 else ""
-                before = before.removeprefix("…").strip()
-                if not before or before[-1] in _SENTENCE_END:
-                    continue
-            elif span.split()[index - 1][-1:] in _SENTENCE_END:
-                continue
-            found.append(letters)
-        return found
-
-    verifier = capitals(item.verifier_span, item.comparison_text)
-    if not verifier:
-        return False
-    written = capitals(item.primary_span, item.readable_text)
-    if len(item.primary_span.split()) > 1 and len(written) >= len(verifier):
-        # Основная уже написала имена на этом месте («Лиссабон, Оренбург» против «Лиссабонс, Арендук»):
-        # проверяющая спорит о форме, а не находит имя. Отдельное слово всё равно проверяем.
-        return False
-    primary = {normalize_text(word) for word in written}
-    return any(normalize_text(word) not in primary for word in verifier)
-
-
-def _writes_canonical(span: str, canonical: str) -> bool:
-    """Фрагмент уже содержит канон словом целиком («Искра.» → Искра)."""
-    words = normalize_text(span).split()
-    target = normalize_text(canonical).split()
-    size = len(target)
-    return bool(size) and any(words[i : i + size] == target for i in range(len(words) - size + 1))
-
-
-def _same_time(left: str, right: str) -> bool:
-    """«8:00» и «8» — одно и то же время, спорить не о чем."""
-    def strip(text: str) -> str:
-        return normalize_text(re.sub(r"(?<=\d)[:.,]00\b", "", text)).replace(" ", "")
-
-    return bool(strip(left)) and strip(left) == strip(right)
-
-
-def _same_numbers(left: str, right: str) -> bool:
-    """«Раз, два, три» и «1, 2, 3» — один и тот же счёт, записанный по-разному."""
-    def counted(text: str) -> str:
-        return _COUNTING_ONE.sub("один", normalize_text(text))
-
-    return bool(_LATIN_OR_DIGIT.search(left + right)) and _equivalent(counted(left), counted(right))
-
-
-# Сколько «услышано» и «вариант» должны быть похожи по звучанию, чтобы спор был о слове, а не
-# о разных кусках речи. Замер на диктовке 2026-10-20: сбой проверяющей и сдвиг пары — ниже 0,5
-# (сбой проверяющей: «Сначала я проверяю, ты» → «Дверь открывали»; сдвиг: «Нормально» → «Загородного шоссе нормальным»),
-# настоящие места — от 0,5 («коле» → «Толе», «клон» → Claude) и выше («Fix by Glocy» 0,73).
-# Сдвиг пары около 0,5 («минут. Потом» → «на ветку ореху. Про Dashboard») отсекает
-# второе условие: длина сторон расходится больше чем на `LATIN_EXTRA_WORDS` слова.
+# Насколько «услышано» и «вариант» должны быть похожи по звучанию, чтобы спор был о слове, а не о разных
+# кусках речи: сбой второй модели и сдвиг пары дают ниже 0,5, настоящие места — от 0,5 («клон» → Claude).
 SOUND_SIMILARITY = 0.5
-SAME_SCRIPT_SIMILARITY = 0.7
 
-
-def _cyrillic_only(text: str) -> bool:
-    return bool(_HAS_CYRILLIC.search(text)) and not _LATIN_LETTER_ANY.search(text)
 
 def sounds_alike(left: str, right: str) -> float:
     """Фонетическое сходство двух кусков (лучшее по вариантам чтения), 0…1."""
@@ -282,12 +212,6 @@ def _latin_words(text: str) -> int:
     return sum(1 for word in text.split() if _LATIN_LETTER_ANY.search(word))
 
 
-def _plain_phrase(piece: str) -> bool:
-    """Кусок из одних обычных слов языка: «у тебя» — речь, а не искажённый термин."""
-    words = [word for word in normalize_text(piece).split() if word]
-    return bool(words) and all(is_natural_word(word) for word in words)
-
-
 def _trim(text: str) -> str:
     return text.strip().strip(_EDGE_PUNCTUATION).strip()
 
@@ -312,88 +236,58 @@ def _strip_fillers(span: str) -> str:
     return " ".join(words)
 
 
-def _same_word(left: str, right: str) -> bool:
-    """Одно слово в разных формах: «Итерациях» и «Миграция» — общая основа, разные окончания."""
-    a, b = normalize_text(left), normalize_text(right)
-    if not a or not b or " " in a or " " in b:
-        return False
-    common = 0
-    for x, y in zip(a, b):
-        if x != y:
-            break
-        common += 1
-    return common >= 4 and common >= max(len(a), len(b)) - 2
+def _ordinary(word: str) -> bool:
+    """Обычное слово русского или английского: такие распознавание пишет верно."""
+    return is_natural_word(word) or is_russian_word(word) or is_plain_english(word.casefold())
 
 
-def classify(item: ReviewItem, terms: TermIndex) -> tuple[str, TermHit | None] | None:
-    """Вид сомнения или None, если расхождение не на термине.
+def worth_asking(heard: str, suggestion: str, name: TermHit | None) -> bool:
+    """Стоит ли показать человеку совет «услышано → вариант». `name` — вариант есть в словарях.
 
-    У найденного термина `piece` — кусок основной, который он заменяет; если термин нашёлся
-    только у проверяющей, места в основной нет и `piece` пуст.
+    Правила выведены из 124 отклонённых советов (docs/bench.md, «Советы к словам»):
+
+    1. Вариант — английское слово или название, которое Mostik знает: из словаря человека,
+       из проекта или обычное английское. Русские слова, другие формы того же слова и
+       написания, придуманные второй моделью, не советуем.
+    2. В услышанном нет ни одного обычного слова: «редис», «ворон» — речь, а не ошибка.
+       Написанное латиницей меняем только на название из словарей.
+    3. Это одно место: до трёх слов с каждой стороны, без точки или запятой внутри, похоже на слух.
     """
-    if item.kind in EXCLUDED_KINDS:
-        return None
-    if _same_numbers(item.primary_span, item.verifier_span):
-        return None
-    longest = max(len(item.primary_span.split()), len(item.verifier_span.split()))
-    primary_hit = verifier_hit = None
-    if len(terms):
-        primary_hit = terms.match(item.primary_span)
-        verifier_hit = terms.match(item.verifier_span)
-    if primary_hit is not None and normalize_text(primary_hit.piece) == normalize_text(primary_hit.canonical):
-        # Основная уже написала термин словом целиком («…CRM. Короче, CRM API…» → «Короче»):
-        # спор в этом месте не о нём.
-        primary_hit = None
-    hits = [found for found in (primary_hit, verifier_hit) if found is not None]
-    if hits:
-        hit = max(hits, key=lambda found: (SOURCE_FACTOR[found.source], found.score))
-        if primary_hit is not None and hit.canonical == primary_hit.canonical:
-            # Тот же термин нашёлся и у основной: у неё известен кусок, заменяем только его.
-            hit = primary_hit
-        russian_heard = (
-            _HAS_CYRILLIC.search(hit.piece if hit is primary_hit else item.primary_span)
-            and not _HAS_CYRILLIC.search(hit.canonical)
-        )
-        if russian_heard and (
-            (hit.source == "project" and (hit.plain or not _LATIN_OR_DIGIT.search(item.verifier_span)))
-            # Личный словарь — только похожее на слух, а не алиас: «ноушн» Антон завёл сам,
-            # «продукте» → product совпало по звучанию, а обе модели слышали русское слово.
-            or (hit.source == "personal" and hit.score < 1.0 and not _LATIN_OR_DIGIT.search(item.verifier_span))
-        ):
-            # Основная написала русское слово, термин проекта — латиницей. Обе модели слышали русское
-            # («истории» → History) или термин — обычное английское слово («видео» → video):
-            # это не ошибка распознавания, а перевод.
-            return None
-        if hit is not primary_hit:
-            # Термин нашёлся только у проверяющей: заменять пришлось бы весь фрагмент основной.
-            # Это честно, только если фрагмент не длиннее самого термина на слово:
-            # «не вар четыре» → WorkSpace съедает «четыре», «истории про отпуск» → History — полфразы.
-            primary_words = len(item.primary_span.split())
-            if primary_words > len(hit.canonical.split()) + 1:
-                return None
-            hit = replace(hit, piece="")
-        # Основная уже написала канон, а у проверяющей ни термина, ни латиницы:
-        # права основная («Искра» против «искрит»), спрашивать нечего.
-        if (
-            (verifier_hit is None or verifier_hit.canonical == hit.canonical)
-            and _writes_canonical(item.primary_span, hit.canonical)
-            and not _LATIN_OR_DIGIT.search(item.verifier_span)
-        ):
-            return None
-        return hit.source, hit
-    if longest > MAX_SPAN_WORDS:
-        # Длинный фрагмент без термина — срыв одной из моделей (Whisper
-        # дописывает фразу в паузу), а не спорное название.
-        return None
-    if not without_fillers(normalize_text(item.primary_span)) and longest > 2:
-        return None
-    if _same_time(item.primary_span, item.verifier_span):
-        return None
-    if _LATIN_OR_DIGIT.search(item.primary_span) or _LATIN_OR_DIGIT.search(item.verifier_span):
-        return "latin", None
-    if _proper_noun(item):
-        return "proper", None
-    return None
+    heard_words, words = normalize_text(heard).split(), normalize_text(suggestion).split()
+    if not (0 < len(heard_words) <= MAX_ADVICE_WORDS and 0 < len(words) <= MAX_ADVICE_WORDS):
+        return False
+    if _INNER_PAUSE.search(heard) or _INNER_PAUSE.search(suggestion) or _DIGIT.search(heard):
+        return False
+    if _HAS_CYRILLIC.search(suggestion) or not _LATIN_LETTER_ANY.search(suggestion):
+        return False
+    if name is None and (_LATIN_LETTER_ANY.search(heard) or not all(
+        is_natural_word(word) or is_plain_english(word) for word in words
+    )):
+        return False
+    if any(_ordinary(word) for word in heard_words):
+        return False
+    return sounds_alike(heard, suggestion) >= SOUND_SIMILARITY
+
+
+def _advice(primary: str, verifier: str, terms: TermIndex) -> tuple[str, str, TermHit | None]:
+    """Что на что предлагается заменить: «услышано», «вариант» и термин словаря, если вариант — он."""
+    def find(text: str) -> TermHit | None:
+        hit = terms.match(text) if len(terms) else None
+        # Термин проекта из обычного английского слова («row», «scale») — не название.
+        return None if hit is None or hit.plain else hit
+
+    mine = find(primary)
+    if mine is not None:
+        piece = _trim(mine.piece)
+        if normalize_text(piece) == normalize_text(mine.canonical):
+            return primary, primary, None  # основная уже написала термин — спорить не о чем
+        # Обе модели написали кириллицей: слышали русское слово («продукте» — не product).
+        # Точное написание из словаря человека — исключение: он завёл его сам.
+        if mine.score == 1.0 or _LATIN_LETTER_ANY.search(verifier):
+            return piece, mine.canonical, mine
+        return primary, primary, None
+    other = find(verifier)
+    return (primary, other.canonical, other) if other is not None else (primary, verifier, None)
 
 
 def rejected_keys(pairs: Iterable[tuple[str, str]]) -> frozenset[tuple[str, str]]:
@@ -407,88 +301,30 @@ def select_doubts(
     limit: int = DEFAULT_LIMIT,
     rejected: frozenset[tuple[str, str]] = frozenset(),
 ) -> tuple[list[Doubt], int]:
-    """Фильтр терминов, ранжирование, обрезка. Возвращает (top-N, всего кандидатов).
+    """Отбор советов, ранжирование, обрезка. Возвращает (top-N, всего кандидатов).
 
     `rejected` — ключи `rejected_keys`: пары, которые пользователь отклонил, не предлагаются.
     """
     ranked: list[tuple[tuple, Doubt]] = []
     seen: set[tuple[str, str]] = set()
     for item in items:
-        primary_span, verifier_span = _strip_fillers(item.primary_span), _strip_fillers(item.verifier_span)
-        if not _trim(primary_span) or not _trim(verifier_span):
+        if item.kind in EXCLUDED_KINDS:
+            continue
+        primary, verifier = _strip_fillers(item.primary_span), _strip_fillers(item.verifier_span)
+        if not _trim(primary) or not _trim(verifier):
             # Пустое услышанное заменять нечем (вставка проверяющей), пустой вариант — не вопрос.
             continue
-        if not _without_numbers(primary_span) and not _without_numbers(verifier_span):
-            # Число против числа («шестидесятый» → «шести тысяч»): решает правило чисел, не словарь.
-            continue
-        item = replace(item, primary_span=primary_span, verifier_span=verifier_span)
-        verdict = classify(item, terms)
-        if verdict is None:
-            continue
-        kind, hit = verdict
-        # Канон словаря — только если основная написала не его: иначе спорить
-        # не о чем, а предлагать стоит написание проверяющей.
-        heard = item.primary_span.strip()
-        suggestion = item.verifier_span.strip()
-        if hit is not None:
-            # Заменяем только кусок с термином, а не весь фрагмент расхождения:
-            # «два, три» → канон, а не «Раз, два, … десять» → канон.
-            piece = _trim(hit.piece)
-            if piece and normalize_text(hit.canonical) != normalize_text(piece):
-                heard, suggestion = piece, hit.canonical
-            elif normalize_text(hit.canonical) != normalize_text(heard):
-                suggestion = hit.canonical
-        if not suggestion or normalize_text(suggestion) == normalize_text(heard):
-            continue
-        if hit is not None and not hit.piece and sounds_alike(heard, hit.canonical) < (
-            SAME_SCRIPT_SIMILARITY if _cyrillic_only(heard) and _cyrillic_only(hit.canonical) else SOUND_SIMILARITY
-        ):
-            # Термин только у проверяющей, а на слух не похож («История» → «Искра»): пара сдвинута.
-            # Кириллица против кириллицы сравнивается без транслита — и порог выше: «клон» → Claude
-            # даёт 0,5 через транслит, «История» → «Искра» — 0,57 напрямую.
-            continue
-        if kind == "proper" and _plain_phrase(heard):
-            # Заглавная у служебного слова («но» → «На») — не имя.
-            continue
-        piece_hit = hit is not None and bool(_trim(hit.piece)) and heard == _trim(hit.piece)
-        if piece_hit:
-            # Совпадение со словарём по звучанию на куске из обычных слов («у тебя» ≈ «ютубе» → YouTube):
-            # обе модели слышали речь. Точный алиас (score 1) сюда не попадает.
-            if hit.score < 1.0 and _plain_phrase(heard):
-                continue
-        else:
-            # Кроме термина на куске основной (его звучание уже сверил словарь), спор должен быть
-            # о похожем на слух: иначе в пару попали разные куски речи или сбой проверяющей.
-            # Имя у проверяющей — замена слова словом: лишние слова вокруг значат, что пара сдвинута
-            # («подрядчика нормально.» → «подрядчики нормальные. Про Риту.»). Английской фразе — запас.
-            extra = 1 if kind == "proper" else LATIN_EXTRA_WORDS
-            if abs(len(heard.split()) - len(suggestion.split())) > extra:
-                continue
-            if _DIGIT.search(heard + suggestion):
-                # Цифры против слов — не вопрос пользователю: как писать число, решает правило
-                # «числа цифрами» (`speech_rules`), а не словарь. Цифры без числа напротив
-                # («Ну Настраницей.» → «на странице 7») сверяются по остальным словам.
-                heard_rest, suggestion_rest = _without_numbers(heard), _without_numbers(suggestion)
-                # Число с обеих сторон («Тринадцатый нормально» → «13 нормальный») — спор о числе.
-                both_numbers = heard_rest != _trim_words(heard) and suggestion_rest != _trim_words(suggestion)
-                if not heard_rest or not suggestion_rest or both_numbers or _same_word(heard_rest, suggestion_rest):
-                    continue
-                similarity = sounds_alike(heard_rest, suggestion_rest)
-            else:
-                similarity = sounds_alike(heard, suggestion)
-            if similarity < SOUND_SIMILARITY:
-                continue
-            # Латиница основной против кириллицы проверяющей («Cloud Storage» → «клауд-сторадж»,
-            # «CRM» → «ЦРМ»): термин латиницей на транслит не меняем, как и в `take_verifier_latin`.
-            if _latin_words(heard) > _latin_words(suggestion) and _HAS_CYRILLIC.search(suggestion):
-                continue
+        heard, suggestion, hit = _advice(primary, verifier, terms)
         key = (normalize_text(heard), normalize_text(suggestion))
-        if key in seen or key in rejected:
+        if key[0] == key[1] or key in seen or key in rejected:
+            continue
+        if not worth_asking(_trim(heard), _trim(suggestion), hit):
             continue
         seen.add(key)
+        kind = hit.source if hit is not None else "latin"
         doubt = Doubt(
-            heard=heard,
-            suggestion=suggestion,
+            heard=heard.strip(),
+            suggestion=suggestion.strip(),
             context=item.readable_text,
             kind=kind,
             weight=item.weight,
