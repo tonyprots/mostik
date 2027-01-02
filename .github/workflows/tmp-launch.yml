@@ -1,0 +1,28 @@
+name: Временно — запуск образа 0.1.23
+on:
+  push:
+    branches: [claude/project-thread-xi1y88]
+permissions:
+  contents: read
+jobs:
+  launch:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, macos-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 8
+    steps:
+      - run: |
+          sw_vers
+          curl -fsSL -o m.dmg https://github.com/tonyprots/mostik/releases/download/v0.1.23/Mostik-0.1.23.dmg
+          hdiutil attach -nobrowse -mountpoint /tmp/m m.dmg >/dev/null
+          cp -R /tmp/m/Mostik.app /Applications/
+          codesign --verify --deep --strict /Applications/Mostik.app
+          defaults read /Applications/Mostik.app/Contents/Info CFBundleShortVersionString
+          defaults read /Applications/Mostik.app/Contents/Info CFBundleVersion
+          xattr -dr com.apple.quarantine /Applications/Mostik.app || true
+          open /Applications/Mostik.app
+          sleep 25
+          pgrep -fl /Applications/Mostik.app/Contents/MacOS
+          tail -20 ~/Library/Logs/Mostik/app.log
