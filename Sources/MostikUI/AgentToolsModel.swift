@@ -70,8 +70,9 @@ public final class AgentToolsModel: ObservableObject {
 /// Группа «Агенты: CLI, MCP, скилл» в Настройках.
 struct AgentToolsSection: View {
     /// `.connect` — подключение Claude Code и Codex, на виду в «Агентах»;
-    /// `.more` — подсказка на старте сессии (по умолчанию выключена) и команда mostik, в «Ещё».
-    enum Part { case connect, more }
+    /// `.more` — подсказка на старте сессии (по умолчанию выключена) и рабочие часы.
+    /// `.developer` — другой агент по MCP и команда mostik.
+    enum Part { case connect, more, developer }
 
     @ObservedObject var model: AppModel
     @ObservedObject var tools: AgentToolsModel
@@ -90,6 +91,7 @@ struct AgentToolsSection: View {
         // Команду `claude mcp add` пользователь выполняет в Терминале: статус перечитываем при каждом показе.
         case .connect: connect.onAppear { tools.onRefresh() }
         case .more: more
+        case .developer: developer.onAppear { tools.onRefresh() }
         }
     }
 
@@ -99,21 +101,11 @@ struct AgentToolsSection: View {
             FormDivider()
             codexRow
             FormDivider()
-            desktopRow
-            FormDivider()
-            FormRow(title: L("Другой клиент MCP", "Other MCP client"),
-                    hint: L("Локальное подключение только на чтение через stdio.", "Local read-only connection over stdio."),
-                    details: L("Вставьте JSON в настройки MCP клиента и перезапустите его. Проверьте подключение запросом о последней встрече.",
-                               "Paste the JSON into your client's MCP settings and restart it. Ask about your last meeting to check the connection.")) {
-                Button(L("Скопировать JSON", "Copy JSON")) {
-                    let config: [String: Any] = ["mcpServers": ["mostik": ["command": tools.cliPath, "args": AgentIntegration.readOnlyMCPArgs] as [String: Any]]]
-                    if let data = try? JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .sortedKeys]),
-                       let text = String(data: data, encoding: .utf8) { copy(text) }
-                }
-                .disabled(tools.cliPath.isEmpty)
-                .buttonStyle(.mostik(.secondary, compact: true))
+            // Пакета нет в сборке — ставить нечего, строки нет.
+            if tools.desktopPackageReady {
+                desktopRow
+                FormDivider()
             }
-            FormDivider()
             // После волны 2 настройка правит не только хук, но и ответы MCP о календаре
             // (list_calendar_events, get_brief) — поэтому она здесь, а не под выключателем хука.
             attendeesToggle
@@ -129,9 +121,9 @@ struct AgentToolsSection: View {
 
     @ViewBuilder private var more: some View {
         // Включение здесь — явный выбор: `hookExplicit` отличает его от старого умолчания «вкл» (решение автора).
-        FormToggle(title: L("Ближайшая встреча — агенту на старте", "Your next meeting, to the agent at start"),
+        FormToggle(title: L("Рассказать агенту о ближайшей встрече", "Tell the agent about your next meeting"),
                    hint: s.hookEnabled ? L("Агент отправит это в облако своей модели.", "The agent sends this to its model’s cloud.")
-                                       : L("Ближайшая встреча и словарь проекта — один раз в начале.", "The next meeting and project glossary, once at start."),
+                                       : L("В начале работы агент узнает, какая встреча скоро, и слова из проекта.", "When a session starts, the agent learns what meeting is next and the project’s words."),
                    details: L("Название встречи в ближайший час и словарь текущего проекта — один раз, в начале сессии, только в рабочие часы. Агент отправит это в облако своей модели. Работает, если агент подключён.",
                               "The title of a meeting within the hour and the current project’s glossary — once, at the start of a session, in working hours only. The agent sends this to its model’s cloud. Needs the agent connected."),
                    warning: s.hookEnabled,
@@ -148,6 +140,23 @@ struct AgentToolsSection: View {
         toggle(L("И по выходным", "Weekends too"),
                L("Суббота и воскресенье — тоже рабочие дни.", "Saturday and Sunday count as working days."),
                nil, \.weekends)
+    }
+
+    /// Для тех, кто подключает агентов руками: чужой клиент MCP и команда mostik.
+    @ViewBuilder private var developer: some View {
+        FormRow(title: L("Подключить другого агента", "Connect another agent"),
+                hint: L("Для агентов с поддержкой MCP: скопируйте настройку и вставьте её в настройки агента. Он сможет только читать.",
+                        "For agents that support MCP: copy the configuration into the agent’s settings. It gets read-only access."),
+                details: L("Вставьте JSON в настройки MCP клиента и перезапустите его. Проверьте подключение запросом о последней встрече.",
+                           "Paste the JSON into your client's MCP settings and restart it. Ask about your last meeting to check the connection.")) {
+            Button(L("Скопировать настройку", "Copy Configuration")) {
+                let config: [String: Any] = ["mcpServers": ["mostik": ["command": tools.cliPath, "args": AgentIntegration.readOnlyMCPArgs] as [String: Any]]]
+                if let data = try? JSONSerialization.data(withJSONObject: config, options: [.prettyPrinted, .sortedKeys]),
+                   let text = String(data: data, encoding: .utf8) { copy(text) }
+            }
+            .disabled(tools.cliPath.isEmpty)
+            .buttonStyle(.mostik(.secondary, compact: true))
+        }
         FormDivider()
         cliRow
     }
@@ -296,14 +305,13 @@ struct AgentToolsSection: View {
                 hint: L("Встречи только на чтение; прочитанное уйдёт в облако Anthropic.", "Meetings, read-only; what Claude reads goes to Anthropic’s cloud."),
                 details: AgentIntegration.claudeDesktopDetails()) {
             Button(L("Установить…", "Install…")) { tools.onOpenDesktop() }
-                .disabled(!tools.desktopPackageReady)
                 .buttonStyle(.mostik(.secondary, compact: true))
         }
     }
 
     /// Имена участников из календаря — агентам: подсказка на старте сессии и ответы MCP о календаре.
     private var attendeesToggle: some View {
-        toggle(L("Имена участников встреч — агентам", "Meeting attendees’ names, to agents"),
+        toggle(L("Показывать агентам имена участников встреч", "Show agents who attends your meetings"),
                s.includeAttendees ? L("Имена уйдут агенту и дальше в облако его модели.", "Names go to the agent and on to its model’s cloud.")
                                   : L("Выключено: о предстоящей встрече агент видит название и число участников.", "Off: for an upcoming meeting the agent sees the title and the number of attendees."),
                AgentIntegration.attendeesSettingDetails(),

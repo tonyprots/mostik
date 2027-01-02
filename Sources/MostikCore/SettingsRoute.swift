@@ -5,7 +5,7 @@ import Foundation
 /// Любой переход «в Настройки» идёт через `AppModel.openSettings(_:)` с одной из этих ссылок;
 /// раздел — сырое значение `SettingsPane` (MostikUI), здесь — строкой, чтобы проверять без UI.
 public enum SettingsRoute: Equatable, Sendable {
-    /// Прямо в раздел: «Изменить» в сводке приватности, «Выбрать модель» в свёрнутой группе.
+    /// Прямо в раздел: «Подключить…» агента в сводке приватности, «Выбрать модель» в свёрнутой группе.
     case pane(String)
     /// Карточка «Нужны модели» над вкладками главного окна.
     case modelsNeeded
@@ -29,6 +29,8 @@ public enum SettingsRoute: Equatable, Sendable {
     public static let doctor = "doctor"
     /// Группа «После встречи» в разделе «Встречи»: к ней прокручивают.
     public static let meetingModel = "meetingModel"
+    /// Свои скрипты в разделе «Встречи».
+    public static let meetingDeveloper = "meetingDeveloper"
 
     /// Прежние разделы (9 штук) → новый раздел и что в нём раскрыть.
     /// Старое имя могло остаться в ссылке из кода или в памяти окна — ведём туда, где теперь его настройки.

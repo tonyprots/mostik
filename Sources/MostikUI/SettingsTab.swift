@@ -62,8 +62,9 @@ struct SettingsTab: View {
         }
     }
 
-    private static let scrollTargets: Set<String> = [SettingsRoute.meetingModel, SettingsRoute.models,
-                                                     SettingsRoute.developer, SettingsRoute.doctor]
+    private static let scrollTargets: Set<String> = [SettingsRoute.meetingModel, SettingsRoute.meetingDeveloper, SettingsRoute.models,
+                                                     SettingsRoute.developer, SettingsRoute.doctor,
+                                                     "triggers", "apps", "voice", "styles", "more", "agentDeveloper"]
 
     private var header: some View {
         VStack(alignment: .leading, spacing: DS.Space.xxs) {
@@ -128,15 +129,14 @@ struct SettingsTab: View {
                        hint: L("Нажмите клавишу дважды — говорите, не держа её. Ещё раз — стоп.",
                                "Tap the key twice to talk without holding it. Tap again to stop."),
                        isOn: bind(\.handsFreeDoubleTap))
-            FormDivider()
-            // Окошко диктовки перетаскивается мышью (решение автора); вернуть — здесь.
-            FormRow(title: L("Окошко диктовки", "Dictation window"),
-                    hint: model.hudMoved
-                        ? L("Стоит там, куда вы его перетащили.", "It stays where you dragged it.")
-                        : L("Внизу по центру экрана. Его можно перетащить мышью.", "Bottom centre of the screen. Drag it to move it.")) {
-                Button(L("Вернуть на место", "Move back")) { model.onResetHUDPosition() }
-                    .buttonStyle(.mostik(.secondary, compact: true))
-                    .disabled(!model.hudMoved)
+            // Окошко диктовки перетаскивается мышью (решение автора); строка есть, только когда его есть куда вернуть.
+            if model.hudMoved {
+                FormDivider()
+                FormRow(title: L("Окошко диктовки", "Dictation window"),
+                        hint: L("Стоит там, куда вы его перетащили.", "It stays where you dragged it.")) {
+                    Button(L("Вернуть вниз экрана", "Move back to the bottom")) { model.onResetHUDPosition() }
+                        .buttonStyle(.mostik(.secondary, compact: true))
+                }
             }
         }
 
@@ -163,13 +163,7 @@ struct SettingsTab: View {
                        isOn: bind(\.launchAtLogin))
         }
 
-        // Редкое — свёрнуто со сводкой; если что-то уже включено, группа открыта сразу.
-        let mouseOn = model.settings.mouseTrigger != "off"
-        let headsetOn = model.settings.headsetTrigger
-        FormDisclosure(title: L("Другие способы начать запись", "Other ways to start recording"),
-                       contents: L("Сочетание, мышь, гарнитура", "Shortcut, mouse, headset"),
-                       state: otherTriggersState(mouse: mouseOn, headset: headsetOn, toggle: model.settings.toggleShortcutEnabled),
-                       open: mouseOn || headsetOn || model.settingsReveal == "triggers") {
+        FormGroup(title: L("Другие способы начать запись", "Other ways to start recording")) {
             FormToggle(title: L("Начать и остановить сочетанием", "Start and stop with a shortcut"),
                        keys: ["⌥", "Space"],
                        hint: L("Из любого приложения. Другие приложения это сочетание не получат.",
@@ -190,14 +184,7 @@ struct SettingsTab: View {
                                   "The keyboard media key stops controlling music too."),
                        isOn: bind(\.headsetTrigger))
         }
-    }
-
-    private func otherTriggersState(mouse: Bool, headset: Bool, toggle: Bool) -> String {
-        var on: [String] = []
-        if toggle { on.append(L("сочетание", "shortcut")) }
-        if mouse { on.append(L("мышь", "mouse")) }
-        if headset { on.append(L("гарнитура", "headset")) }
-        return on.isEmpty ? L("всё выключено", "all off") : L("включено: ", "on: ") + on.joined(separator: ", ")
+        .id("triggers")
     }
 
     // MARK: pane text
@@ -219,10 +206,10 @@ struct SettingsTab: View {
             }
             // Облако — предупреждение прямо под выбором (слепой раунд 4), без окна поверх Настроек.
             if pending {
-                cloudConsent
+                PolishCloudConsent(model: model)
             } else if backend == .claude {
                 FormDivider()
-                FormRow(title: L("Через что", "Run through"), hint: cloudCLIHint) {
+                FormRow(title: L("Какой программой", "Which app to use"), hint: cloudCLIHint) {
                     Segmented(options: [(PolishCLI.auto, L("Сам", "Auto")), (.claude, "Claude"), (.codex, "Codex")],
                               selection: Binding(get: { model.settings.polish.cli },
                                                  set: { choice in
@@ -230,7 +217,7 @@ struct SettingsTab: View {
                                                      s.polish.cli = choice
                                                      model.onUpdateSettings(s)
                                                  }))
-                        .accessibilityLabel(L("Через что причёсывать: Claude или Codex", "Run polishing through Claude or Codex"))
+                        .accessibilityLabel(L("Какой программой причёсывать: Claude или Codex", "Which app to polish with: Claude or Codex"))
                 }
                 cloudNotice
                 MeetingCloudOffer(model: model)
@@ -259,16 +246,13 @@ struct SettingsTab: View {
 
         // Слепой раунд 4: сценарии и прежние «Исключения» — одна группа с явным порядком.
         let p = model.settings.polish
-        let appRules = p.scenarios.count + p.forcedOff.count
-        FormDisclosure(title: L("Приложения и сайты", "Apps and sites"),
-                       contents: L("Сценарии и исключения", "Scenarios and exceptions"),
-                       state: appRules == 0 ? L("везде общие правила", "general rules everywhere")
-                                            : L10n.plural(appRules, ru: "своё правило", "своих правила", "своих правил",
-                                                          en: "custom rule", "custom rules"),
-                       open: appRules > 0 || model.settingsReveal == "apps") {
-            FormNote(text: L("Что важнее: сценарий → исключение → общие правила. Подошли несколько сценариев — действует верхний.",
-                             "What wins: scenario → exception → general rules. If several scenarios match, the top one wins."))
-            FormDivider()
+        FormGroup(title: L("Приложения и сайты", "Apps and sites")) {
+            // Порядок важен, только когда правил больше одного.
+            if p.scenarios.count + p.forcedOff.count > 1 {
+                FormNote(text: L("Что важнее: сценарий → исключение → общие правила. Подошли несколько сценариев — действует верхний.",
+                                 "What wins: scenario → exception → general rules. If several scenarios match, the top one wins."))
+                FormDivider()
+            }
             PolishExtrasSection(model: model, parts: [.scenarios])
             if backend != .off {
                 FormDivider()
@@ -284,68 +268,38 @@ struct SettingsTab: View {
             }
         }
 
-        // Действия голосом — реже нужны, чем правила: свёрнуты, пока ничего не включено.
-        let editOn = model.settings.voiceEdit
-        let intentsOn = model.settings.voiceIntents.enabled
-        FormDisclosure(title: L("Действия голосом", "Voice actions"),
-                       contents: L("Правка выделенного, встречи и письма", "Edit a selection, events and emails"),
-                       state: voiceActionsState(edit: editOn, intents: intentsOn),
-                       open: editOn || intentsOn || model.settingsReveal == "voice") {
+        .id("apps")
+
+        FormGroup(title: L("Действия голосом", "Voice actions")) {
             VoiceEditSettingsRow(model: model)
             FormDivider()
             VoiceIntentSettingsSection(model: model)  // D6: действия голосом по ⌃⌘K
         }
+        .id("voice")
 
-        FormDisclosure(title: backend == .off ? L("Разовые режимы", "One-off modes") : L("Стили и разовые режимы", "Styles and one-off modes"),
-                       contents: L("Перевод, задача для агента", "Translation, task for an agent"),
-                       state: backend == .off ? L("нужна модель", "model required") : stylesState,
-                       open: model.settingsReveal == "styles", grouped: false) {
-            PolishExtrasSection(model: model, parts: backend == .off ? [.modes] : [.styleFiles, .modes, .tone])
+        // Разовым режимам и стилям нужна модель: без неё их нет.
+        if backend != .off {
+            PolishExtrasSection(model: model, parts: [.styleFiles, .modes, .tone])
+                .id("styles")
         }
-    }
-
-    private func voiceActionsState(edit: Bool, intents: Bool) -> String {
-        var on: [String] = []
-        if edit { on.append(L("правка", "edit")) }
-        if intents { on.append(L("встречи и письма", "events and emails")) }
-        return on.isEmpty ? L("всё выключено", "all off") : L("включено: ", "on: ") + on.joined(separator: ", ")
-    }
-
-    /// Какой стиль действует сейчас: встроенный или из папки.
-    private var stylesState: String {
-        if let id = model.settings.polish.pack, let pack = model.polishExtras.packs.first(where: { $0.id == id }) {
-            return L("стиль «\(pack.name)»", "style “\(pack.name)”")
-        }
-        return L("встроенный стиль", "built-in style")
     }
 
     /// Строка модели на этом Mac из каталога движка (`purpose == "llm"`).
     private var localModelRow: ModelRow? { model.models.rows.first { $0.purpose == "llm" } }
 
-    /// Модель выбрана, но не скачана: «Скачать» и ход загрузки прямо под выбором.
+    /// Модель выбрана, но не скачана: ход загрузки прямо под выбором.
     private var localModelMissing: some View {
         Observing(object: model.models) {
             if let row = localModelRow, !row.installed {
                 FormDivider()
-                localModelDownload(row)
+                ModelDownloadRow(models: model.models, row: row)
             }
         }
     }
 
-    private func localModelDownload(_ row: ModelRow) -> some View {
-        FormRow(title: L("Модель на этом Mac", "On-device model"),
-                hint: L("Не установлена · ", "Not installed · ") + ModelCatalog.size(row.size, russian: L10n.isRussian),
-                warning: true) {
-            if let p = model.models.progress[row.key] {
-                Text(ModelCatalog.size(p.done, russian: L10n.isRussian) + L(" из ", " of ")
-                     + ModelCatalog.size(p.total, russian: L10n.isRussian))
-                    .font(TType.body.monospacedDigit()).foregroundStyle(Palette.inkSecondary)
-            } else {
-                Button(L("Скачать", "Download")) { model.models.start([row.key]) }
-                    .buttonStyle(.mostik(.secondary, compact: true))
-                    .disabled(model.models.downloading)
-            }
-        }
+    /// Выбрали модель на этом Mac, а её нет — качается сама, размер и «Остановить» видны под выбором.
+    private func downloadLocalModel() {
+        if let row = localModelRow, !row.installed, !model.models.scheduled(row.key) { model.models.start([row.key]) }
     }
 
     /// Claude включён: где сейчас текст и как вернуть. Строка сводки приватности — тут же, тем же видом.
@@ -370,46 +324,6 @@ struct SettingsTab: View {
         .padding(.vertical, DS.Space.xxs)
         .background(Palette.doubtSoft, in: RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
         .padding(.bottom, DS.Space.s)
-    }
-
-    /// Claude выбран впервые: предупреждение на месте выбора и то, как изменится «Что уходит с этого Mac».
-    /// «Включить Claude» даёт согласие и выбирает бэкенд, «Отмена» оставляет всё как было (G7).
-    private var cloudConsent: some View {
-        VStack(alignment: .leading, spacing: DS.Space.s) {
-            HStack(alignment: .firstTextBaseline, spacing: DS.Space.xs) {
-                Image(systemName: "cloud")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Palette.doubt)
-                    .accessibilityHidden(true)
-                Text(L("Каждая диктовка, которую нужно причесать, уйдёт в облако Anthropic или OpenAI по вашей подписке Claude или Codex, в окнах агентов тоже. Туда же уйдут голосовая правка и действия голосом, если вы их включите. Звук не отправляется, только текст.",
-                       "Every dictation to be polished goes to Anthropic or OpenAI cloud under your Claude/Codex subscription, in agent windows too. So do voice edit and voice actions if you turn them on. Only text is sent, never audio."))
-                    .font(TType.callout)
-                    .foregroundStyle(Palette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            ledgerPreview(now: false)
-            HStack(spacing: DS.Space.xs) {
-                Spacer(minLength: 0)
-                Button(L("Отмена", "Cancel")) { model.polishConsentPending = false }
-                    .buttonStyle(.mostik(.quiet, compact: true))
-                    .keyboardShortcut(.cancelAction)
-                Button(L("Включить Claude/Codex", "Turn on Claude/Codex")) {
-                    var s = model.settings
-                    s.polish.cloudConsent = true
-                    s.polish.backend = .claude
-                    s.polish.pausedBackend = nil
-                    model.polishConsentPending = false
-                    model.onUpdateSettings(s)
-                    // Согласий два (в расшифровке чужие голоса), но спрашиваем о встречах сразу, тут же.
-                    model.meetingAI.offerAfterPolish = !MeetingCloudPolicy.cloudAllowed(model.settings)
-                }
-                .buttonStyle(.mostik(.primary, compact: true))
-            }
-        }
-        .padding(DS.Space.s)
-        .background(Palette.doubtSoft, in: RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
-        .padding(.bottom, DS.Space.s)
-        .accessibilityElement(children: .contain)
     }
 
     /// Строка «Текст диктовки» из сводки приватности — с той же точкой состояния, что в «Приватности и данных».
@@ -533,6 +447,7 @@ struct SettingsTab: View {
         s.polish.backend = backend
         s.polish.pausedBackend = nil  // выбор в Настройках главнее быстрого выключателя в меню
         model.onUpdateSettings(s)
+        if backend == .mlx { downloadLocalModel() }
     }
 
     // MARK: pane meetings
@@ -545,6 +460,14 @@ struct SettingsTab: View {
         MeetingSettingsSection(model: model, part: .before)
         MeetingSettingsSection(model: model, part: .during)
         meetingAfterGroup
+        FormGroup(title: L("Для разработчиков", "For developers")) {
+            MeetingHookRows(model: model)
+            if model.settings.calendarCommand == nil {
+                FormDivider()
+                ExternalCalendarRow(model: model)  // календарь без Google и CalDAV (docs/external-calendar.md)
+            }
+        }
+        .id(SettingsRoute.meetingDeveloper)
     }
 
     /// ИИ встреч (M5–M7): по умолчанию та же модель, что у причёсывания, можно выбрать свою;
@@ -565,6 +488,7 @@ struct SettingsTab: View {
                                                  var s = model.settings
                                                  s.meetingBackend = choice.backend
                                                  model.onUpdateSettings(s)
+                                                 if choice == .mlx { downloadLocalModel() }
                                              }))
                     .accessibilityLabel(L("Модель для встреч", "Model for meetings"))
             }
@@ -579,10 +503,7 @@ struct SettingsTab: View {
             AssistantSettingsSection(model: model, part: .suggestions)
             FormDivider()
             ArchiveSettingsSection(model: model, part: .digest)
-            FormDivider()
             AssistantSettingsSection(model: model, part: .askCloud)  // облачный ответ на «Спросить»
-            FormDivider()
-            MeetingHookRows(model: model)
         }
         .id(SettingsRoute.meetingModel)
     }
@@ -598,17 +519,23 @@ struct SettingsTab: View {
 
         PolishExtrasSection(model: model, parts: [.midTurn])
 
-        FormGroup(title: L("Окна агентов и терминал", "Agent windows and terminal")) {
-            AgentVoiceSection(model: model, part: .tmux)
-            FormDivider()
+        FormGroup(title: L("Окна агентов и рабочие часы", "Agent windows and working hours")) {
             FormRow(title: L("Приложения агентов", "Agent apps"),
                     hint: L("Mostik сам находит окна с агентом.", "Mostik finds agent windows by itself."),
                     details: agentDetectionDetails) { EmptyView() }
             AppOverrideList(overrides: model.settings.agentPolicy.forcedOn.map { ($0, true) } + model.settings.agentPolicy.forcedOff.map { ($0, false) },
                             onTitle: L("агент", "agent"), offTitle: L("не агент", "not agent"),
                             set: { bundle, on in setOverride(bundle, on) })
+            FormDivider()
             AgentToolsSection(model: model, part: .more)
         }
+        .id("more")
+
+        FormGroup(title: L("Для разработчиков", "For developers")) {
+            AgentToolsSection(model: model, part: .developer)
+            AgentVoiceSection(model: model, part: .tmux)
+        }
+        .id("agentDeveloper")
     }
 
     private var agentDetectionDetails: String {
@@ -630,9 +557,13 @@ struct SettingsTab: View {
     // MARK: pane recognition
 
     @ViewBuilder private var recognitionPane: some View {
-        FormGroup(title: L("Точность", "Accuracy")) { accuracyRows }
+        FormGroup(title: L("Точность", "Accuracy")) {
+            engineRow
+            Observing(object: model.models) { accuracyRows }
+        }
 
-        ModelsSection(models: model.models, languages: model.usedLanguages)
+        // Моделей, которые уже стоят, не показываем: с ними нечего делать. Группа видна, пока чего-то не хватает.
+        ModelsSection(models: model.models)
             .id(SettingsRoute.models)
 
         FormGroup(title: L("Для разработчиков", "For developers")) { developerRows }
@@ -642,70 +573,73 @@ struct SettingsTab: View {
             .id(SettingsRoute.doctor)
     }
 
-    /// Без второй модели переключатель включён, но ничего не делает: говорим об этом и где её скачать.
     /// Русскую диктовку проверяет английская модель, английскую — Parakeet (`eu`).
-    private var verifyHint: String {
+    private var verifyModel: ModelRow? {
         let purpose = model.settings.language == "ru" ? "en" : "eu"
-        if let row = model.models.rows.first(where: { $0.purpose == purpose }), !row.installed {
-            let size = ModelCatalog.size(row.size, russian: L10n.isRussian)
-            return L("Пока не работает: нужна модель \(row.label), \(size). Скачать её можно ниже.",
-                     "Not working yet: it needs the \(row.label) model, \(size). You can download it below.")
-        }
-        return L("Вторая модель помечает сомнительные слова. Вставка на полсекунды дольше.",
-                 "A second model marks doubtful words. Pasting takes half a second longer.")
+        return model.models.rows.first { $0.purpose == purpose }
     }
 
     private var developerTermsRow: ModelRow? { model.models.rows.first { $0.purpose == "ru-dev" } }
 
-    /// Включение само ставит модель в очередь загрузки: она весит 7 МБ, отдельная кнопка тут лишняя.
-    private var developerTerms: Binding<Bool> {
-        let setting = bind(\.developerTerms)
+    /// Включили — недостающая модель качается сама, отдельной кнопки для этого нет.
+    private func toggle(_ key: WritableKeyPath<MostikSettings, Bool>, downloading row: ModelRow?) -> Binding<Bool> {
+        let setting = bind(key)
         return Binding(get: { setting.wrappedValue }, set: { on in
             setting.wrappedValue = on
-            if on, let row = developerTermsRow, !row.installed { model.models.start([row.key]) }
+            if on, let row, !row.installed { model.models.start([row.key]) }
         })
     }
 
-    private var developerTermsHint: String {
-        if model.settings.developerTerms, let row = developerTermsRow, !row.installed {
-            return model.models.scheduled(row.key)
-                ? L("Скачивается модель \(row.label).", "Downloading the \(row.label) model.")
-                : L("Пока не работает: модель \(row.label) не скачана. Скачать её можно ниже.",
-                    "Not working yet: the \(row.label) model isn’t downloaded. You can download it below.")
+    /// Вторая строка подсказки: сколько весит модель и что с ней сейчас.
+    private func modelNote(_ row: ModelRow?) -> String {
+        guard let row else { return "" }
+        let size = ModelCatalog.size(row.size, russian: L10n.isRussian)
+        let state = row.installed ? L("уже скачана", "already downloaded")
+            : model.models.scheduled(row.key) ? L("скачивается", "downloading")
+            : L("скачается, когда включите", "downloads when you turn this on")
+        return "\n" + L("Модель \(row.label), \(size): \(state).", "\(row.label) model, \(size): \(state).")
+    }
+
+    /// Нужную самой диктовке модель показывает группа «Модели» ниже.
+    @ViewBuilder private func modelDownload(_ row: ModelRow?, on: Bool) -> some View {
+        if on, let row, !model.models.missing.contains(where: { $0.key == row.key }) {
+            ModelDownloadRow(models: model.models, row: row)
         }
-        return L("Чаще пишет Docker, README и JSON латиницей. Для тех, кто диктует про разработку.",
-                 "Writes Docker, README and JSON in Latin letters more often. For people who dictate about software.")
+    }
+
+    /// Распознавание ещё запускается или не запустилось. Готово — строки нет.
+    @ViewBuilder private var engineRow: some View {
+        if model.engineStatus != .ready {
+            FormRow(title: L("Распознавание речи", "Speech recognition"), hint: nil) {
+                HStack(spacing: 6) {
+                    StatusDot(color: engine.color, size: 7)
+                    Text(engine.text).font(TType.body).foregroundStyle(Palette.inkSecondary).lineLimit(2)
+                }
+            }
+            FormDivider()
+        }
     }
 
     @ViewBuilder private var accuracyRows: some View {
         if model.hasSpeechRules {
             FormToggle(title: L("Второе распознавание терминов", "Second pass for terms"),
-                       hint: verifyHint,
-                       isOn: bind(\.verify))
+                       hint: L("Вторая модель помечает сомнительные слова. Вставка на полсекунды дольше.",
+                               "A second model marks doubtful words. Pasting takes half a second longer.") + modelNote(verifyModel),
+                       isOn: toggle(\.verify, downloading: verifyModel))
+            modelDownload(verifyModel, on: model.settings.verify)
         } else {
             FormCollapsed(title: L("Второе распознавание терминов", "Second pass for terms"), reason: model.noSpeechRulesReason)
         }
         if model.usedLanguages.contains("ru"), developerTermsRow != nil {
             FormDivider()
             FormToggle(title: L("IT-термины в русской речи", "Tech terms in Russian speech"),
-                       hint: developerTermsHint,
-                       details: L("Русскую диктовку распознаёт GigaAM-Dev, вариант той же модели; скачать нужно 7 МБ. Обычные слова, похожие на названия, она иногда тоже пишет латиницей. Встречи расшифровываются как раньше.",
-                                  "Russian dictation uses GigaAM-Dev, a variant of the same model; the download is 7 MB. It sometimes puts ordinary words that resemble product names in Latin letters. Meetings are transcribed as before."),
-                       isOn: developerTerms)
+                       hint: L("Чаще пишет Docker, README и JSON латиницей. Для тех, кто диктует про разработку.",
+                               "Writes Docker, README and JSON in Latin letters more often. For people who dictate about software.") + modelNote(developerTermsRow),
+                       details: L("Русскую диктовку распознаёт GigaAM-Dev, вариант той же модели. Обычные слова, похожие на названия, она иногда тоже пишет латиницей. Встречи расшифровываются как раньше.",
+                                  "Russian dictation uses GigaAM-Dev, a variant of the same model. It sometimes puts ordinary words that resemble product names in Latin letters. Meetings are transcribed as before."),
+                       isOn: toggle(\.developerTerms, downloading: developerTermsRow))
+            modelDownload(developerTermsRow, on: model.settings.developerTerms)
         }
-        FormDivider()
-        FormToggle(title: L("Учиться на правках", "Learn from edits"),
-                   hint: L("Предложит запомнить слово, которое вы поправили дважды.", "Offers to remember a word you fixed twice."),
-                   details: L("Минуту после вставки Mostik сверяет поле с тем, что вставил. Если вы второй раз поправите слово так же, Mostik предложит запомнить написание. До вашего ответа такие пары слов хранятся на этом Mac, не больше 200. В словарь попадает только то, что вы подтвердили. Поля паролей не читаются.",
-                              "For a minute after inserting, Mostik compares the field with what it inserted. The second time you fix a word the same way, it offers to remember the spelling. Until you answer, these word pairs stay on this Mac, 200 at most. Only what you confirm goes into the glossary. Password fields are never read."),
-                   isOn: bind(\.learnFromEdits))
-        FormDivider()
-        FormToggle(title: L("Держать микрофон наготове", "Keep the microphone ready"),
-                   hint: L("Первое слово не обрежется. Значок микрофона будет гореть всё время.",
-                           "The first word isn’t cut off. The microphone icon stays on."),
-                   details: L("Mostik не начинает запись без клавиши. С Bluetooth-гарнитурой не работает: она портит звук.",
-                              "Mostik never records without the key. Doesn’t work with Bluetooth headsets: they degrade the audio."),
-                   isOn: bind(\.warmMicrophone))
     }
 
     @ViewBuilder private var developerRows: some View {
@@ -719,15 +653,7 @@ struct SettingsTab: View {
             FormDivider()
             projectRows
         }
-        FormDivider()
         PolishExtrasSection(model: model, parts: [.advanced])
-        FormDivider()
-        FormRow(title: L("Движок распознавания", "Recognition engine"), hint: nil) {
-            HStack(spacing: 6) {
-                StatusDot(color: engine.color, size: 7)
-                Text(engine.text).font(TType.body).foregroundStyle(Palette.inkSecondary).lineLimit(1)
-            }
-        }
         // П10 С3: свой Python — только в debug-сборке; в выпуске движок берёт встроенный.
         if EnginePaths.honorsExplicitPython() {
             FormDivider()
@@ -940,7 +866,15 @@ struct SettingsSidebar: View {
     }
 
     @ViewBuilder private var results: some View {
-        let found = SettingsIndex.search(query).filter { model.visibleSettingsPanes.contains($0.pane) }
+        let found = SettingsIndex.search(query).filter {
+            // Вставка по ходу и буфер видны, только когда им есть с чем работать.
+            model.visibleSettingsPanes.contains($0.pane)
+                && ($0.id != "streamInsert" || model.settings.polish.effectiveBackend == .mlx)
+                && ($0.id != "tmuxPaste" || model.agentVoice.tmuxAvailable)
+                && ($0.reveal != "styles" || model.settings.polish.consentedBackend != .off)
+                && ($0.id != "askCloud" || MeetingCloudPolicy.cloudAllowed(model.settings))
+                && ($0.id != "contextClipboard" || model.settings.polish.contextInUse)
+        }
         if found.isEmpty {
             Text(L("Ничего не нашлось.", "Nothing found."))
                 .font(TType.callout).foregroundStyle(Palette.inkSecondary)
@@ -968,14 +902,64 @@ struct SettingsSidebar: View {
 
 // MARK: - Что уходит с этого Mac
 
-/// Сводка приватности: каждый путь, по которому что-то может уйти с Mac, и его состояние сейчас.
-/// Только читает настройки; менять — в разделе пути, по кнопке.
+/// Claude выбран впервые: предупреждение на месте выбора и то, как изменится «Что уходит с этого Mac».
+/// «Включить Claude» даёт согласие и выбирает бэкенд, «Отмена» оставляет всё как было (G7).
+private struct PolishCloudConsent: View {
+    @ObservedObject var model: AppModel
+    /// В «Тексте» после согласия тут же спрашиваем о встречах; в «Приватности» у встреч своя строка рядом.
+    var offerMeetings = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.s) {
+            HStack(alignment: .firstTextBaseline, spacing: DS.Space.xs) {
+                Image(systemName: "cloud")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Palette.doubt)
+                    .accessibilityHidden(true)
+                Text(L("Каждая диктовка, которую нужно причесать, уйдёт в облако Anthropic или OpenAI по вашей подписке Claude или Codex, в окнах агентов тоже. Туда же уйдут голосовая правка и действия голосом, если вы их включите. Звук не отправляется, только текст.",
+                       "Every dictation to be polished goes to Anthropic or OpenAI cloud under your Claude/Codex subscription, in agent windows too. So do voice edit and voice actions if you turn them on. Only text is sent, never audio."))
+                    .font(TType.callout)
+                    .foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            LedgerLine(now: false, what: L("текст диктовки уходит в Anthropic или OpenAI", "dictated text goes to Anthropic or OpenAI"))
+            HStack(spacing: DS.Space.xs) {
+                Spacer(minLength: 0)
+                Button(L("Отмена", "Cancel")) { model.polishConsentPending = false }
+                    .buttonStyle(.mostik(.quiet, compact: true))
+                    .keyboardShortcut(.cancelAction)
+                Button(L("Включить Claude/Codex", "Turn on Claude/Codex")) {
+                    var s = model.settings
+                    s.polish.cloudConsent = true
+                    s.polish.backend = .claude
+                    s.polish.pausedBackend = nil
+                    model.polishConsentPending = false
+                    model.onUpdateSettings(s)
+                    // Согласий два (в расшифровке чужие голоса), но спрашиваем о встречах сразу, тут же.
+                    model.meetingAI.offerAfterPolish = offerMeetings && !MeetingCloudPolicy.cloudAllowed(model.settings)
+                }
+                .buttonStyle(.mostik(.primary, compact: true))
+            }
+        }
+        .padding(DS.Space.s)
+        .background(Palette.doubtSoft, in: RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
+        .padding(.bottom, DS.Space.s)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// Сводка приватности: каждый путь, по которому что-то может уйти с Mac, его состояние сейчас и переключатель.
+/// Включено — уходит. Облако включается только через то же согласие, что и в разделе пути.
 struct PrivacyLedger: View {
     @ObservedObject var model: AppModel
     /// Свой наблюдатель: что подключено, публикует `AgentToolsModel`, а не `AppModel`.
     @ObservedObject private var tools: AgentToolsModel
     /// Строка «Проверка обновлений» — без переключателя: проверка всегда включена.
     private let updates: UpdateChecksSection?
+    /// Согласие на отправку расшифровок открыто под своей строкой.
+    @State private var meetingsPending = false
+    /// До облака диктовку причёсывала модель на этом Mac: выключили облако — вернуть её.
+    @State private var wasLocal = false
 
     init(model: AppModel, updates: UpdateChecksSection? = nil) {
         self.model = model
@@ -996,23 +980,17 @@ struct PrivacyLedger: View {
                      L("Без доступа к сети: его закрывает сама macOS.", "No network access: macOS itself blocks it."),
                      details: L("Распознавание, модель на этом Mac и расшифровка встреч работают в процессе, которому macOS запрещает любые соединения. Mostik проверяет запрет при каждом запуске. Загрузку моделей по кнопке и отправку текста в Claude/Codex с вашего согласия выполняет отдельный процесс, звук ему не передаётся.",
                                 "Recognition, the on-device model and meeting transcription run in a process that macOS denies any connection. Mostik checks this at every launch. A separate process handles model downloads you start and text you agreed to send to Claude/Codex; it never gets audio."),
-                     out: false, pane: .privacy)
+                     out: false) { EmptyView() }
                 FormDivider()
             }
-            line(L("Текст диктовки", "Dictated text"), dictation(leaves),
-                 out: leaves.dictationToCloud || leaves.agents, pane: .text)
-            FormDivider()
-            line(L("Текст вокруг курсора", "Text around the cursor"),
-                 leaves.clipboardToCloud ? L("Уходит в Anthropic или OpenAI вместе с диктовкой, и буфер обмена тоже.", "Goes to Anthropic or OpenAI with the dictation, and so does the clipboard.")
-                 : leaves.contextToCloud ? L("Уходит в Anthropic или OpenAI вместе с диктовкой.", "Goes to Anthropic or OpenAI with the dictation.")
-                                       : L("В облако не уходит.", "Never goes to the cloud."),
-                 out: leaves.contextToCloud, pane: .text)
-            FormDivider()
-            line(L("Правка и действия голосом", "Voice edit and voice actions"), voice(leaves),
-                 out: leaves.voiceEditToCloud || leaves.voiceIntentsToCloud, pane: .text)
+            dictationRows(leaves)
             FormDivider()
             line(L("Расшифровки встреч", "Meeting transcripts"), transcripts(leaves),
-                 out: leaves.meetingsToCloud || leaves.agents, pane: .meetings)
+                 out: leaves.meetingsToCloud || leaves.agents) {
+                toggle(L("Расшифровки встреч", "Meeting transcripts"),
+                       isOn: leaves.meetingsToCloud || meetingsPending, enabled: !s.sendNothing, set: setMeetings)
+            }
+            if meetingsPending { meetingsConsent }
             FormDivider()
             line(L("Подключённые агенты", "Connected agents"),
                  s.sendNothing ? L("На паузе: Mostik ничего им не отдаёт.", "Paused: Mostik gives them nothing.")
@@ -1022,7 +1000,8 @@ struct PrivacyLedger: View {
                     : L("Mostik не видит подключённых агентов.", "Mostik sees no connected agents."),
                  details: L("Claude Code, Codex и команда mostik в терминале. Стоит ли пакет Mostik в Claude Desktop или другом клиенте MCP, Mostik не знает: если вы его ставили, он читает то же самое.",
                             "Claude Code, Codex and the mostik terminal command. Mostik can’t tell whether its package is installed in Claude Desktop or another MCP client; if you installed it, it reads the same data."),
-                 out: leaves.agents, pane: .agents)
+                 out: leaves.agents) { agentButtons(leaves) }
+            if let message = tools.message { FormNote(text: message) }
             FormDivider()
             let hint = s.agentContext.hookEnabled && !s.sendNothing
             line(L("Ближайшая встреча — агенту", "Your next meeting, to agents"),
@@ -1034,22 +1013,36 @@ struct PrivacyLedger: View {
                       : (s.agentContext.includeAttendees
                          ? L("На старте — нет; подключённый по MCP агент видит календарь с именами участников.", "Not at start; an agent connected over MCP sees the calendar with attendees’ names.")
                          : L("На старте — нет; подключённый по MCP агент видит календарь без имён участников.", "Not at start; an agent connected over MCP sees the calendar without attendees’ names.")),
-                 out: !s.sendNothing && (hint || s.agentContext.includeAttendees), pane: .agents)
-            // Необязательные выходы в сеть — только когда включены.
+                 out: !s.sendNothing && (hint || s.agentContext.includeAttendees)) {
+                toggle(L("Ближайшая встреча — агенту", "Your next meeting, to agents"), isOn: hint, enabled: !s.sendNothing) { on in
+                    update { $0.agentContext.hookEnabled = on; $0.agentContext.hookExplicit = true }
+                }
+            }
+            // Необязательные выходы в сеть — только когда настроены.
             if !leaves.calendars.isEmpty {
                 FormDivider()
                 line(L("Календарь", "Calendar"),
-                     leaves.calendars.map { $0 == .google ? "Google" : L("Яндекс", "Yandex") }.joined(separator: L(" и ", " and "))
+                     leaves.calendars.map(calendarName).joined(separator: L(" и ", " and "))
                         + L(": Mostik раз в 5 минут запрашивает события. Встречи и диктовки туда не уходят.",
                             ": Mostik requests events every 5 minutes. No meetings or dictations go there."),
-                     out: true, pane: .meetings)
+                     out: true) {
+                    VStack(alignment: .trailing, spacing: DS.Space.xxs) {
+                        ForEach(leaves.calendars, id: \.self) { kind in
+                            quiet(L("Отключить \(calendarName(kind))", "Disconnect \(calendarName(kind))")) { model.onDisconnectCalendar(kind) }
+                        }
+                    }
+                }
             }
-            if leaves.meetingCommand {
+            if !s.meetingHook.command.trimmingCharacters(in: .whitespaces).isEmpty {
                 FormDivider()
-                line(L("Своя команда после встречи", "Your command after a meeting"),
-                     L("Получает папку встречи. Что из неё уйдёт дальше, решает сама команда.",
-                       "Gets the meeting folder. What it sends on is up to the command."),
-                     out: true, pane: .meetings)
+                line(L("Свой скрипт после встречи", "Your script after a meeting"),
+                     leaves.meetingCommand ? L("Получает папку встречи. Что из неё уйдёт дальше, решает сама команда.",
+                                               "Gets the meeting folder. What it sends on is up to the command.")
+                                           : L("Не запускается.", "Doesn’t run."),
+                     out: leaves.meetingCommand) {
+                    toggle(L("Свой скрипт после встречи", "Your script after a meeting"),
+                           isOn: leaves.meetingCommand, enabled: !s.sendNothing) { on in update { $0.meetingHook.enabled = on } }
+                }
             }
             // Пока лента обновлений не задана, строки нет.
             if model.updatesConfigurable, let updates {
@@ -1058,6 +1051,134 @@ struct PrivacyLedger: View {
             }
         }
         .onAppear { tools.onRefresh() }
+        .onDisappear { model.polishConsentPending = false }
+        .sheet(item: Binding(get: { tools.pending }, set: { tools.pending = $0 })) { pending in
+            AgentInstallSheet(pending: pending, includeAttendees: s.agentContext.includeAttendees,
+                              onInstall: tools.onInstall, onCancel: { tools.pending = nil })
+        }
+    }
+
+    /// Диктовка и то, что уходит только вместе с ней: контекст и голосовые команды.
+    @ViewBuilder private func dictationRows(_ leaves: DataLeaving) -> some View {
+        let s = model.settings
+        line(L("Текст диктовки", "Dictated text"), dictation(leaves), out: leaves.dictationToCloud || leaves.agents) {
+            toggle(L("Текст диктовки", "Dictated text"), isOn: leaves.dictationToCloud || model.polishConsentPending,
+                   enabled: !s.sendNothing, set: setDictation)
+        }
+        if model.polishConsentPending { PolishCloudConsent(model: model, offerMeetings: false) }
+        FormDivider()
+        line(L("Текст вокруг курсора", "Text around the cursor"),
+             leaves.clipboardToCloud ? L("Уходит в Anthropic или OpenAI вместе с диктовкой, и буфер обмена тоже.", "Goes to Anthropic or OpenAI with the dictation, and so does the clipboard.")
+             : leaves.contextToCloud ? L("Уходит в Anthropic или OpenAI вместе с диктовкой.", "Goes to Anthropic or OpenAI with the dictation.")
+             : leaves.dictationToCloud ? L("В облако не уходит.", "Never goes to the cloud.")
+                                       : L("В облако не уходит: его можно отправлять только вместе с диктовкой.", "Not sent to the cloud: it can only go along with the dictation."),
+             out: leaves.contextToCloud) {
+            toggle(L("Текст вокруг курсора", "Text around the cursor"), isOn: leaves.contextToCloud, enabled: leaves.dictationToCloud) { on in
+                update {
+                    if on { $0.polish.context.enabled = true }
+                    $0.polish.context.toCloud = on
+                }
+            }
+        }
+        FormDivider()
+        line(L("Правка и действия голосом", "Voice edit and voice actions"),
+             leaves.polishToCloud ? voice(leaves)
+                                  : L("В облако не уходят: для них нужна отправка диктовки.", "Not sent to the cloud: they need dictation to be sent."),
+             out: leaves.voiceEditToCloud || leaves.voiceIntentsToCloud) {
+            toggle(L("Правка и действия голосом", "Voice edit and voice actions"),
+                   isOn: leaves.voiceEditToCloud || leaves.voiceIntentsToCloud, enabled: leaves.polishToCloud) { on in
+                update { $0.voiceEdit = on; $0.voiceIntents.enabled = on }
+            }
+        }
+    }
+
+    // MARK: переключатели
+
+    private func update(_ change: (inout MostikSettings) -> Void) {
+        var s = model.settings
+        change(&s)
+        model.onUpdateSettings(s)
+    }
+
+    /// Впервые — через согласие под строкой; выключить — то же, что «Отозвать согласие» в «Тексте».
+    private func setDictation(_ on: Bool) {
+        guard on else {
+            model.polishConsentPending = false
+            model.meetingAI.offerAfterPolish = false
+            return update {
+                $0.polish.cloudConsent = false
+                if $0.polish.backend.isCloud { $0.polish.backend = wasLocal ? .mlx : .off }
+                $0.polish.pausedBackend = nil
+            }
+        }
+        wasLocal = model.settings.polish.backend == .mlx
+        guard model.settings.polish.cloudConsent else { model.polishConsentPending = true; return }
+        update { $0.polish.backend = .claude; $0.polish.pausedBackend = nil }
+    }
+
+    /// Расшифровки в облако — только через согласие: в них чужие слова. Выключили — сводки делает модель
+    /// на этом Mac, если она скачана и ей хватает памяти; нет — встречи только расшифровываются.
+    private func setMeetings(_ on: Bool) {
+        meetingsPending = on
+        guard !on else { return }
+        let local = model.localLLMInstalled && MemoryProfile.lowGigabytes() == nil
+        if MeetingCloudPolicy.consented(model.settings) {
+            update { if local { $0.useLocalModelForMeetings() } else { $0.revokeMeetingAI() } }
+        }
+    }
+
+    private var meetingsConsent: some View {
+        MeetingConsentText.block {
+            VStack(alignment: .leading, spacing: DS.Space.s) {
+                MeetingConsentText.warningRow()
+                LedgerLine(now: false, what: MeetingConsentText.ledger)
+                HStack(spacing: DS.Space.xs) {
+                    Spacer(minLength: 0)
+                    Button(L("Отмена", "Cancel")) { meetingsPending = false }
+                        .buttonStyle(.mostik(.quiet, compact: true))
+                    Button(L("Включить для встреч", "Turn on for meetings")) {
+                        meetingsPending = false
+                        update {
+                            if !$0.meetingEffectiveBackend.isCloud { $0.meetingBackend = .claude }
+                            $0.grantMeetingAI()
+                        }
+                    }
+                    .buttonStyle(.mostik(.primary, compact: true))
+                }
+            }
+        }
+    }
+
+    /// Плагины Mostik отключаются отсюда же, через тот же лист, что в «Агентах». Остальное (прежняя установка,
+    /// команда в терминале) снимается только там, где видно, что именно стоит.
+    @ViewBuilder private func agentButtons(_ leaves: DataLeaving) -> some View {
+        let claude = tools.claudePlugin.state != .none && !tools.claudePlugin.foreignMarketplace
+        let codex = tools.codexPlugin.state != .none && !tools.codexPlugin.foreignMarketplace
+        if claude || codex {
+            VStack(alignment: .trailing, spacing: DS.Space.xxs) {
+                if claude { quiet(L("Отключить Claude Code…", "Disconnect Claude Code…")) { tools.onRemove(.claudeCode) } }
+                if codex { quiet(L("Отключить Codex…", "Disconnect Codex…")) { tools.onRemove(.codex) } }
+            }
+            .disabled(tools.busy)
+        } else if model.visibleSettingsPanes.contains(.agents) {
+            quiet(tools.agentAccess || tools.cliLinked ? L("Открыть «Агенты»", "Open Agents") : L("Подключить…", "Connect…")) {
+                model.openSettings(.pane(SettingsPane.agents.rawValue))
+            }
+        }
+    }
+
+    private func calendarName(_ kind: CalendarAccounts.Kind) -> String { kind == .google ? "Google" : L("Яндекс", "Yandex") }
+
+    private func quiet(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .buttonStyle(.mostik(.quiet, compact: true))
+            .padding(.trailing, -10)  // текст — по правой колонке контролов
+    }
+
+    private func toggle(_ title: String, isOn: Bool, enabled: Bool, set: @escaping (Bool) -> Void) -> some View {
+        FormSwitch(isOn: Binding(get: { isOn }, set: set), label: L("Отправлять: ", "Send: ") + title)
+            .disabled(!enabled)
+            .opacity(enabled ? 1 : 0.5)
     }
 
     private func dictation(_ leaves: DataLeaving) -> String {
@@ -1093,17 +1214,9 @@ struct PrivacyLedger: View {
             : L("Остаются на этом Mac.", "Stay on this Mac.")
     }
 
-    private func line(_ title: String, _ state: String, details: String? = nil, out: Bool, pane: SettingsPane) -> some View {
-        FormRow(title: title, hint: state, details: details, status: out ? Palette.doubt : Palette.accent) {
-            if pane != model.settingsPane, model.visibleSettingsPanes.contains(pane) {
-                // Кнопка называет, куда ведёт; текст — по правой колонке контролов.
-                Button(L("Открыть «\(pane.title)»", "Open \(pane.title)")) { model.openSettings(.pane(pane.rawValue)) }
-                    .buttonStyle(.mostik(.quiet, compact: true))
-                    .padding(.trailing, -10)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(title + ": " + state)
+    private func line<Control: View>(_ title: String, _ state: String, details: String? = nil, out: Bool,
+                                     @ViewBuilder control: () -> Control) -> some View {
+        FormRow(title: title, hint: state, details: details, status: out ? Palette.doubt : Palette.accent, control: control)
     }
 }
 

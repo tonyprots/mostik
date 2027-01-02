@@ -29,7 +29,7 @@ public final class DoctorModel: ObservableObject {
         case .systemAudio: return L("Звук собеседников", "Other side’s audio")
         case .screenCapture: return L("Запись экрана: имена на встречах", "Screen Recording: names in meetings")
         case .hotkey: return L("Клавиша записи", "Record key")
-        case .engine: return L("Движок", "Engine")
+        case .engine: return L("Распознавание речи", "Speech recognition")
         case .models: return L("Модели", "Models")
         case .diarization: return L("Разделение по голосам", "Speaker separation")
         case .disk: return L("Место на диске", "Disk space")

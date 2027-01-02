@@ -134,59 +134,59 @@ public enum MeetingReminder {
     }
 }
 
-/// Автоостановка записи (M13): звонок закрылся — стоп; кончилось событие календаря — отсчёт, который можно отменить.
-/// Выключена по умолчанию. Отменённый отсчёт до конца этой записи не возвращается.
+/// Автоостановка записи (M13). Работает всегда, настройки нет. Повод один: вы вышли со звонка.
+/// Если от встречи в календаре прошло `nearlyOver` и больше, запись останавливается сразу. Если меньше
+/// (или события нет и сколько осталось, неизвестно), идёт минута на отмену: вышли ненадолго, звонок оборвался.
+/// Вернулись на звонок, и отсчёт снимается сам. Кончилось только время в календаре, а звонок идёт: пишем дальше,
+/// встречи часто затягиваются.
 ///
-/// VKS-7: «звонок закрылся» — микрофон отпущен `releaseGrace` секунд подряд, а не на одном опросе.
-/// Веб-клиент отпускает микрофон на секунду-другую (смена устройства, перезапуск звука вкладки, выход
-/// из комнаты ожидания), и раньше это останавливало запись посреди разговора. Детектор опрашивает
-/// раз в 2 с, так что 10 с — пять опросов подряд без звонка; любой опрос со звонком сбрасывает счёт.
+/// VKS-7: «вышли» — микрофон отпущен `releaseGrace` секунд подряд, а не на одном опросе. Веб-клиент отпускает
+/// микрофон на мгновение (смена устройства, перезапуск звука вкладки); детектор опрашивает раз в 2 с,
+/// так что это два опроса подряд без звонка.
 public struct MeetingAutoStop: Equatable, Sendable {
     public static let countdown: TimeInterval = 60
-    public static let releaseGrace: TimeInterval = 10
+    public static let releaseGrace: TimeInterval = 3
+    public static let nearlyOver = 0.9
 
     public private(set) var deadline: Double?
+    /// «Не останавливать»: действует, пока вы не вернётесь на звонок.
     public private(set) var cancelled = false
     private var sawCall = false
     /// С какой секунды микрофон отпущен после звонка; nil — звонок идёт или его не было.
     public private(set) var releasedAt: Double?
-    /// Событие уже кончилось на первом тике этой записи; nil — тиков ещё не было.
-    private var lateStart: Bool?
 
     public init() {}
 
-    public enum Action: Equatable, Sendable { case none, started(deadline: Double), stop }
+    public enum Action: Equatable, Sendable { case none, started(deadline: Double), resumed, stop }
 
     /// - Parameters:
-    ///   - eventEnd: конец события календаря, по которому идёт запись (секунды с 1970), nil — без события.
+    ///   - eventStart: начало события календаря, по которому идёт запись (секунды с 1970), nil — без события.
+    ///   - eventEnd: его конец.
     ///   - callActive: приложение звонка держит микрофон.
-    public mutating func update(now: Double, eventEnd: Double?, callActive: Bool) -> Action {
+    public mutating func update(now: Double, eventStart: Double?, eventEnd: Double?, callActive: Bool) -> Action {
         if callActive {
             sawCall = true
             releasedAt = nil
-        } else if sawCall, releasedAt == nil {
-            releasedAt = now
+            cancelled = false
+            defer { deadline = nil }
+            return deadline == nil ? .none : .resumed
         }
-        // Запись начали уже после конца события (оно ещё считается текущим): по его концу не останавливаем,
-        // иначе отсчёт стартует в первую же секунду записи.
-        if lateStart == nil { lateStart = eventEnd.map { now > $0 } ?? false }
-        guard !cancelled else { return .none }
-        // Звонок закрылся — встреча кончилась: останавливаем без минуты ожидания (решение автора),
-        // но только когда микрофон отпущен всё окно `releaseGrace`.
-        if let releasedAt, now - releasedAt >= Self.releaseGrace { return .stop }
-        if let deadline {
-            return now >= deadline ? .stop : .none
-        }
-        // Микрофон только что отпущен: ждём, вернётся звонок или закроется, отсчёт по календарю не начинаем.
-        if releasedAt != nil { return .none }
-        var eventOver = eventEnd.map { now >= $0 } ?? false
-        if lateStart == true { eventOver = false }
-        // Кончилось только время в календаре, а звонок идёт или его не было — встречи часто
-        // затягиваются, поэтому отсчёт с «Завершить сейчас» и «Не останавливать».
-        guard eventOver else { return .none }
+        guard sawCall else { return .none }
+        let since = releasedAt ?? now
+        releasedAt = since
+        guard !cancelled, now - since >= Self.releaseGrace else { return .none }
+        if let deadline { return now >= deadline ? .stop : .none }
+        // Доля — на миг выхода со звонка, а не на конец выдержки.
+        if Self.share(at: since, start: eventStart, end: eventEnd).map({ $0 >= Self.nearlyOver }) == true { return .stop }
         let deadline = now + Self.countdown
         self.deadline = deadline
         return .started(deadline: deadline)
+    }
+
+    /// Какая часть встречи прошла; nil — события нет.
+    static func share(at now: Double, start: Double?, end: Double?) -> Double? {
+        guard let start, let end, end > start else { return nil }
+        return (now - start) / (end - start)
     }
 
     public mutating func cancel() {

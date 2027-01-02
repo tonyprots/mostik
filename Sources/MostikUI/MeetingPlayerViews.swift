@@ -6,12 +6,10 @@ import SwiftUI
 // идёт за звуком, пока включено «Следить за текстом». Звук — `MeetingPlayer` (MostikKit),
 // арифметика — `MeetingPlayback` (MostikCore).
 
-/// Полоса внизу готовой встречи: проигрыватель и «Заметка».
-/// Звука нет (удалён, «только текст») — остаётся одна «Заметка», без неё полосы нет.
+/// Проигрыватель внизу готовой встречи. Звука нет (удалён, «только текст») — полосы нет.
 struct MeetingPlayerBar: View {
     @ObservedObject var live: MeetingLiveModel
     let meeting: String
-    var note: MeetingNoteButton? = nil
 
     var body: some View {
         if let duration = live.playerAudio[meeting], duration > 0 {
@@ -47,19 +45,6 @@ struct MeetingPlayerBar: View {
                     .help(L("Следить за текстом: расшифровка прокручивается за звуком",
                             "Follow along: the transcript scrolls with the audio"))
                     .accessibilityLabel(L("Следить за текстом", "Follow along"))
-
-                    if let note { note }
-                }
-                .padding(.horizontal, DS.Space.xl - DS.Space.xs)
-                .padding(.vertical, DS.Space.xs)
-            }
-            .background(Palette.surface)
-        } else if let note {
-            VStack(spacing: 0) {
-                Hairline()
-                HStack {
-                    Spacer()
-                    note
                 }
                 .padding(.horizontal, DS.Space.xl - DS.Space.xs)
                 .padding(.vertical, DS.Space.xs)

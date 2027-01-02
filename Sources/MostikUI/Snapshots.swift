@@ -302,7 +302,7 @@ public enum Snapshots {
             write(SettingsWindowView(model: polish), "main-settings-polish" + (dark ? "-dark" : ""), dir,
                   width: 900, height: 1268, dark: dark)
         }
-        // Вход в Claude истёк, Codex установлен: «Через что» показывает состояние обеих программ.
+        // Вход в Claude истёк, Codex установлен: «Какой программой» показывает состояние обеих программ.
         do {
             let expired = demoModel()
             expired.settingsPane = .text

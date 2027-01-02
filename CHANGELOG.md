@@ -3,13 +3,13 @@
 Формат — [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/), версии — [SemVer](https://semver.org/lang/ru/).
 English text follows each release.
 
-## Не выпущено
+## 0.1.22 — 2027-01-02
 
 ### Встречи
-- Страница встречи собрана заново. В «Итоге» сразу идут сводка, задачи и решения, потом темы, слайды и заметки. Отдельной вкладки «Задачи» больше нет.
+- Страница встречи собрана заново. В «Итоге» сразу идут сводка, слайды и ваши заметки, потом задачи, решения и темы. Отдельной вкладки «Задачи» больше нет.
 - Если сводки нет, вверху одна плашка с причиной и кнопкой, а расшифровка открыта сразу под ней.
 - Письмо, задачи и событие собраны в меню «Отправить». Файл расшифровки, ссылка на него и картинки для сводки — в меню «…». Предложения в словарь остались в левой колонке.
-- «Заметка» теперь кнопкой рядом с проигрывателем и встаёт на то место записи, где он стоит.
+- Заметки пишутся во время записи. У прошедшей встречи поля для них больше нет, а сделанные заметки стоят сразу под сводкой и слайдами.
 - Слайды звонка теперь есть на странице встречи. Лента стоит в «Итоге» и «Расшифровке», кадры идут по времени записи. Щелчок увеличивает слайд, стрелки листают. Кнопки под ним включают запись с этой секунды или ведут к реплике в расшифровке. Во время прослушивания в ленте выделен слайд, который тогда был на экране.
 - Слайды снимаются чаще: Мостик смотрит на звонок раз в 3 секунды, а не в 10, и замечает новый слайд, даже если сменился только текст. Слайды идут и тогда, когда вы ушли со звонка на другой рабочий стол.
 - В слайды больше не попадают другие приложения. Раньше, пока Телемост был на другом рабочем столе, Мостик мог снять открытый мессенджер. Теперь снимается только окно звонка: в браузере — пока открыта вкладка звонка, в мессенджере — только отдельное окно звонка. Не нашлось такого окна — кадра нет.
@@ -21,27 +21,39 @@ English text follows each release.
 - Ради одних только встреч модель больше не загружается в память заранее.
 - В Finder встречи видны под понятными именами: «2026-12-29 — Синк по бюджету» вместо «2026-12-29-171200». «Показать в Finder» открывает новую папку `meetings-by-title` и выделяет в ней нужную встречу. Переименовали встречу — имя обновится само. Сами папки встреч остались на месте, поэтому поиск, агенты и ваши скрипты работают как раньше.
 - Вкладка «Встречи» стала спокойнее. Вверху одна кнопка «Записать встречу», а «Офлайн-встреча», когда Mac работает как диктофон, и «Расшифровать запись» — в списке у её стрелки. Термины следующей встречи убраны: слова из словаря и так учитываются. Встречи разложены по дням. Ближайшая встреча занимает две строки, повестка и заметка к ней открываются щелчком. Сорвавшуюся расшифровку можно повторить прямо из списка.
-- У идущей записи своя страница: крупное время, «Пауза» и «Завершить», под ними большое поле заметки. Enter сохраняет заметку к той секунде, когда вы начали её писать. Тут же видно, что будет со звуком и слайдами, а сразу под заметкой идёт расшифровка по ходу. На Mac с 8 ГБ памяти она по-прежнему выключена, включить её можно здесь же: черновик пойдёт с этого места.
+- У идущей записи своя страница: крупное время, «Пауза» и «Завершить», под ними поле заметки: в одну строку, а с текстом растёт. Enter сохраняет заметку к той секунде, когда вы начали её писать. Тут же видно, что будет со звуком и слайдами, а сразу под заметкой идёт расшифровка по ходу. На Mac с 8 ГБ памяти она по-прежнему выключена, включить её можно здесь же: черновик пойдёт с этого места.
 - Вопросы по встречам живут в одном месте: поле «Спросить или найти…» над списком. Кнопка справа от вкладок убрана, ⌘K работает с любой вкладки.
 
 ### Настройки
-- Новый раздел «Распознавание»: точность, модели, настройки для разработчиков и диагностика. Раньше это было свёрнуто в «Приватность и данные → Дополнительно», теперь всё видно сразу.
-- «Встречи» идут по порядку: перед встречей, во время, после. Всё на виду, ничего не свёрнуто.
-- Ни одна настройка не исчезла и не поменяла значение.
+- Новый раздел «Распознавание»: точность, настройки для разработчиков и диагностика. Раньше это было свёрнуто в «Приватность и данные → Дополнительно».
+- У «Второго распознавания терминов» и «IT-терминов» видно, сколько весит модель. Включили настройку, и модель скачается сама. Списка установленных моделей больше нет: модели показываются, только когда чего-то не хватает.
+- Диагностика сжимается до строки «Всё хорошо», а если что-то не так, показывает только проблемы. Полный список открывает «Подробнее».
+- «Учиться на правках» работает всегда, переключателя нет, даже если раньше он был выключен. Слово попадает в словарь только после «Запомнить», поля паролей не читаются.
+- «Держать микрофон наготове» убрано: микрофон открывается, только когда вы начинаете диктовку.
+- «Вставлять по ходу причёсывания» видно, только когда текст правит модель на этом Mac.
+- В «Приватности и данных» у каждой строки «Что уходит с этого Mac» теперь свой переключатель: отправку можно включить и выключить сразу, не переходя в другой раздел. Облако по-прежнему включается только после предупреждения и вашего согласия.
+- «Встречи» идут по порядку: перед встречей, во время, после. У пунктов понятные пояснения, источники календаря стоят подпунктами, а свои скрипты переехали в «Для разработчиков».
+- Вышли со звонка, и запись остановится сама. Если по календарю прошло 90 % встречи, сразу. Если меньше или встречи в календаре нет, через минуту, и это можно отменить. Вернулись на звонок, и запись идёт дальше. Переключателя нет. Раньше запись останавливалась и по времени в календаре, даже если разговор продолжался.
+- Слайды звонка снимаются по умолчанию, если у Mostik есть доступ «Запись экрана». У тех, кто уже пользуется Mostik, остаётся прежний выбор.
+- «Узнавать собеседников по голосу» само скачивает модель голоса. Вместо трёх режимов шума и эха один переключатель «Убирать эхо, если звонок звучит вслух».
+- В «Основном», «Тексте» и «Агентах» больше нет свёрнутых блоков и серых переключателей: видно только то, что сейчас работает. Подпункты стоят с отступом под своей настройкой. Всё для разработчиков собрано внизу «Агентов».
+- Выбрали модель «На этом Mac», и она скачается сама. Размер и «Остановить» видны под выбором.
+- Списки в настройках («Добавить сценарий», «Добавить приложение», срок хранения, микрофон, голос) открываются в собственном окошке, а не в системном меню, которое на macOS 27.3 не открывалось.
+- Остальные настройки на месте и значений не поменяли.
 
 ### Словарь и диктовки
-- «Словарь» открывается на «Моих словах». Добавить слово можно в одной строке: как пишется и, если нужно, как слышится. Ниже — правки, которые вы сделали дважды, и ваши слова таблицей. Перенос из Handy, Wispr Flow, CSV-файла и буфера собран в кнопку «Перенести из…».
-- Слева — «Мои слова», «Все слова» и «Где ещё искать слова»: проект, папки и календарь.
+- «Словарь» открывается на «Моих словах». Добавить слово можно в одной строке: как пишется и, если нужно, как слышится. Ниже — правки, которые вы сделали дважды, и ваши слова таблицей. Перенос из Handy, Wispr Flow, CSV-файла и буфера собран в кнопку «Загрузить список слов…».
+- Слева — сколько слов Mostik узнаёт в речи и каких они видов, ниже «Мои слова», «Все слова» и «Где ещё искать слова»: проект, папки и календарь. Значок слова того же цвета, что его вид.
 - В списке диктовок видно, какой текст не дошёл до поля: у него пометка «не вставлено».
 
 ### Исправлено
 - Кнопка «…» у диктовок, встреч, говорящих и задач открывает собственный список Мостика вместо системного меню: на macOS 27.3 системное меню не открывалось. Нажимать можно на всю кнопку, а подробности диктовки видны сразу.
 
 English:
-- The meeting page is rebuilt. Summary opens with the overview, tasks and decisions, followed by topics, slides and notes. There is no separate Tasks tab any more.
+- The meeting page is rebuilt. Summary opens with the overview, the slides and your notes, followed by tasks, decisions and topics. There is no separate Tasks tab any more.
 - When there is no summary, a single card at the top says why and offers a button, with the transcript open right below it.
 - The email, tasks and calendar event are in one Send menu. The transcript file, its link and images for the summary are in the “…” menu. Glossary suggestions stay in the left column.
-- Note is now a button next to the player. The note lands at the point where the player is.
+- Notes are written while recording. A finished meeting no longer has a note field; the notes you made sit right below the overview and the slides.
 - Slides captured during a call now show up on the meeting page, in time order, in both Summary and Transcript. Click a slide to enlarge it; the arrow keys switch slides. From there you can play the recording from that moment or jump to the transcript. While the recording plays, the slide that was on screen is highlighted.
 - Slides are captured more often: Mostik looks at the call every 3 seconds instead of 10 and notices a new slide even when only the text changed. It keeps going when you leave the call for another desktop.
 - Other apps no longer end up in the slides. Before, while the call was on another desktop, Mostik could capture a messenger you had open. Now only the call window is captured: in a browser while the call tab is open, in a messenger only a separate call window. No such window, no slide.
@@ -53,13 +65,25 @@ English:
 - The model is no longer loaded into memory in advance for meetings alone.
 - Meetings now have readable names in Finder: “2026-12-29 — Budget sync” instead of “2026-12-29-171200”. Show in Finder opens the new `meetings-by-title` folder with that meeting selected. Rename a meeting and the name follows. The meeting folders themselves stay where they were, so search, agents and your scripts work as before.
 - The Meetings tab is calmer. There is one “Record meeting” button at the top; “In-person meeting”, where your Mac works as a recorder, and “Transcribe a recording” are in the list at its arrow. Terms for the next meeting are gone: words from your glossary are used anyway. Meetings are grouped by day. The next meeting takes two lines, and a click opens its agenda and your prep note. A transcript that failed can be retried right from the list.
-- A meeting being recorded has its own page: a large timer, Pause and Finish, with a big note field below. Return saves the note at the second you started typing it. The page also says what happens to the audio and slides, and the live transcript runs right below the note. On Macs with 8 GB of memory it is still off; you can turn it on here, and the draft starts from that point.
+- A meeting being recorded has its own page: a large timer, Pause and Finish, with a note field below that takes one line and grows as you type. Return saves the note at the second you started typing it. The page also says what happens to the audio and slides, and the live transcript runs right below the note. On Macs with 8 GB of memory it is still off; you can turn it on here, and the draft starts from that point.
 - Questions about meetings live in one place: the “Ask or find…” field above the list. The button next to the tabs is gone; ⌘K works from any tab.
-- There is a new Recognition section: accuracy, models, developer settings and diagnostics. These used to be folded away in Privacy & Data → Advanced; now everything is visible at once.
-- Meetings settings now follow the order of a meeting: before, during and after. Nothing is folded away.
-- No setting was removed, and none changed its value.
-- The Glossary opens on My words. Adding a word takes one line: how it is spelled and, if needed, how it is heard. Below are the corrections you made twice and your words as a table. Importing from Handy, Wispr Flow, a CSV file or the clipboard is under “Import from…”.
-- On the left are My words, All words and “Where else to look for words”: the project, folders and calendar.
+- There is a new Recognition section: accuracy, developer settings and diagnostics. These used to be folded away in Privacy & Data → Advanced.
+- “Second pass for terms” and “Tech terms in Russian speech” show how much their model weighs, and turning one on downloads it. The list of installed models is gone: models appear only when something is missing.
+- Diagnostics shrink to a single “All good” line, or list only the problems. Details opens the full list.
+- Learning from edits is always on, with no switch, even if you had turned it off. A word goes into the glossary only after you press Remember, and password fields are never read.
+- “Keep the microphone ready” is gone: the microphone opens only when you start dictating.
+- “Insert while polishing” appears only when the on-device model polishes your text.
+- In Privacy & Data, the rows under “What leaves this Mac” now have their own switches, so you can turn sending on or off right there instead of going to another section. The cloud still turns on only after a warning and your consent.
+- Meetings settings now follow the order of a meeting: before, during and after. The hints are clearer, calendar sources sit under the calendar setting, and your own scripts moved to For developers.
+- When you leave a call, recording stops by itself. If 90% of the calendar meeting has passed, it stops right away. If less, or there is no calendar event, it stops after a minute, and you can cancel that. Return to the call and recording goes on. There is no switch. Before, recording could also stop at the calendar end time even while people were still talking.
+- Call slides are captured by default if Mostik has Screen Recording access. If you already use Mostik, your earlier choice stays.
+- “Recognise people by voice” downloads the voice model itself. Instead of three noise and echo modes there is one switch, “Remove echo when the call plays out loud”.
+- General, Text and Agents no longer have collapsed blocks or greyed-out switches: you see only what works right now, with sub-options indented under their setting. Everything for developers is at the bottom of Agents.
+- Choose the on-device model and it downloads by itself, with its size and Pause shown below the choice.
+- Lists in Settings (“Add scenario”, “Add an app”, how long to keep things, microphone, voice) open in Mostik’s own popover instead of the system menu, which did not open on macOS 27.3.
+- All other settings are still there and kept their values.
+- The Glossary opens on My words. Adding a word takes one line: how it is spelled and, if needed, how it is heard. Below are the corrections you made twice and your words as a table. Importing from Handy, Wispr Flow, a CSV file or the clipboard is under “Import words…”.
+- On the left you see how many words Mostik listens for and of which kinds, then My words, All words and “Where else to look for words”: the project, folders and calendar. A word’s icon has the color of its kind.
 - The list of dictations shows which text didn’t reach the field, with a “not inserted” tag.
 - The “…” button for dictations, meetings, speakers and tasks now opens Mostik’s own list instead of a system menu, which did not open on macOS 27.3. The whole button is clickable, and dictation details are visible right away.
 

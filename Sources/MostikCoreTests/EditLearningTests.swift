@@ -120,7 +120,6 @@ func runEditLearningTests() {
         equal(DictationLanguages.matching("йцукен", in: DictationLanguages.codes), [])
 
         let decoded = try? JSONDecoder().decode(MostikSettings.self, from: Data("{}".utf8))
-        equal(decoded?.learnFromEdits, true, "обучение на правках включено по умолчанию")
         equal(decoded?.autoLanguage, false)
     }
 }

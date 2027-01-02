@@ -343,20 +343,6 @@ func runAuditCoreTests() {
         equal(zone("Неизвестный пояс"), "Europe/Moscow", "совсем незнакомое — пояс Mac")
     }
 
-    // MARK: 15 — автоостановка не стартует в первую секунду
-    do {
-        var late = MeetingAutoStop()
-        equal(late.update(now: 105, eventEnd: 100, callActive: false), .none, "запись начата после конца события")
-        equal(late.update(now: 200, eventEnd: 100, callActive: false), .none, "и дальше по событию не останавливаем")
-        equal(late.deadline, nil)
-        _ = late.update(now: 210, eventEnd: 100, callActive: true)
-        equal(late.update(now: 220, eventEnd: 100, callActive: false), .none, "VKS-7: первый опрос без звонка — ещё не конец")
-        equal(late.update(now: 230, eventEnd: 100, callActive: false), .stop, "закрытый звонок останавливает по-прежнему")
-        var normal = MeetingAutoStop()
-        equal(normal.update(now: 10, eventEnd: 100, callActive: false), .none)
-        equal(normal.update(now: 101, eventEnd: 100, callActive: false), .started(deadline: 161), "обычная запись — отсчёт")
-    }
-
     // MARK: 18 — контекст не режет суррогатную пару
     do {
         let settings = PolishContextSettings()

@@ -5,15 +5,15 @@ import MostikCore
 /// «Встречи» — `settings-meetings-pane` (имя `settings-meetings` занято снимком одной группы).
 /// Кадр — вкладка Настроек без переключателя вкладок высотой под содержимое раздела, но не ниже её минимальной высоты 520 pt;
 /// `main-settings-tab` — всё главное окно на вкладке Настроек.
-/// Отдельно — «Распознавание» с раскрытым блоком, как его открывают «Нужны модели» и «Вся диагностика».
+/// Отдельно — «Распознавание», когда чего-то не хватает: модель качается, проверка нашла проблемы.
 extension Snapshots {
     static func settingsPaneShot(_ pane: SettingsPane) -> (name: String, height: CGFloat) {
         switch pane {
-        case .general: return ("settings-general", 720)
-        case .text: return ("settings-text", 1190)
-        case .meetings: return ("settings-meetings-pane", 2000)
-        case .agents: return ("settings-agents", 840)
-        case .recognition: return ("settings-recognition", 2000)
+        case .general: return ("settings-general", 1200)
+        case .text: return ("settings-text", 1760)
+        case .meetings: return ("settings-meetings-pane", 1420)
+        case .agents: return ("settings-agents", 1400)
+        case .recognition: return ("settings-recognition", 620)
         case .privacy: return ("settings-privacy", 1440)
         }
     }
@@ -82,6 +82,21 @@ extension Snapshots {
                 write(SettingsWindowView(model: settingsDemo(pane, reveal: reveal)), "check-settings-" + name, dir,
                       width: 900, height: 2400)
             }
+        }
+        do {
+            let m = settingsDemo(.recognition)
+            m.settings.developerTerms = true
+            m.settings.polish.backend = .mlx
+            m.models.rows = demoModelRows().map { row in
+                row.purpose == "ru" ? ModelRow(key: row.key, label: row.label, purpose: row.purpose, required: true, size: row.size,
+                                               installed: false, missingBytes: row.size) : row
+            }
+            m.models.known = true
+            m.models.start(["gigaam-v4"])
+            m.models.start(["gigaam-dev"])
+            m.models.progressed(key: "gigaam-v4", done: 412_000_000, total: 946_998_954)
+            m.doctor.checks = doctorProblems()
+            write(SettingsWindowView(model: m), "check-settings-recognition-problems", dir, width: 900, height: 1000, dark: true)
         }
         // Пауза, сроки хранения и выключенный FileVault; рядом — «Текст» с выбранным облаком на паузе.
         for pane in [SettingsPane.privacy, .text] {

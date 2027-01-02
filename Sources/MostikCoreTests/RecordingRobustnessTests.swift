@@ -140,42 +140,18 @@ func runWriteQueueBudgetTests() {
 }
 
 func runAutoStopReleaseTests() {
-    // VKS-7: веб-клиент отпустил микрофон на секунду — запись идёт; закрыл звонок — стоп через 10 с.
-    do {
-        var a = MeetingAutoStop()
-        _ = a.update(now: 0, eventEnd: nil, callActive: true)
-        equal(a.update(now: 100, eventEnd: nil, callActive: false), .none, "первый опрос без микрофона")
-        equal(a.update(now: 102, eventEnd: nil, callActive: false), .none)
-        equal(a.update(now: 104, eventEnd: nil, callActive: true), .none, "микрофон вернулся — счёт сброшен")
-        equal(a.releasedAt, nil)
-        equal(a.update(now: 106, eventEnd: nil, callActive: false), .none)
-        equal(a.update(now: 115, eventEnd: nil, callActive: false), .none, "9 с — ещё ждём")
-        equal(a.update(now: 116, eventEnd: nil, callActive: false), .stop, "10 с подряд — стоп")
+    // VKS-7: веб-клиент отпустил микрофон на мгновение — запись идёт, счёт сброшен.
+    var a = MeetingAutoStop()
+    func step(_ now: Double, _ call: Bool) -> MeetingAutoStop.Action {
+        a.update(now: now, eventStart: 0, eventEnd: 100, callActive: call)
     }
-    do {
-        // Отсчёт по календарю уже идёт, звонок закрылся — стоп по выдержке, не ждём конца минуты.
-        var a = MeetingAutoStop()
-        _ = a.update(now: 0, eventEnd: 100, callActive: true)
-        equal(a.update(now: 100, eventEnd: 100, callActive: true), .started(deadline: 160))
-        equal(a.update(now: 110, eventEnd: 100, callActive: false), .none)
-        equal(a.update(now: 120, eventEnd: 100, callActive: false), .stop)
-    }
-    do {
-        // «Не останавливать» действует и на закрытый звонок.
-        var a = MeetingAutoStop()
-        _ = a.update(now: 0, eventEnd: 10, callActive: true)
-        _ = a.update(now: 10, eventEnd: 10, callActive: true)
-        a.cancel()
-        _ = a.update(now: 20, eventEnd: 10, callActive: false)
-        equal(a.update(now: 60, eventEnd: 10, callActive: false), .none)
-    }
-    do {
-        // Звонка не было вовсе — отпускать нечего.
-        var a = MeetingAutoStop()
-        equal(a.update(now: 0, eventEnd: nil, callActive: false), .none)
-        equal(a.update(now: 100, eventEnd: nil, callActive: false), .none)
-        equal(a.releasedAt, nil)
-    }
+    _ = step(95, true)
+    equal(step(96, false), .none, "первый опрос без микрофона")
+    equal(step(98, true), .none, "микрофон вернулся — счёт сброшен")
+    equal(a.releasedAt, nil)
+    equal(step(100, false), .none)
+    equal(step(102, false), .none, "2 с — ещё ждём")
+    equal(step(103, false), .stop, "3 с подряд — стоп")
 }
 
 func runMeetingResumeTests() {

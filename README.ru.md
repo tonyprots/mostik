@@ -59,7 +59,7 @@ Mostik записывает ваш микрофон и звук звонка о�
 
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/ru/meeting-dark.png">
-  <img src="docs/images/ru/meeting.png" width="880" alt="Сводка встречи «Запуск сайта»: коротко о чём говорили, что решили и заметки по пометкам">
+  <img src="docs/images/ru/meeting.png" width="880" alt="Итог встречи «Запуск сайта»: главное коротко, свои заметки, задачи с исполнителями и о чём говорили">
 </picture></p>
 
 - **Расшифровка с говорящими.** Имена можно поправить прямо в тексте, а нажав на время, послушать это место.
@@ -72,7 +72,7 @@ Mostik записывает ваш микрофон и звук звонка о�
 
 <p align="center"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/ru/glossary-dark.png">
-  <img src="docs/images/ru/glossary.png" width="880" alt="Личный словарь: как пишется слово и как его слышит модель">
+  <img src="docs/images/ru/glossary.png" width="880" alt="«Мои слова» в словаре: как слово пишется и как его слышит модель">
 </picture></p>
 
 Имена и проекты приходят из календаря и папок с заметками, остальное вы добавляете одной кнопкой. Если дважды поправить одно слово, Mostik сам предложит его запомнить. Слова из Handy, Wispr Flow или CSV можно перенести.

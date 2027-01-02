@@ -244,20 +244,20 @@ struct AssistantSettingsSection: View {
                    isOn: bind(\.hints))
     }
 
+    /// Строка есть, только когда для встреч уже выбран облачный ИИ: без него включать нечего.
     @ViewBuilder private var askCloud: some View {
-        let cloudReady = MeetingCloudPolicy.cloudAllowed(model.settings)
-        FormToggle(title: L("Облачный ИИ для вопросов", "Cloud AI for questions"),
-                   hint: model.settings.sendNothing ? L("На паузе: включено «Ничего не отправлять».", "Paused: “Send nothing” is on.")
-                         : !cloudReady ? L("Нужно облачное согласие для встреч — выберите облачный ИИ выше.",
-                                         "Needs the cloud meeting consent — choose a cloud AI above.")
-                         : s.askCloud ? L("Вопрос и найденные реплики уйдут облачному ИИ встреч.",
-                                          "Your question and matching passages go to your cloud meeting AI.")
-                                      : L("Выключено: отвечает модель на этом Mac или только поиск.",
-                                          "Off: the model on this Mac answers, or search only."),
-                   details: L("Поле «Спросить» по умолчанию отвечает локальной моделью, а без неё показывает найденные реплики. Включите, чтобы отвечал облачный ИИ встреч: тогда вопрос и до 8 реплик уходят ему. Встречи «Только на этом Mac» не уходят никогда.",
-                              "By default the Ask field answers with the local model, or shows matching passages without it. Turn on to let your cloud meeting AI answer: your question and up to 8 passages go to it. This-Mac-only meetings never do."),
-                   warning: s.askCloud && cloudReady,
-                   isOn: bind(\.askCloud), enabled: cloudReady)
+        if MeetingCloudPolicy.cloudAllowed(model.settings) {
+            FormDivider()
+            FormToggle(title: L("Облачный ИИ для вопросов", "Cloud AI for questions"),
+                       hint: s.askCloud ? L("Вопрос и найденные реплики уйдут облачному ИИ встреч.",
+                                            "Your question and matching passages go to your cloud meeting AI.")
+                                        : L("Выключено: отвечает модель на этом Mac или только поиск.",
+                                            "Off: the model on this Mac answers, or search only."),
+                       details: L("Поле «Спросить» по умолчанию отвечает локальной моделью, а без неё показывает найденные реплики. Включите, чтобы отвечал облачный ИИ встреч: тогда вопрос и до 8 реплик уходят ему. Встречи «Только на этом Mac» не уходят никогда.",
+                                  "By default the Ask field answers with the local model, or shows matching passages without it. Turn on to let your cloud meeting AI answer: your question and up to 8 passages go to it. This-Mac-only meetings never do."),
+                       warning: s.askCloud,
+                       isOn: bind(\.askCloud))
+        }
     }
 
     private var agents: some View {

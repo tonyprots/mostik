@@ -267,7 +267,7 @@ public enum AgentIntegration {
             "Through MCP and the mostik command the agent reads meetings and transcripts with speaker names, and calendar events, itself when it needs them. The agent sends all of it with its own context to its model’s cloud (Anthropic for Claude Code, OpenAI for Codex) — Mostik no longer controls that.")
     }
 
-    /// Пояснение к настройке «Имена участников встреч — агентам» (`agentContext.includeAttendees`).
+    /// Пояснение к настройке «Показывать агентам имена участников встреч» (`agentContext.includeAttendees`).
     /// Честно о границах: настройка правит хук, MCP о календаре и `mostik calendar|brief --agent` (так их
     /// вызывает скилл); команда без ключа и прошлые встречи имена показывают — Mostik это не перекрывает.
     public static func attendeesSettingDetails() -> String {

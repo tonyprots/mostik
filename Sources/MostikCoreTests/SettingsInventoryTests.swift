@@ -69,7 +69,6 @@ enum SettingsInventory {
         e("Напоминать о встречах: выкл или за сколько минут", "meetings", "$0.meetingReminder = m > 0", "MeetingSettingsSection.swift", via: "MeetingSettingsSection(model: model, part: .before)"),
         e("Календарь", "meetings", "onSetCalendarEnabled", "MeetingSettingsSection.swift", via: "MeetingSettingsSection(model: model, part: .before)"),
         e("Слайды звонка", "meetings", "meetingAssist.slides = on", "MeetingSettingsSection.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
-        e("Останавливать после встречи", "meetings", "\\.meetingAutoStop", "MeetingSettingsSection.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
         e("Заметки и сводка", "meetings", "MeetingCloudPolicy.toggle", via: "MeetingNotesChoice"),
         e("Согласие на облако встреч", "meetings", "MeetingAIModel.settingsConsent", via: "MeetingNotesChoice"),
         e("Голосовая память", "meetings", "voiceMemoryConsent", "MeetingSpeakersViews.swift", via: "VoiceMemorySettingsSection"),
@@ -82,7 +81,7 @@ enum SettingsInventory {
         e("Облачный ИИ для вопросов", "meetings", "bind(\\.askCloud)", "AgentUXViews.swift", via: "AssistantSettingsSection(model: model, part: .askCloud)"),
         e("Подсказки во время встречи", "meetings", "\\.meetingAssist.hints", "MeetingAssistViews.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
         e("⌃⌘M", "meetings", "\\.meetingLive.hotkey", "MeetingLiveViews.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
-        e("Шумоподавление встреч", "meetings", "\\.meetingLive.meetingVoiceProcessing", "MeetingLiveViews.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
+        e("Убирать эхо, если звонок звучит вслух", "meetings", "$0.meetingLive.meetingVoiceProcessing = on", "MeetingLiveViews.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
         // GAP-5: был умолчанием без контрола; на Mac с 8 ГБ выключен по умолчанию — нужен переключатель.
         e("Расшифровка по ходу встречи", "meetings", "\\.meetingLive.liveTranscript", "MeetingLiveViews.swift", via: "MeetingSettingsSection(model: model, part: .during)"),
         e("Своя команда", "meetings", "\\.meetingHook.enabled", "MeetingSettingsSection.swift", via: "MeetingHookRows"),
@@ -106,7 +105,7 @@ enum SettingsInventory {
         e("Рабочие часы до", "agents", "\\.workEnd", "AgentToolsModel.swift", via: "AgentToolsSection(model: model, part: .more)"),
         e("Выходные", "agents", "\\.weekends", "AgentToolsModel.swift", via: "AgentToolsSection(model: model, part: .more)"),
         e("Участники встречи", "agents", "\\.includeAttendees", "AgentToolsModel.swift", via: "AgentToolsSection(model: model, part: .more)"),
-        e("Команда mostik", "agents", "cliRow", "AgentToolsModel.swift", via: "AgentToolsSection(model: model, part: .more)"),
+        e("Команда mostik", "agents", "cliRow", "AgentToolsModel.swift", via: "AgentToolsSection(model: model, part: .developer)"),
         // Приватность и данные
         e("Что уходит с этого Mac", "privacy", "PrivacyLedger"),
         e("Ничего не отправлять", "privacy", "s.sendNothing = on", "PrivacySettingsViews.swift", via: "SendNothingSection"),
@@ -123,8 +122,6 @@ enum SettingsInventory {
         e("Запись экрана", "privacy", "permissions.screenCapture"),
         // Распознавание: точность, модели, для разработчиков, диагностика
         e("Перепроверка", "recognition", "\\.verify"),
-        e("Микрофон наготове", "recognition", "\\.warmMicrophone"),
-        e("Учиться на правках", "recognition", "\\.learnFromEdits"),
         e("Термины из кода", "recognition", "\\.codeTerms"),
         e("Проект сам", "recognition", "\\.autoProject"),
         e("Папка проекта", "recognition", "onChooseProject"),
@@ -161,6 +158,11 @@ enum SettingsInventory {
         ("Лимит слов под вопросом", "doubtLimit"),
         // проверка обновлений всегда включена — ни вопроса при первом запуске, ни переключателя.
         ("Проверять обновления", "updateChecks"),
+        // обучение на правках работает всегда; микрофон открывается только по клавише.
+        ("Учиться на правках", "learnFromEdits"),
+        ("Микрофон наготове", "warmMicrophone"),
+        // вышли со звонка — запись останавливается сама, всегда.
+        ("Останавливать после встречи", "meetingAutoStop"),
     ]
 
     /// Кусок SettingsTab.swift от `// MARK: pane <раздел>` до следующего такого же.
@@ -220,6 +222,8 @@ func runSettingsInventoryTests() {
     equal(d.meetingLive.liveTranscript, LiveTranscriptDefault.isOn(), "умолчание: расшифровка по ходу встречи — по памяти Mac")
     equal(d.meetingAudioStorage, "flac", "умолчание: звук встреч — FLAC")
     check(!d.ownerVoiceprint, "умолчание: отпечаток своего голоса выключен (ASR-5, только по выбору)")
+    check(d.meetingAssist.slides, "умолчание: слайды звонка снимаются")
+    check(d.meetingSuggest, "умолчание: о звонках подсказываем")
     check(d.meetingAssist.questions, "умолчание: журнал вопросов встречи")
     equal(d.meetingAssist.frameInterval, MeetingAssistSettings.defaultFrameInterval, "умолчание: частота кадров")
     equal(d.archive.digestWeekday, 6, "умолчание: итоги недели по пятницам")

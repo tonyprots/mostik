@@ -263,6 +263,7 @@ final class AppController {
                 guard let hello = try? await self.engine.hello(polishCLI: self.model.settings.polish.cli.rawValue),
                       case .object(let diarization)? = hello["diarization"] else { return }
                 self.upkeep.diarizationAvailable = diarization["available"]?.boolValue
+                self.model.meetingSpeakers.onRefreshStatus()  // модель голоса встала: «Узнавать собеседников» работает
             }
         }
         meetingPipeline = MeetingPipeline(engine: { [unowned self] in self.engine })
@@ -399,7 +400,6 @@ final class AppController {
             DispatchQueue.main.async { self?.powerChanged(state) }
         }
         power?.start()
-        updateWarm()
 
         meetingDetector = MeetingDetector { [weak self] app in
             DispatchQueue.main.async { self?.meetingAppChanged(app) }
@@ -951,7 +951,6 @@ final class AppController {
             self.recorder = fresh
             self.recorderReady = true
             stuck.abandon(file: self.session?.wav)
-            self.updateWarm()
             AppLog.shared.event("mic", "recorder replaced: start hung")
             guard let current = self.session, let gate = self.startGate, case .recording = self.machine.state else { return }
             let wav = self.paths.recordings.appendingPathComponent("\(current.id)-\(self.recorderAttempt).wav")
@@ -2055,7 +2054,6 @@ final class AppController {
             recorder.setWarm(false)
         }
         if new.micDeviceUID != old.micDeviceUID { recorder.setMicDevice(new.micDeviceUID) }
-        updateWarm()
         model.models.language = new.language  // от языка зависит, какие модели обязательны (П8, пункт 5)
         if new.enginePython != old.enginePython {
             restartEngine()
@@ -2090,11 +2088,6 @@ final class AppController {
         if new.meetingSuggest != old.meetingSuggest { meetingFolders.scheduleCallEvaluation() }
     }
 
-    private func updateWarm() {
-        let lowBattery = power?.current.batteryLow ?? false
-        recorder.setWarm(model.settings.warmMicrophone && !lowBattery && Permissions.microphoneAuthorized)
-    }
-
     private func scheduleSettingsSave(_ new: MostikSettings) {
         settingsSave.submit(new, at: ProcessInfo.processInfo.systemUptime)
         settingsSaveTask?.cancel()
@@ -2121,7 +2114,6 @@ final class AppController {
     }
 
     private func powerChanged(_ state: PowerState) {
-        updateWarm()
         meetingLive.powerChanged(state)  // GAP-5: пауза живой расшифровки
         Task { _ = try? await engine.power(state) }
     }
@@ -3179,7 +3171,7 @@ final class AppController {
             switch kind {
             case .microphone:
                 Permissions.requestMicrophone { _ in
-                    DispatchQueue.main.async { self?.refreshPermissions(); self?.updateWarm() }
+                    DispatchQueue.main.async { self?.refreshPermissions() }
                 }
             case .accessibility:
                 Permissions.requestAccessibility()

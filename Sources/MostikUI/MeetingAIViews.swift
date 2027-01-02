@@ -50,7 +50,7 @@ struct MeetingAISection: View {
             VStack(alignment: .leading, spacing: DS.Space.l) {
                 if shown == MeetingAIVariant.main { content } else { variantContent }
                 // Слайды и заметки — часть встречи, а не вида сводки: в протоколе, при сборке и после ошибки они на месте.
-                if !showsMainResult {
+                if !showsSummary {
                     MeetingSlidesStrip(model: model, meeting: meeting, titled: true)
                     MeetingNotesBlock(notebooks: model.meetingNotebooks, folder: meeting.folder, count: 0) { EmptyView() }
                 }
@@ -121,9 +121,12 @@ struct MeetingAISection: View {
         }
     }
 
-    /// На экране основная сводка: слайды и заметки уже внутри неё (`resultView`).
-    private var showsMainResult: Bool {
-        guard shown == MeetingAIVariant.main, phase == .idle, let result else { return false }
+    /// На экране готовая сводка, основная или другого вида: слайды и заметки уже внутри неё (`summary`).
+    private var showsSummary: Bool {
+        guard shown == MeetingAIVariant.main else {
+            return ai.variantPhase(id, shown) == .idle && ai.files[id]?.variants[shown] != nil
+        }
+        guard phase == .idle, let result else { return false }
         return result.status != .failed
     }
 
@@ -205,15 +208,20 @@ struct MeetingAISection: View {
                     .foregroundStyle(Palette.doubt)
             }
             summary(result, place: .mode(mode))
-            MeetingSlidesStrip(model: model, meeting: meeting, titled: true)
-            MeetingNotesBlock(notebooks: model.meetingNotebooks, folder: meeting.folder, count: result.notes.count) { notes(result) }
         }
     }
 
     /// Задачи, решения, разделы по темам или людям (M17), протокол (W8).
     private func summary(_ result: MeetingAIResult, place: MeetingAITaskPlace) -> some View {
         MeetingSummaryBody(result: result, tasks: result.tasks.isEmpty ? nil : AnyView(tasks(result, place: place)),
-                           refChips: { AnyView(refChips($0)) })
+                           refChips: { AnyView(refChips($0)) }) {
+            MeetingSlidesStrip(model: model, meeting: meeting, titled: true)
+            // Заметок нет — нет и блока. Дополненные по пометкам заметки есть только у основной сводки.
+            let expanded = shown == MeetingAIVariant.main ? result.notes.count : 0
+            MeetingNotesBlock(notebooks: model.meetingNotebooks, folder: meeting.folder, count: expanded) {
+                if expanded > 0 { notes(result) }
+            }
+        }
     }
 
     /// Дополнительный вид сводки (W22): ход, ошибка или сам вид — основная не меняется.
@@ -1038,7 +1046,9 @@ struct MeetingNotesBlock<Rows: View>: View {
     @ViewBuilder let rows: Rows
 
     var body: some View {
-        let personal = notebooks.books[folder]?.personalNotes ?? []
+        // Черновик остаётся, если запись оборвалась раньше, чем заметку сохранили: его тоже видно.
+        let book = notebooks.books[folder]
+        let personal = (book?.personalNotes ?? []) + (book?.draft.map { [$0] } ?? [])
         if count + personal.count > 0 {
             VStack(alignment: .leading, spacing: DS.Space.s) {
                 MeetingBlockTitle(L("Мои заметки", "My notes"))
