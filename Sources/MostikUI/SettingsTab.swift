@@ -217,7 +217,7 @@ struct SettingsTab: View {
                                                      s.polish.cli = choice
                                                      model.onUpdateSettings(s)
                                                  }))
-                        .accessibilityLabel(L("Через что причёсывать: Claude или Codex", "Run polishing through Claude or Codex"))
+                        .accessibilityLabel(L("Какой программой причёсывать: Claude или Codex", "Which app to polish with: Claude or Codex"))
                 }
                 cloudNotice
                 MeetingCloudOffer(model: model)
