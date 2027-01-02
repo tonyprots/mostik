@@ -102,6 +102,7 @@ public enum SpeakerNameStatus {
         case .teams, .slack:
             let app = source == .teams ? "Teams" : "Slack"
             if f.captionsSeen { return Line(action: false, text: t("Имена: субтитры \(app).", "Names: \(app) captions.")) }
+            if f.namesSeen { return Line(action: false, text: t("Имена: окно \(app).", "Names: the \(app) window.")) }
             return Line(action: true, text: t("\(app): включите субтитры — без них имён говорящих не будет.",
                                               "\(app): turn on captions — without them there are no speaker names."))
         case .unsupported:

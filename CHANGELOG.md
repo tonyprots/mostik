@@ -7,12 +7,14 @@ English text follows each release.
 
 ### Встречи
 - Один собеседник теперь гораздо реже распадается на нескольких. Раньше полная тишина между репликами сбивала разделение по голосам, и на разговоре вдвоём появлялись лишние «Собеседник 2» и «Собеседник 3». Уже расшифрованные встречи не меняются.
+- Teams: Мостик узнаёт, кто говорит, по окну звонка. Включать субтитры для этого больше не обязательно. Способ взят из открытых разборов Teams, на своих звонках ещё не проверен; если имена не появились, включите субтитры, как раньше.
 
 ### Исправлено
 - Список, открытый мышью, больше не обводит рамкой первый пункт. Управление с клавиатуры осталось: рамка появляется по первой клавише, а если список открыт с клавиатуры — сразу.
 
 English:
 - One person on a call is now far less often split into several. Complete silence between phrases used to confuse speaker separation, so a one-on-one could end up with an extra “Speaker 2” and “Speaker 3”. Meetings that are already transcribed stay as they are.
+- Teams: Mostik can now tell who is speaking from the call window, so captions are no longer required. The method comes from published teardowns of Teams and hasn’t been tried on our own calls yet; if names don’t appear, turn captions on as before.
 - A list opened with the mouse no longer shows a focus ring on its first item. Keyboard control still works: the ring appears on the first key press, or right away if you opened the list from the keyboard.
 
 ## 0.1.22 — 2027-01-02
