@@ -219,7 +219,7 @@ struct SettingsTab: View {
             }
             // Облако — предупреждение прямо под выбором (слепой раунд 4), без окна поверх Настроек.
             if pending {
-                cloudConsent
+                PolishCloudConsent(model: model)
             } else if backend == .claude {
                 FormDivider()
                 FormRow(title: L("Через что", "Run through"), hint: cloudCLIHint) {
@@ -370,46 +370,6 @@ struct SettingsTab: View {
         .padding(.vertical, DS.Space.xxs)
         .background(Palette.doubtSoft, in: RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
         .padding(.bottom, DS.Space.s)
-    }
-
-    /// Claude выбран впервые: предупреждение на месте выбора и то, как изменится «Что уходит с этого Mac».
-    /// «Включить Claude» даёт согласие и выбирает бэкенд, «Отмена» оставляет всё как было (G7).
-    private var cloudConsent: some View {
-        VStack(alignment: .leading, spacing: DS.Space.s) {
-            HStack(alignment: .firstTextBaseline, spacing: DS.Space.xs) {
-                Image(systemName: "cloud")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Palette.doubt)
-                    .accessibilityHidden(true)
-                Text(L("Каждая диктовка, которую нужно причесать, уйдёт в облако Anthropic или OpenAI по вашей подписке Claude или Codex, в окнах агентов тоже. Туда же уйдут голосовая правка и действия голосом, если вы их включите. Звук не отправляется, только текст.",
-                       "Every dictation to be polished goes to Anthropic or OpenAI cloud under your Claude/Codex subscription, in agent windows too. So do voice edit and voice actions if you turn them on. Only text is sent, never audio."))
-                    .font(TType.callout)
-                    .foregroundStyle(Palette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            ledgerPreview(now: false)
-            HStack(spacing: DS.Space.xs) {
-                Spacer(minLength: 0)
-                Button(L("Отмена", "Cancel")) { model.polishConsentPending = false }
-                    .buttonStyle(.mostik(.quiet, compact: true))
-                    .keyboardShortcut(.cancelAction)
-                Button(L("Включить Claude/Codex", "Turn on Claude/Codex")) {
-                    var s = model.settings
-                    s.polish.cloudConsent = true
-                    s.polish.backend = .claude
-                    s.polish.pausedBackend = nil
-                    model.polishConsentPending = false
-                    model.onUpdateSettings(s)
-                    // Согласий два (в расшифровке чужие голоса), но спрашиваем о встречах сразу, тут же.
-                    model.meetingAI.offerAfterPolish = !MeetingCloudPolicy.cloudAllowed(model.settings)
-                }
-                .buttonStyle(.mostik(.primary, compact: true))
-            }
-        }
-        .padding(DS.Space.s)
-        .background(Palette.doubtSoft, in: RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
-        .padding(.bottom, DS.Space.s)
-        .accessibilityElement(children: .contain)
     }
 
     /// Строка «Текст диктовки» из сводки приватности — с той же точкой состояния, что в «Приватности и данных».
@@ -968,14 +928,64 @@ struct SettingsSidebar: View {
 
 // MARK: - Что уходит с этого Mac
 
-/// Сводка приватности: каждый путь, по которому что-то может уйти с Mac, и его состояние сейчас.
-/// Только читает настройки; менять — в разделе пути, по кнопке.
+/// Claude выбран впервые: предупреждение на месте выбора и то, как изменится «Что уходит с этого Mac».
+/// «Включить Claude» даёт согласие и выбирает бэкенд, «Отмена» оставляет всё как было (G7).
+private struct PolishCloudConsent: View {
+    @ObservedObject var model: AppModel
+    /// В «Тексте» после согласия тут же спрашиваем о встречах; в «Приватности» у встреч своя строка рядом.
+    var offerMeetings = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.s) {
+            HStack(alignment: .firstTextBaseline, spacing: DS.Space.xs) {
+                Image(systemName: "cloud")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Palette.doubt)
+                    .accessibilityHidden(true)
+                Text(L("Каждая диктовка, которую нужно причесать, уйдёт в облако Anthropic или OpenAI по вашей подписке Claude или Codex, в окнах агентов тоже. Туда же уйдут голосовая правка и действия голосом, если вы их включите. Звук не отправляется, только текст.",
+                       "Every dictation to be polished goes to Anthropic or OpenAI cloud under your Claude/Codex subscription, in agent windows too. So do voice edit and voice actions if you turn them on. Only text is sent, never audio."))
+                    .font(TType.callout)
+                    .foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            LedgerLine(now: false, what: L("текст диктовки уходит в Anthropic или OpenAI", "dictated text goes to Anthropic or OpenAI"))
+            HStack(spacing: DS.Space.xs) {
+                Spacer(minLength: 0)
+                Button(L("Отмена", "Cancel")) { model.polishConsentPending = false }
+                    .buttonStyle(.mostik(.quiet, compact: true))
+                    .keyboardShortcut(.cancelAction)
+                Button(L("Включить Claude/Codex", "Turn on Claude/Codex")) {
+                    var s = model.settings
+                    s.polish.cloudConsent = true
+                    s.polish.backend = .claude
+                    s.polish.pausedBackend = nil
+                    model.polishConsentPending = false
+                    model.onUpdateSettings(s)
+                    // Согласий два (в расшифровке чужие голоса), но спрашиваем о встречах сразу, тут же.
+                    model.meetingAI.offerAfterPolish = offerMeetings && !MeetingCloudPolicy.cloudAllowed(model.settings)
+                }
+                .buttonStyle(.mostik(.primary, compact: true))
+            }
+        }
+        .padding(DS.Space.s)
+        .background(Palette.doubtSoft, in: RoundedRectangle(cornerRadius: DS.Radius.row, style: .continuous))
+        .padding(.bottom, DS.Space.s)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// Сводка приватности: каждый путь, по которому что-то может уйти с Mac, его состояние сейчас и переключатель.
+/// Включено — уходит. Облако включается только через то же согласие, что и в разделе пути.
 struct PrivacyLedger: View {
     @ObservedObject var model: AppModel
     /// Свой наблюдатель: что подключено, публикует `AgentToolsModel`, а не `AppModel`.
     @ObservedObject private var tools: AgentToolsModel
     /// Строка «Проверка обновлений» — без переключателя: проверка всегда включена.
     private let updates: UpdateChecksSection?
+    /// Согласие на отправку расшифровок открыто под своей строкой.
+    @State private var meetingsPending = false
+    /// До облака диктовку причёсывала модель на этом Mac: выключили облако — вернуть её.
+    @State private var wasLocal = false
 
     init(model: AppModel, updates: UpdateChecksSection? = nil) {
         self.model = model
@@ -996,23 +1006,17 @@ struct PrivacyLedger: View {
                      L("Без доступа к сети: его закрывает сама macOS.", "No network access: macOS itself blocks it."),
                      details: L("Распознавание, модель на этом Mac и расшифровка встреч работают в процессе, которому macOS запрещает любые соединения. Mostik проверяет запрет при каждом запуске. Загрузку моделей по кнопке и отправку текста в Claude/Codex с вашего согласия выполняет отдельный процесс, звук ему не передаётся.",
                                 "Recognition, the on-device model and meeting transcription run in a process that macOS denies any connection. Mostik checks this at every launch. A separate process handles model downloads you start and text you agreed to send to Claude/Codex; it never gets audio."),
-                     out: false, pane: .privacy)
+                     out: false) { EmptyView() }
                 FormDivider()
             }
-            line(L("Текст диктовки", "Dictated text"), dictation(leaves),
-                 out: leaves.dictationToCloud || leaves.agents, pane: .text)
-            FormDivider()
-            line(L("Текст вокруг курсора", "Text around the cursor"),
-                 leaves.clipboardToCloud ? L("Уходит в Anthropic или OpenAI вместе с диктовкой, и буфер обмена тоже.", "Goes to Anthropic or OpenAI with the dictation, and so does the clipboard.")
-                 : leaves.contextToCloud ? L("Уходит в Anthropic или OpenAI вместе с диктовкой.", "Goes to Anthropic or OpenAI with the dictation.")
-                                       : L("В облако не уходит.", "Never goes to the cloud."),
-                 out: leaves.contextToCloud, pane: .text)
-            FormDivider()
-            line(L("Правка и действия голосом", "Voice edit and voice actions"), voice(leaves),
-                 out: leaves.voiceEditToCloud || leaves.voiceIntentsToCloud, pane: .text)
+            dictationRows(leaves)
             FormDivider()
             line(L("Расшифровки встреч", "Meeting transcripts"), transcripts(leaves),
-                 out: leaves.meetingsToCloud || leaves.agents, pane: .meetings)
+                 out: leaves.meetingsToCloud || leaves.agents) {
+                toggle(L("Расшифровки встреч", "Meeting transcripts"),
+                       isOn: leaves.meetingsToCloud || meetingsPending, enabled: !s.sendNothing, set: setMeetings)
+            }
+            if meetingsPending { meetingsConsent }
             FormDivider()
             line(L("Подключённые агенты", "Connected agents"),
                  s.sendNothing ? L("На паузе: Mostik ничего им не отдаёт.", "Paused: Mostik gives them nothing.")
@@ -1022,7 +1026,8 @@ struct PrivacyLedger: View {
                     : L("Mostik не видит подключённых агентов.", "Mostik sees no connected agents."),
                  details: L("Claude Code, Codex и команда mostik в терминале. Стоит ли пакет Mostik в Claude Desktop или другом клиенте MCP, Mostik не знает: если вы его ставили, он читает то же самое.",
                             "Claude Code, Codex and the mostik terminal command. Mostik can’t tell whether its package is installed in Claude Desktop or another MCP client; if you installed it, it reads the same data."),
-                 out: leaves.agents, pane: .agents)
+                 out: leaves.agents) { agentButtons(leaves) }
+            if let message = tools.message { FormNote(text: message) }
             FormDivider()
             let hint = s.agentContext.hookEnabled && !s.sendNothing
             line(L("Ближайшая встреча — агенту", "Your next meeting, to agents"),
@@ -1034,22 +1039,36 @@ struct PrivacyLedger: View {
                       : (s.agentContext.includeAttendees
                          ? L("На старте — нет; подключённый по MCP агент видит календарь с именами участников.", "Not at start; an agent connected over MCP sees the calendar with attendees’ names.")
                          : L("На старте — нет; подключённый по MCP агент видит календарь без имён участников.", "Not at start; an agent connected over MCP sees the calendar without attendees’ names.")),
-                 out: !s.sendNothing && (hint || s.agentContext.includeAttendees), pane: .agents)
-            // Необязательные выходы в сеть — только когда включены.
+                 out: !s.sendNothing && (hint || s.agentContext.includeAttendees)) {
+                toggle(L("Ближайшая встреча — агенту", "Your next meeting, to agents"), isOn: hint, enabled: !s.sendNothing) { on in
+                    update { $0.agentContext.hookEnabled = on; $0.agentContext.hookExplicit = true }
+                }
+            }
+            // Необязательные выходы в сеть — только когда настроены.
             if !leaves.calendars.isEmpty {
                 FormDivider()
                 line(L("Календарь", "Calendar"),
-                     leaves.calendars.map { $0 == .google ? "Google" : L("Яндекс", "Yandex") }.joined(separator: L(" и ", " and "))
+                     leaves.calendars.map(calendarName).joined(separator: L(" и ", " and "))
                         + L(": Mostik раз в 5 минут запрашивает события. Встречи и диктовки туда не уходят.",
                             ": Mostik requests events every 5 minutes. No meetings or dictations go there."),
-                     out: true, pane: .meetings)
+                     out: true) {
+                    VStack(alignment: .trailing, spacing: DS.Space.xxs) {
+                        ForEach(leaves.calendars, id: \.self) { kind in
+                            quiet(L("Отключить \(calendarName(kind))", "Disconnect \(calendarName(kind))")) { model.onDisconnectCalendar(kind) }
+                        }
+                    }
+                }
             }
-            if leaves.meetingCommand {
+            if !s.meetingHook.command.trimmingCharacters(in: .whitespaces).isEmpty {
                 FormDivider()
                 line(L("Своя команда после встречи", "Your command after a meeting"),
-                     L("Получает папку встречи. Что из неё уйдёт дальше, решает сама команда.",
-                       "Gets the meeting folder. What it sends on is up to the command."),
-                     out: true, pane: .meetings)
+                     leaves.meetingCommand ? L("Получает папку встречи. Что из неё уйдёт дальше, решает сама команда.",
+                                               "Gets the meeting folder. What it sends on is up to the command.")
+                                           : L("Не запускается.", "Doesn’t run."),
+                     out: leaves.meetingCommand) {
+                    toggle(L("Своя команда после встречи", "Your command after a meeting"),
+                           isOn: leaves.meetingCommand, enabled: !s.sendNothing) { on in update { $0.meetingHook.enabled = on } }
+                }
             }
             // Пока лента обновлений не задана, строки нет.
             if model.updatesConfigurable, let updates {
@@ -1058,6 +1077,134 @@ struct PrivacyLedger: View {
             }
         }
         .onAppear { tools.onRefresh() }
+        .onDisappear { model.polishConsentPending = false }
+        .sheet(item: Binding(get: { tools.pending }, set: { tools.pending = $0 })) { pending in
+            AgentInstallSheet(pending: pending, includeAttendees: s.agentContext.includeAttendees,
+                              onInstall: tools.onInstall, onCancel: { tools.pending = nil })
+        }
+    }
+
+    /// Диктовка и то, что уходит только вместе с ней: контекст и голосовые команды.
+    @ViewBuilder private func dictationRows(_ leaves: DataLeaving) -> some View {
+        let s = model.settings
+        line(L("Текст диктовки", "Dictated text"), dictation(leaves), out: leaves.dictationToCloud || leaves.agents) {
+            toggle(L("Текст диктовки", "Dictated text"), isOn: leaves.dictationToCloud || model.polishConsentPending,
+                   enabled: !s.sendNothing, set: setDictation)
+        }
+        if model.polishConsentPending { PolishCloudConsent(model: model, offerMeetings: false) }
+        FormDivider()
+        line(L("Текст вокруг курсора", "Text around the cursor"),
+             leaves.clipboardToCloud ? L("Уходит в Anthropic или OpenAI вместе с диктовкой, и буфер обмена тоже.", "Goes to Anthropic or OpenAI with the dictation, and so does the clipboard.")
+             : leaves.contextToCloud ? L("Уходит в Anthropic или OpenAI вместе с диктовкой.", "Goes to Anthropic or OpenAI with the dictation.")
+             : leaves.dictationToCloud ? L("В облако не уходит.", "Never goes to the cloud.")
+                                       : L("В облако не уходит: его можно отправлять только вместе с диктовкой.", "Not sent to the cloud: it can only go along with the dictation."),
+             out: leaves.contextToCloud) {
+            toggle(L("Текст вокруг курсора", "Text around the cursor"), isOn: leaves.contextToCloud, enabled: leaves.dictationToCloud) { on in
+                update {
+                    if on { $0.polish.context.enabled = true }
+                    $0.polish.context.toCloud = on
+                }
+            }
+        }
+        FormDivider()
+        line(L("Правка и действия голосом", "Voice edit and voice actions"),
+             leaves.polishToCloud ? voice(leaves)
+                                  : L("В облако не уходят: для них нужна отправка диктовки.", "Not sent to the cloud: they need dictation to be sent."),
+             out: leaves.voiceEditToCloud || leaves.voiceIntentsToCloud) {
+            toggle(L("Правка и действия голосом", "Voice edit and voice actions"),
+                   isOn: leaves.voiceEditToCloud || leaves.voiceIntentsToCloud, enabled: leaves.polishToCloud) { on in
+                update { $0.voiceEdit = on; $0.voiceIntents.enabled = on }
+            }
+        }
+    }
+
+    // MARK: переключатели
+
+    private func update(_ change: (inout MostikSettings) -> Void) {
+        var s = model.settings
+        change(&s)
+        model.onUpdateSettings(s)
+    }
+
+    /// Впервые — через согласие под строкой; выключить — то же, что «Отозвать согласие» в «Тексте».
+    private func setDictation(_ on: Bool) {
+        guard on else {
+            model.polishConsentPending = false
+            model.meetingAI.offerAfterPolish = false
+            return update {
+                $0.polish.cloudConsent = false
+                if $0.polish.backend.isCloud { $0.polish.backend = wasLocal ? .mlx : .off }
+                $0.polish.pausedBackend = nil
+            }
+        }
+        wasLocal = model.settings.polish.backend == .mlx
+        guard model.settings.polish.cloudConsent else { model.polishConsentPending = true; return }
+        update { $0.polish.backend = .claude; $0.polish.pausedBackend = nil }
+    }
+
+    /// Расшифровки в облако — только через согласие: в них чужие слова. Выключили — сводки делает модель
+    /// на этом Mac, если она скачана и ей хватает памяти; нет — встречи только расшифровываются.
+    private func setMeetings(_ on: Bool) {
+        meetingsPending = on
+        guard !on else { return }
+        let local = model.localLLMInstalled && MemoryProfile.lowGigabytes() == nil
+        if MeetingCloudPolicy.consented(model.settings) {
+            update { if local { $0.useLocalModelForMeetings() } else { $0.revokeMeetingAI() } }
+        }
+    }
+
+    private var meetingsConsent: some View {
+        MeetingConsentText.block {
+            VStack(alignment: .leading, spacing: DS.Space.s) {
+                MeetingConsentText.warningRow()
+                LedgerLine(now: false, what: MeetingConsentText.ledger)
+                HStack(spacing: DS.Space.xs) {
+                    Spacer(minLength: 0)
+                    Button(L("Отмена", "Cancel")) { meetingsPending = false }
+                        .buttonStyle(.mostik(.quiet, compact: true))
+                    Button(L("Включить для встреч", "Turn on for meetings")) {
+                        meetingsPending = false
+                        update {
+                            if !$0.meetingEffectiveBackend.isCloud { $0.meetingBackend = .claude }
+                            $0.grantMeetingAI()
+                        }
+                    }
+                    .buttonStyle(.mostik(.primary, compact: true))
+                }
+            }
+        }
+    }
+
+    /// Плагины Mostik отключаются отсюда же, через тот же лист, что в «Агентах». Остальное (прежняя установка,
+    /// команда в терминале) снимается только там, где видно, что именно стоит.
+    @ViewBuilder private func agentButtons(_ leaves: DataLeaving) -> some View {
+        let claude = tools.claudePlugin.state != .none && !tools.claudePlugin.foreignMarketplace
+        let codex = tools.codexPlugin.state != .none && !tools.codexPlugin.foreignMarketplace
+        if claude || codex {
+            VStack(alignment: .trailing, spacing: DS.Space.xxs) {
+                if claude { quiet(L("Отключить Claude Code…", "Disconnect Claude Code…")) { tools.onRemove(.claudeCode) } }
+                if codex { quiet(L("Отключить Codex…", "Disconnect Codex…")) { tools.onRemove(.codex) } }
+            }
+            .disabled(tools.busy)
+        } else if model.visibleSettingsPanes.contains(.agents) {
+            quiet(tools.agentAccess || tools.cliLinked ? L("Открыть «Агенты»", "Open Agents") : L("Подключить…", "Connect…")) {
+                model.openSettings(.pane(SettingsPane.agents.rawValue))
+            }
+        }
+    }
+
+    private func calendarName(_ kind: CalendarAccounts.Kind) -> String { kind == .google ? "Google" : L("Яндекс", "Yandex") }
+
+    private func quiet(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .buttonStyle(.mostik(.quiet, compact: true))
+            .padding(.trailing, -10)  // текст — по правой колонке контролов
+    }
+
+    private func toggle(_ title: String, isOn: Bool, enabled: Bool, set: @escaping (Bool) -> Void) -> some View {
+        FormSwitch(isOn: Binding(get: { isOn }, set: set), label: L("Отправлять: ", "Send: ") + title)
+            .disabled(!enabled)
+            .opacity(enabled ? 1 : 0.5)
     }
 
     private func dictation(_ leaves: DataLeaving) -> String {
@@ -1093,17 +1240,9 @@ struct PrivacyLedger: View {
             : L("Остаются на этом Mac.", "Stay on this Mac.")
     }
 
-    private func line(_ title: String, _ state: String, details: String? = nil, out: Bool, pane: SettingsPane) -> some View {
-        FormRow(title: title, hint: state, details: details, status: out ? Palette.doubt : Palette.accent) {
-            if pane != model.settingsPane, model.visibleSettingsPanes.contains(pane) {
-                // Кнопка называет, куда ведёт; текст — по правой колонке контролов.
-                Button(L("Открыть «\(pane.title)»", "Open \(pane.title)")) { model.openSettings(.pane(pane.rawValue)) }
-                    .buttonStyle(.mostik(.quiet, compact: true))
-                    .padding(.trailing, -10)
-            }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(title + ": " + state)
+    private func line<Control: View>(_ title: String, _ state: String, details: String? = nil, out: Bool,
+                                     @ViewBuilder control: () -> Control) -> some View {
+        FormRow(title: title, hint: state, details: details, status: out ? Palette.doubt : Palette.accent, control: control)
     }
 }
 

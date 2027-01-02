@@ -22,6 +22,7 @@ English text follows each release.
 
 ### Настройки
 - Новый раздел «Распознавание»: точность, модели, настройки для разработчиков и диагностика. Раньше это было свёрнуто в «Приватность и данные → Дополнительно», теперь всё видно сразу.
+- В «Приватности и данных» у каждой строки «Что уходит с этого Mac» теперь свой переключатель: отправку можно включить и выключить сразу, не переходя в другой раздел. Облако по-прежнему включается только после предупреждения и вашего согласия.
 - «Встречи» идут по порядку: перед встречей, во время, после. Всё на виду, ничего не свёрнуто.
 - Ни одна настройка не исчезла и не поменяла значение.
 
@@ -48,6 +49,7 @@ English:
 - A meeting being recorded has its own page: a large timer, Pause and Finish, with a note field below that takes one line and grows as you type. Return saves the note at the second you started typing it. The page also says what happens to the audio and slides, and the live transcript runs right below the note. On Macs with 8 GB of memory it is still off; you can turn it on here, and the draft starts from that point.
 - Questions about meetings live in one place: the “Ask or find…” field above the list. The button next to the tabs is gone; ⌘K works from any tab.
 - There is a new Recognition section: accuracy, models, developer settings and diagnostics. These used to be folded away in Privacy & Data → Advanced; now everything is visible at once.
+- In Privacy & Data, the rows under “What leaves this Mac” now have their own switches, so you can turn sending on or off right there instead of going to another section. The cloud still turns on only after a warning and your consent.
 - Meetings settings now follow the order of a meeting: before, during and after. Nothing is folded away.
 - No setting was removed, and none changed its value.
 - The Glossary opens on My words. Adding a word takes one line: how it is spelled and, if needed, how it is heard. Below are the corrections you made twice and your words as a table. Importing from Handy, Wispr Flow, a CSV file or the clipboard is under “Import from…”.
