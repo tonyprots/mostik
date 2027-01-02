@@ -174,6 +174,7 @@ private struct RecordingFacts: View {
 }
 
 /// Поле заметки: всегда на месте, Enter сохраняет к той секунде, когда заметку начали писать.
+/// Пустое занимает одну строку, с текстом растёт вместе с ним.
 struct RecordingNoteField: View {
     @ObservedObject var model: AppModel
     let meeting: AppModel.MeetingItem
@@ -200,23 +201,26 @@ struct RecordingNoteField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.xs) {
-            VStack(alignment: .leading, spacing: DS.Space.s) {
-                field
-                Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: DS.Space.xxs) {
+                // Поле стоит в одном и том же месте дерева в обоих видах: иначе с первой буквой пропал бы фокус.
                 HStack(spacing: DS.Space.s) {
-                    Spacer(minLength: 0)
-                    anchor
-                    if hasText {
+                    field.frame(maxWidth: .infinity, alignment: .leading)
+                    if !hasText { anchor }
+                }
+                .frame(minHeight: DS.hit)
+                if hasText {
+                    HStack(spacing: DS.Space.s) {
+                        Spacer(minLength: 0)
+                        anchor
                         Button(L("Сохранить", "Save")) { notebooks.save(meeting, model: model) }
                             .buttonStyle(.mostik(.secondary, compact: true))
                     }
+                    .frame(minHeight: DS.hit)
                 }
-                .frame(minHeight: DS.hit)
             }
             .padding(.horizontal, DS.Space.m)
-            .padding(.top, DS.Space.s)
-            .padding(.bottom, DS.Space.xxs)
-            .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
             .fixedSize(horizontal: false, vertical: true)
             .background(Palette.sunken, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous)
