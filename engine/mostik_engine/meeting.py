@@ -1281,7 +1281,12 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
     clues = list(resolution.clues) if resolution else []
     if name:
         clues.append(name_evidence.evidence(f"{INTERLOCUTOR} 1", name, "calendar"))
+    # Голосовая память: на кого похожа метка и сходится ли голос с именами из других источников.
+    # Здесь только расчёт; отпечатки пишутся ниже, после последней точки отмены.
+    heard = _listen_voices(payload, out_dir, turns, evidence) if use_voices and not in_room else None
+    clues += _voice_clues(heard, clues, others_invited)
     decision = name_evidence.decide(clues, attendees=others_invited, own=own)
+    _drop_repeated_hints(decision, heard)
     speaker_names = {label: item.name for label, item in decision.named.items()}
     # Откуда имя у метки: агенту и окну встречи важно отличать увиденное в ВКС от догадки по календарю.
     name_sources = {label: item.source for label, item in decision.named.items()}
@@ -1304,7 +1309,7 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
     # Последняя точка отмены: дальше пишутся отпечатки голосов и сама расшифровка.
     _check_cancelled()
     # Голосовой памяти нужны метки диаризации: без разделения по голосам её не трогаем.
-    voices_block = _voice_memory(payload, out_dir, turns, emit, evidence) if use_voices and not in_room else None
+    voices_block = _keep_voices(payload, heard, decision.named)
     duration = max(mic_duration, system_duration)
     date = _meeting_date(out_dir)
     markdown = render_markdown(turns, date=date, duration_seconds=duration, marks=marks, title=title,
@@ -1393,9 +1398,14 @@ def _run_meeting(payload: dict[str, Any], emit: Emit, out_dir: Path, started: fl
     }
 
 
-def _voice_memory(payload: dict[str, Any], out_dir: Path, turns: list[dict[str, Any]], emit: Emit,
-                  evidence: "voice_evidence.Evidence | None" = None) -> dict[str, Any] | None:
-    """Голосовая память (M14): только если включена и есть согласие; сбой не роняет расшифровку.
+def _voice_failure(error: Exception) -> dict[str, Any]:
+    return {"enabled": True, "error": f"{type(error).__name__}: {error}", "suggestions": [], "pending": []}
+
+
+def _listen_voices(payload: dict[str, Any], out_dir: Path, turns: list[dict[str, Any]],
+                   evidence: "voice_evidence.Evidence | None" = None) -> Any:
+    """Голоса встречи (M14): только если память включена и есть согласие; сбой не роняет расшифровку —
+    вместо голосов вернётся блок `voices` с ошибкой.
 
     ASR-3: векторы меток — из основного прогона диаризации (`evidence`); второй прогон FluidAudio
     только если их нет (дорожка взята из прошлой попытки).
@@ -1407,12 +1417,49 @@ def _voice_memory(payload: dict[str, Any], out_dir: Path, turns: list[dict[str, 
     audio = payload.get("system")
     embedder = voice_evidence.PrecomputedEmbedder(evidence) if evidence is not None and evidence.centroids else None
     try:
-        return voices.remember_meeting(out_dir.name, Path(audio) if audio else None, turns,
-                                       embedder=embedder, since=payload.get("voice_epoch"))
+        return voices.listen(out_dir.name, Path(audio) if audio else None, turns,
+                             embedder=embedder, since=payload.get("voice_epoch"))
     except voices.VoiceMemoryRevoked:
         return None
     except Exception as error:  # noqa: BLE001
-        return {"enabled": True, "error": f"{type(error).__name__}: {error}", "suggestions": [], "pending": []}
+        return _voice_failure(error)
+
+
+def _voice_clues(heard: Any, others: list[name_evidence.NameEvidence], attendees: list[str]) -> list[name_evidence.NameEvidence]:
+    """Подсказки голоса к чужим подсказкам; память испорчена — без них."""
+    from . import voices
+
+    if not isinstance(heard, voices.Heard):
+        return []
+    try:
+        return voices.clues(heard, others, attendees=attendees)
+    except Exception as error:  # noqa: BLE001
+        crash_report.stderr_line(f"meeting: voice clues failed — {type(error).__name__}")
+        return []
+
+
+def _drop_repeated_hints(decision: name_evidence.Decision, heard: Any) -> None:
+    """Имя из «Похоже на голос: X» не повторяем в «Возможно: X» у той же метки."""
+    for label, item in (getattr(heard, "suggestions", None) or {}).items():
+        names = [name for name in decision.hints.get(label, []) if name.casefold() != item["name"].casefold()]
+        if names:
+            decision.hints[label] = names
+        else:
+            decision.hints.pop(label, None)
+
+
+def _keep_voices(payload: dict[str, Any], heard: Any, named: dict[str, name_evidence.NameEvidence]) -> dict[str, Any] | None:
+    """Записать отпечатки встречи и собрать блок `voices`; память стёрли или выключили — None."""
+    from . import voices
+
+    if not isinstance(heard, voices.Heard):
+        return heard
+    try:
+        return voices.keep(heard, named=named, since=payload.get("voice_epoch"))
+    except voices.VoiceMemoryRevoked:
+        return None
+    except Exception as error:  # noqa: BLE001
+        return _voice_failure(error)
 
 
 def _voices_lock(voices_block: dict[str, Any] | None) -> Any:

@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "engine"))
 
 from mostik_engine import paths  # noqa: E402,F401 — кладёт transcriber в sys.path
-from mostik_engine import llm_mlx, model_store  # noqa: E402
+from mostik_engine import llm_mlx, model_store, voice_print  # noqa: E402
 from mostik_engine.models import DEV_PARTS, GIGAAM_DEV  # noqa: E402
 from audio_transcription import catalog, fluid_models  # noqa: E402
 from audio_transcription.weights import allow_patterns  # noqa: E402
@@ -139,6 +139,13 @@ def main() -> int:
     models.append({"key": "speaker-diarization", "label": "FluidAudio Community-1", "repo": catalog.FLUIDAUDIO.repo,
                    "revision": catalog.FLUIDAUDIO.revision, "purpose": "diarization", "required": False,
                    "install": "fluidaudio", "files": files})
+    snap = args.hub / ("models--" + voice_print.REPO.replace("/", "--")) / "snapshots" / voice_print.REVISION
+    if not snap.is_dir():
+        print(f"нет в кэше: {voice_print.REPO}@{voice_print.REVISION}", file=sys.stderr)
+        return 1
+    models.append({"key": voice_print.KEY, "label": voice_print.LABEL, "repo": voice_print.REPO,
+                   "revision": voice_print.REVISION, "purpose": "voice", "required": False,
+                   "files": files_of(snap, [voice_print.FILE])})
     # `version` — версия набора моделей, отдельно от версии приложения: растёт на 1, когда меняется
     # хоть одна модель, ревизия или файл. Тот же набор — та же версия.
     version = 1

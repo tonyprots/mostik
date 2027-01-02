@@ -45,22 +45,25 @@ def test_cosine_and_normalize():
 def test_stub_is_deterministic_and_distinct():
     a, b = v.StubEmbedder.vector("Иван"), v.StubEmbedder.vector("Мария")
     assert a == v.StubEmbedder.vector("Иван")
-    assert v.cosine(a, b) < v.MATCH_THRESHOLD
+    assert v.cosine(a, b) < v.FLUID_LIMITS.match
 
 
-def test_match_thresholds_like_heed(tmp_path):
+def test_match_thresholds(tmp_path):
     s = store(tmp_path)
-    assert s.match(vec(1, 0, 0), "m") is None  # никого нет
+    assert s.match({"m": vec(1, 0, 0)}) is None  # никого нет
     s.add_sample("Иван", vec(1, 0, 0), model="m", seconds=10, meeting="a")
-    found = s.match(vec(0.9, 0.3, 0), "m")
+    found = s.match({"m": vec(0.9, 0.3, 0)})
     assert found and found["name"] == "Иван" and found["score"] >= 0.62 and found["second"] == 0
-    # Ниже 0,62 — не подсказка.
-    assert s.match(vec(0.6, 0.8, 0), "m") is None
+    # Ниже 0,62 — не подсказка; приглашённому хватает 0,55.
+    assert s.match({"m": vec(0.58, 0.815, 0)}) is None
+    assert s.match({"m": vec(0.5, 0.866, 0)}, attendees=["Иван"]) is None
+    assert s.match({"m": vec(0.58, 0.815, 0)}, attendees=["Иван"])["confidence"] == 0.7
+    assert s.match({"m": vec(0.58, 0.815, 0)}, attendees=["Мария"]) is None
     # Зазор до второго меньше 0,08 — не подсказка.
     s.add_sample("Пётр", vec(0.95, 0.31, 0), model="m", seconds=10, meeting="a")
-    assert s.match(vec(0.97, 0.24, 0), "m") is None
+    assert s.match({"m": vec(0.97, 0.24, 0)}) is None
     # Векторы другой модели несравнимы.
-    assert s.match(vec(1, 0, 0), "другая") is None
+    assert s.match({"другая": vec(1, 0, 0)}) is None
 
 
 def test_samples_capped_at_ten_and_same_meeting_replaced(tmp_path):

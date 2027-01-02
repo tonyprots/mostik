@@ -62,6 +62,12 @@ private func runModelQueueTests(_ rows: [ModelRow]) {
     let diar = ModelRow(key: "diar", label: "D", purpose: "diarization", required: false, size: 34_000_000, installed: false)
     func priority(_ key: String) -> Int { ModelDownloadQueue.priority(key == "diar" ? diar : byKey[key]) }
 
+    let voice = ModelRow(key: "voice", label: "V", purpose: "voice", required: false, size: 19_000_000, installed: false)
+    let ready = ModelRow(key: "voice", label: "V", purpose: "voice", required: false, size: 19_000_000, installed: true)
+    equal(ModelDownloadQueue.priority(voice), 1, "модель голоса — вместе с разделением по голосам")
+    equal(ModelCatalog.missingForVoiceMemory(rows.filter { $0.purpose != "diarization" } + [diar, voice]).map(\.key), ["diar", "voice"])
+    equal(ModelCatalog.missingForVoiceMemory([ready]), [], "стоит — качать нечего")
+
     var q = ModelDownloadQueue()
     equal(q.request(["gemma"], priority: priority), .start(["gemma"]), "свободно — сразу")
     equal(q.request(["gigaam", "vad"], priority: priority), .cancelRunning, "распознавание вытесняет LLM")

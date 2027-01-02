@@ -1783,8 +1783,9 @@ class Engine:
             voices.drop_person_suggestions(meetings, None)
         else:
             person_id = str(command.get("person_id") or "")
+            name = next((p["name"] for p in store.people() if p["id"] == person_id), "")
             forgotten = int(store.forget(person_id))
-            voices.drop_person_suggestions(meetings, person_id)
+            voices.drop_person_suggestions(meetings, person_id, name)
         self.reply(command.get("id"), forgotten=forgotten, people=store.people())
 
     def cmd_voices_wipe(self, command: dict) -> None:

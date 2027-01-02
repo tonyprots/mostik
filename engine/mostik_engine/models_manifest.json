@@ -1,5 +1,5 @@
 {
- "version": 5,
+ "version": 6,
  "models": [
   {
    "key": "silero-vad",
@@ -521,6 +521,23 @@
      "size": 177499,
      "sha256": "f7cd5cc16e63e2d89db052a23018ecfc47a311998ed1e9e39838fbac65048688",
      "blob_id": "dc56c6540cd21c9a080c2908fdf0fe2530413415"
+    }
+   ]
+  },
+  {
+   "key": "speaker-voice",
+   "label": "ReDimNet2 B3",
+   "repo": "Kong-77/ReDimNet2-B3-B6-ONNX",
+   "revision": "96f844aec2acc0864a9e13e9bd88a2e3e3144276",
+   "purpose": "voice",
+   "required": false,
+   "files": [
+    {
+     "path": "b3.onnx",
+     "size": 19365669,
+     "sha256": "26de1d50ef3d46343b6d5208f0334610f3d3ec034694da3be9a29e40227d6163",
+     "blob_id": "d7e97ad55bbf758e153b4ba576ab4a143970e3f6",
+     "lfs": true
     }
    ]
   }
