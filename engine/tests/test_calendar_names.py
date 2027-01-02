@@ -188,3 +188,25 @@ def test_manual_name_survives_event_change(tmp_path, monkeypatch):
     mf.update_manifest(folder, {"calendar": {"event_id": "q", "match": "manual"}, "attendees": [{"name": IVAN, "self": False}]})
     mf.sync_title(folder)
     assert json.loads((folder / "transcript.json").read_text(encoding="utf-8"))["speaker_names"] == {label: "Ада"}
+
+
+def test_confirming_the_same_doubtful_event_names(tmp_path, monkeypatch):
+    import json
+
+    from mostik_engine import meeting_folder as mf
+    from mostik_engine import meeting_speakers
+
+    folder, label = tmp_path / "m", "Собеседник 1"
+    before = transcribe(folder, monkeypatch, [IVAN], meta=manifest(rivals=1))
+    assert before["speaker_names"] == {} and before["calendar_doubt"] == "rivals"
+    mf.update_manifest(folder, {"calendar": {"match": "manual"}})
+
+    def sync():
+        mf.sync_title(folder)
+        return json.loads((folder / "transcript.json").read_text(encoding="utf-8"))
+
+    after = sync()
+    assert after["speaker_names"] == {label: IVAN} and "calendar_doubt" not in after
+    # Имя, которое человек потом убрал, следующая сверка не возвращает.
+    meeting_speakers.unname(folder, label)
+    assert sync()["speaker_names"] == {}

@@ -796,7 +796,8 @@ def _sync_calendar_people(document: dict[str, Any], manifest: dict[str, Any], fo
     if people is None:
         return False
     before = list(document.get("attendees") or [])
-    replaced = before != people
+    # Человек мог подтвердить то же событие, которому Mostik не верил: приглашённые прежние, а сомнение снято.
+    replaced = before != people or bool(document.get("calendar_doubt"))
     changed = replaced
     document["attendees"] = people
     shown = {calendar_names.display(name) for name in people} | set(people)
