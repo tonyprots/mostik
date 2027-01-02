@@ -98,6 +98,10 @@ struct MeetingSpeakersPanel: View {
             }
             if editing == speaker.label {
                 SpeakerNameEditor(draft: $draft, onCancel: { editing = nil }, onCommit: commit)
+                SpeakerInvitedList(names: data.invited(for: speaker), busy: busy) { name in
+                    speakers.onRename(meeting, speaker.label, name)
+                    editing = nil
+                }
             } else if let suggestion = data.suggestion(for: speaker.label) {
                 HStack(spacing: DS.Space.xs) {
                     Image(systemName: "waveform").font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.accent)
@@ -205,6 +209,30 @@ struct SpeakerHintsRow: View {
     }
 }
 
+/// Приглашённые из календаря, которых ещё нет среди говорящих: имя ставится одним нажатием.
+struct SpeakerInvitedList: View {
+    /// Длинный список (вебинар, общая встреча) не помогает выбрать — остаётся поле имени.
+    static let limit = 8
+    let names: [String]
+    var busy = false
+    var onPick: (String) -> Void
+
+    var body: some View {
+        if !names.isEmpty, names.count <= Self.limit {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L("Из календаря", "From the calendar")).font(TType.caption).foregroundStyle(Palette.inkTertiary)
+                ForEach(names, id: \.self) { name in
+                    Button { onPick(name) } label: { Label(name, systemImage: "person").lineLimit(1) }
+                        .buttonStyle(.mostik(.quiet, compact: true))
+                        .disabled(busy)
+                        .help(L("Назвать говорящего «\(name)»", "Name this speaker “\(name)”"))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 enum SpeakerColors {
     static let me = MeetingSpeakers.me
 }
@@ -278,6 +306,8 @@ struct SpeakerRenameCard: View {
     var onUnname: () -> Void
     /// Кандидат `speaker_hints` выбран одним нажатием (VKS-4).
     var onPick: (String) -> Void = { _ in }
+    /// Приглашённые из календаря, которых ещё нет среди говорящих.
+    var invited: [String] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.s) {
@@ -295,6 +325,7 @@ struct SpeakerRenameCard: View {
             if !speaker.alternatives.isEmpty {
                 SpeakerHintsRow(names: speaker.alternatives, indent: 0, onPick: onPick)
             }
+            SpeakerInvitedList(names: invited, onPick: onPick)
             if speaker.isNamed {
                 Button(action: onUnname) {
                     Label(L("Убрать имя", "Remove name"), systemImage: "person.crop.circle.badge.xmark")
@@ -353,7 +384,8 @@ struct SpeakerNameButton: View {
                           onPick: { name in
                               shown = false
                               speakers.onRename(meeting, speaker.label, name)
-                          })
+                          },
+                          invited: speakers.speakers(meeting).invited(for: speaker))
     }
 
     private func commit(_ speaker: MeetingSpeakers.Speaker) {

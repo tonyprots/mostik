@@ -84,6 +84,10 @@ public final class EventKitCalendar: CalendarProvider, @unchecked Sendable {
     }
 
     private static func convert(_ event: EKEvent) -> CalendarEvent? {
+        // Отменённое событие и встреча, от которой я отказался, — не встречи, как у Google и Яндекса.
+        guard event.status != .canceled,
+              !(event.attendees ?? []).contains(where: { $0.isCurrentUser && $0.participantStatus == .declined })
+        else { return nil }
         guard !event.isAllDay, let start = event.startDate, let end = event.endDate else { return nil }
         var all: [String] = []
         var others: [String] = []
@@ -93,6 +97,8 @@ public final class EventKitCalendar: CalendarProvider, @unchecked Sendable {
         // Организатор не всегда есть среди приглашённых.
         if let organizer, !participants.contains(where: { $0.url == organizer.url }) { participants.insert(organizer, at: 0) }
         for p in participants where p.participantType != .room && p.participantType != .resource {
+            // Отказавшийся не придёт: со встречи на троих, где один отказался, имя второго уже известно.
+            if p.participantStatus == .declined { continue }
             guard let name = CalendarLogic.participantName(name: p.name, url: p.url.absoluteString),
                   !all.contains(name) else { continue }
             all.append(name)

@@ -83,9 +83,12 @@ public struct MeetingSpeakers: Equatable, Sendable {
     /// Голосовая память участвовала в расшифровке; `false` у `memoryAvailable` — не было модели.
     public var memoryUsed: Bool
     public var memoryAvailable: Bool
+    /// Приглашённые из календаря, которых среди говорящих ещё нет: назвать голос одним нажатием.
+    public var invited: [String] = []
 
     public init(speakers: [Speaker] = [], reviews: [Review] = [], suggestions: [Suggestion] = [], voiceOffers: [String] = [],
-                memoryUsed: Bool = false, memoryAvailable: Bool = true) {
+                memoryUsed: Bool = false, memoryAvailable: Bool = true, invited: [String] = []) {
+        self.invited = invited
         self.speakers = speakers; self.reviews = reviews; self.suggestions = suggestions; self.voiceOffers = voiceOffers
         self.memoryUsed = memoryUsed; self.memoryAvailable = memoryAvailable
     }
@@ -103,6 +106,25 @@ public struct MeetingSpeakers: Equatable, Sendable {
     /// Отпечаток появляется, только когда говорящего назвал человек, поэтому нужно нажатие.
     public func offersVoice(_ speaker: Speaker) -> Bool {
         speaker.isNamed && speaker.origin?.isManual != true && speaker.labels.contains(where: voiceOffers.contains)
+    }
+
+    /// Кого предложить говорящему из приглашённых: без тех, кто уже есть в «Возможно: …».
+    public func invited(for speaker: Speaker) -> [String] {
+        let shown = Set(speaker.alternatives.map(Self.key))
+        return invited.filter { !shown.contains(Self.key($0)) }
+    }
+
+    /// Приглашённый без имени в календаре — почта: «petr.ivanov@…» → «Petr Ivanov», иначе логин.
+    /// То же правило, что у движка (`calendar_names.display`).
+    public static func inviteeName(_ raw: String) -> String {
+        let name = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard name.contains("@"), !name.contains(" ") else { return name }
+        let login = String(name.prefix { $0 != "@" })
+        let parts = login.split { $0 == "." || $0 == "_" }
+        if parts.count == 2, parts.allSatisfy({ $0.count > 1 && $0.allSatisfy { $0.isLetter || $0 == "-" } }) {
+            return parts.map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
+        }
+        return login.isEmpty ? name : login
     }
 
     /// С кем можно объединить говорящего (E2): все остальные внешние говорящие.
@@ -201,6 +223,10 @@ public struct MeetingSpeakers: Equatable, Sendable {
             }
         }
 
+        var taken = Set(speakers.map { key($0.name) })
+        let invited = (dict["attendees"] as? [String] ?? []).map(inviteeName)
+            .filter { !$0.isEmpty && taken.insert(key($0)).inserted }
+
         let voices = dict["voices"] as? [String: Any]
         let suggestions = (voices?["suggestions"] as? [[String: Any]] ?? []).compactMap { item -> Suggestion? in
             guard let label = item["label"] as? String, let id = item["person_id"] as? String,
@@ -210,7 +236,7 @@ public struct MeetingSpeakers: Equatable, Sendable {
         return MeetingSpeakers(speakers: speakers, reviews: reviews, suggestions: suggestions,
                                voiceOffers: voices?["offer"] as? [String] ?? [],
                                memoryUsed: voices?["enabled"] as? Bool ?? false,
-                               memoryAvailable: voices?["available"] as? Bool ?? true)
+                               memoryAvailable: voices?["available"] as? Bool ?? true, invited: invited)
     }
 }
 

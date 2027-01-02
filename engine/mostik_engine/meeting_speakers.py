@@ -128,7 +128,7 @@ def _keep_event(folder: Path, document: dict[str, Any]) -> None:
             document[key] = current[key]
     manifest = folder_contract.read_manifest(folder)
     if manifest is not None:
-        folder_contract._sync_calendar_people(document, manifest)
+        folder_contract._sync_calendar_people(document, manifest, folder)
 
 
 def load(folder: Path) -> dict[str, Any]:

@@ -99,4 +99,15 @@ func runSpeakerNameOriginTests() {
     // Без имён и подсказок всё как раньше.
     let plain = MeetingSpeakers.parse(Data(#"{"turns": [{"speaker": "Собеседник 1", "start": 0, "end": 1, "text": "x"}]}"#.utf8))
     check(plain.speakers.first?.origin == nil && plain.speakers.first?.alternatives == [], "старая расшифровка без имён")
+    // Приглашённые, которых ещё нет среди говорящих, — именем в одно нажатие; почта показывается именем.
+    let calendar = MeetingSpeakers.parse(Data("""
+    {"attendees": ["Пётр Иванов", "ольга", "dina.belova@example.com", "gorlov@example.com"],
+     "speaker_names": {"Собеседник 1": "Ольга"}, "speaker_hints": {"Собеседник 2": ["Пётр Иванов"]},
+     "turns": [
+      {"speaker": "Ольга", "label": "Собеседник 1", "source": "system", "start": 0, "end": 1, "text": "а"},
+      {"speaker": "Собеседник 2", "label": "Собеседник 2", "source": "system", "start": 1, "end": 2, "text": "б"}
+     ]}
+    """.utf8))
+    equal(calendar.invited, ["Пётр Иванов", "Dina Belova", "gorlov"], "без уже названной Ольги")
+    equal(calendar.invited(for: calendar.speakers[1]), ["Dina Belova", "gorlov"], "без тех, кто уже в «Возможно»")
 }

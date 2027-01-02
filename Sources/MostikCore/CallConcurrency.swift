@@ -83,6 +83,11 @@ public enum CalendarRematch {
                                        "start": MeetingFolder.iso(event.start), "end": MeetingFolder.iso(event.end)]
         if let link = event.link { calendar["link"] = link } else if replacing { calendar["link"] = NSNull() }
         if let match { calendar["match"] = match.rawValue }
+        if match == .time, event.rivals > 0 {
+            calendar["rivals"] = event.rivals
+        } else if replacing {
+            calendar["rivals"] = NSNull()
+        }
         return calendar
     }
 
