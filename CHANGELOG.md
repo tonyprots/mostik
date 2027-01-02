@@ -7,6 +7,7 @@ English text follows each release.
 
 ### Встречи
 - Один собеседник теперь гораздо реже распадается на нескольких. Раньше полная тишина между репликами сбивала разделение по голосам, и на разговоре вдвоём появлялись лишние «Собеседник 2» и «Собеседник 3». Уже расшифрованные встречи не меняются.
+- Teams: Мостик узнаёт, кто говорит, по окну звонка. Включать субтитры для этого больше не обязательно. Способ взят из открытых разборов Teams, на своих звонках ещё не проверен; если имена не появились, включите субтитры, как раньше.
 - Если источники называют разных людей, например в окне звонка один, а в календаре другой, Мостик оставляет «Собеседник 1» и показывает оба имени как возможные. Раньше побеждало имя из календаря. Имя, которое вы убрали, само больше не вернётся.
 - Имя из календаря на встрече один на один ставится осторожнее. Если в это время шли две встречи, запись началась не вместе с событием или людей в звонке больше, чем приглашено, Мостик только предлагает имя: «Возможно: …».
 - Бот-протоколист среди приглашённых больше не мешает узнать собеседника, а почта вида petr.ivanov@… показывается именем.
@@ -18,6 +19,7 @@ English text follows each release.
 
 English:
 - One person on a call is now far less often split into several. Complete silence between phrases used to confuse speaker separation, so a one-on-one could end up with an extra “Speaker 2” and “Speaker 3”. Meetings that are already transcribed stay as they are.
+- Teams: Mostik can now tell who is speaking from the call window, so captions are no longer required. The method comes from published teardowns of Teams and hasn’t been tried on our own calls yet; if names don’t appear, turn captions on as before.
 - When sources disagree, for example the call window shows one person and the calendar another, Mostik keeps “Speaker 1” and lists both names as possible. The calendar name used to win. A name you removed no longer comes back by itself.
 - On one-on-one calls the calendar name is applied more carefully. If two meetings overlapped, the recording didn’t start together with the event, or more people joined than were invited, Mostik only suggests the name: “Maybe: …”.
 - A note-taking bot among the invitees no longer prevents Mostik from naming the other person, and an email like petr.ivanov@… is shown as a name.

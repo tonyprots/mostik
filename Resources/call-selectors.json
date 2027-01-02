@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "2026-12-21.1",
+  "version": "2027-01-02.1",
   "note": "Селекторы окон ВКС для имён говорящих (VKS-3). Формат и порядок обновления: docs/call-selectors.md. Пустой ru — строки русского интерфейса не сняты: заполнять только по снимку дерева axDump с живого звонка.",
   "clients": {
     "zoom": {
@@ -78,14 +78,25 @@
       "locales": {}
     },
     "teams": {
-      "note": "Новый Teams (WebView2): только субтитры, DOM-класс тела реплики [говорящий, текст].",
+      "note": "Новый Teams (WebView2): плитки по DOM-классам (pennel, issue 182; hex, issue 3346 — с живых звонков) и субтитры, DOM-класс тела реплики [говорящий, текст]. speaking_class сравнивается целиком: vdi-occlusion есть у каждой плитки.",
       "selectors": {
-        "captions_class": ["fui-ChatMessageCompact__body"]
+        "captions_class": ["fui-ChatMessageCompact__body"],
+        "tile_class": ["vdi-occlusion", "vdi-dynamic-occlusion", "vdi-frame-occlusion"],
+        "name_slot_class": ["lpc-hover-target-container"],
+        "speaking_class": ["vdi-frame-occlusion"],
+        "self_class": ["vdi-dynamic-occlusion"]
       },
       "locales": {
+        "en": {
+          "status": "verified",
+          "source": "подпись гостя на плитке, hex, issue 3346",
+          "fields": {
+            "guest": ["(guest)"]
+          }
+        },
         "ru": {
           "status": "empty",
-          "note": "Зависящих от языка строк сейчас нет: субтитры находятся по DOM-классу. Если в русском Teams класс или порядок текстов другие, снять ax-dump-teams-*.txt с включёнными субтитрами и добавить поля сюда."
+          "note": "Пометка гостя в русском Teams не снята; плитки и субтитры находятся по DOM-классам. Если в русском Teams класс или порядок текстов другие, снять ax-dump-teams-*.txt с включёнными субтитрами и добавить поля сюда."
         }
       }
     },
