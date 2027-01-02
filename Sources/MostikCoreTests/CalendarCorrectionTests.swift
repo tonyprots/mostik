@@ -207,12 +207,14 @@ func runCalendarCorrectionTests() {
         equal(pick.state, .attached(second, .time), "следующее, ещё не записанное событие")
         equal(CalendarRepeat.select([first], at: at(0), call: .init(), priors: [prior], currentID: "now", started: at(0)).state,
               .suggested(first), "других нет — вопрос «Это …?»")
+        // Вторая начинается через минуту и пересекается с первой: выбор по времени помечен спорным.
+        var disputed = first; disputed.rivals = 1
         var both = prior; both.id = "2026-12-22-095900"; both.eventID = "b"; both.eventStart = second.start; both.started = at(-1)
         equal(CalendarRepeat.select([first, second], at: at(0), call: .init(), priors: [prior, both], currentID: "now",
                                     started: at(0)).state,
-              .suggested(first), "записаны оба — вопрос про выигравшее по времени")
+              .suggested(disputed), "записаны оба — вопрос про выигравшее по времени")
         equal(CalendarRepeat.select([first, second], at: at(0), call: .init(), priors: [], currentID: "now", started: at(0)).state,
-              .attached(first, .time), "без прежних записей — как раньше, идущее событие")
+              .attached(disputed, .time), "без прежних записей — как раньше, идущее событие")
     }
 
     // Продолжение записи: решённое в манифесте событие при остановке заново не подбирается.
